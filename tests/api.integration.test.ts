@@ -4,6 +4,7 @@ import path from 'node:path';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../server.ts';
+import { APP_VERSION } from '../src/config/appMeta.ts';
 
 describe('Industrial Telemetry API Integration & Security Suite', () => {
   let tmpDir: string;
@@ -45,7 +46,7 @@ describe('Industrial Telemetry API Integration & Security Suite', () => {
     expect(res.status).toBe(200);
     expect(res.headers['x-content-type-options']).toBe('nosniff');
     expect(res.headers['x-powered-by']).toBeUndefined();
-    expect(res.headers['api-version']).toBe('1.0.0');
+    expect(res.headers['api-version']).toBe(APP_VERSION);
     expect(res.headers['x-request-id']).toBeTruthy();
     expect(res.body.storage.mode).toBe('file-fallback');
   });
