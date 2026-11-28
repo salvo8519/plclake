@@ -18,7 +18,7 @@
       "- Verifica subito qualsiasi credenziale con **`GET /api/v1/auth/whoami`**.",
       "",
       "### Versioning & Policy di Deprecazione RFC",
-      "- **Namespace Versionato (`/api/v1/*`):** Contratto stabile corrente con intestazioni `API-Version: 1.0.0`, `X-API-Contract: common-telemetry-envelope-v2`, `X-Request-Id` e `X-API-Validation-Tier`.",
+      "- **Namespace Versionato (`/api/v1/*`):** Contratto stabile corrente con intestazioni `API-Version` (la versione del rilascio), `X-API-Contract: common-telemetry-envelope-v2`, `X-Request-Id` e `X-API-Validation-Tier`.",
       "- **Alias Legacy (`/api/*`):** Mirror retrocompatibile con header standard RFC 9745/8594 (`Deprecation: true`, `Sunset: Wed, 31 Dec 2026 23:59:59 GMT`, `Link: </api/v1/docs>; rel=\"deprecation\"`).",
       "",
       "### Architettura di Validazione Two-Tier",

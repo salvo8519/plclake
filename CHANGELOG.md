@@ -4,7 +4,15 @@ All notable changes to this project are documented in this file following [Keep 
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-11-28
+
 Hardening release (issue #2). No new features.
+
+### Upgrade notes
+- **Helm and on-prem Compose**: no new required values; `TRUST_PROXY` is preset behind the nginx ingress (staging/prod values) and Caddy. Existing users, tokens and data are kept; demo accounts are only created on an empty installation.
+- **Root `docker-compose.yml` (quick-start stack)**: set `AUTH_ADMIN_PASSWORD`, `SECRETS_ENCRYPTION_KEY`, `POSTGRES_PASSWORD` and `GRAFANA_ADMIN_PASSWORD` in `.env`. Internal services now listen on `127.0.0.1` (use `PLCLAKE_BIND_ADDR` to change it).
+- **Edge gateway**: HTTP meters that send a bearer token need HTTPS (`useTls`) or `EDGE_HTTP_METER_ALLOW_PLAINTEXT_TOKEN=true`.
+- **API**: backward compatible; new response fields `useTls`, `authEnforcedByEnvironment` and `lateEventsDropped`.
 
 ### Security
 - Production always enforces API authentication (`NODE_ENV=production`): `API_ENFORCE_AUTH=false` and the console "trusted-lan" toggle can no longer open admin routes to anonymous callers.

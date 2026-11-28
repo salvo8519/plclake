@@ -51,22 +51,22 @@ curl -fsS http://localhost/api/v1/version
 On a connected workstation:
 
 ```bash
-docker pull ghcr.io/salvo8519/plclake:1.0.0
+docker pull ghcr.io/salvo8519/plclake:1.1.0
 docker pull postgres:16-alpine
 docker pull edoburu/pgbouncer:v1.23.1-p1
 docker pull caddy:2.8-alpine
 docker save \
-  ghcr.io/salvo8519/plclake:1.0.0 \
+  ghcr.io/salvo8519/plclake:1.1.0 \
   postgres:16-alpine \
   edoburu/pgbouncer:v1.23.1-p1 \
   caddy:2.8-alpine \
-  | gzip > plclake-1.0.0-offline-images.tar.gz
+  | gzip > plclake-1.1.0-offline-images.tar.gz
 ```
 
-Transfer `plclake-1.0.0-offline-images.tar.gz` and `deploy/onprem/` to the plant server, then run:
+Transfer `plclake-1.1.0-offline-images.tar.gz` and `deploy/onprem/` to the plant server, then run:
 
 ```bash
-gunzip -c plclake-1.0.0-offline-images.tar.gz | docker load
+gunzip -c plclake-1.1.0-offline-images.tar.gz | docker load
 cd deploy/onprem
 cp .env.onprem.example .env
 # Set SCALAR_CDN_URL to an internal asset server if offline API docs are needed
@@ -77,7 +77,7 @@ docker compose up -d --no-build
 
 ## 3. Zero-Downtime Upgrade & Rollback
 
-Update `PLCLAKE_IMAGE` in `.env` (e.g. `1.0.0` → `1.1.0`), then run:
+Update `PLCLAKE_IMAGE` in `.env` (e.g. `1.1.0` → `1.2.0`), then run:
 
 ```bash
 docker compose pull plclake
