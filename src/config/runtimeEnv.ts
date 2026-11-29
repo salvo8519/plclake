@@ -47,6 +47,18 @@ export function collectProductionConfigErrors(env: NodeJS.ProcessEnv = process.e
   return errors;
 }
 
+/**
+ * `/metrics` exposes operational data (connections, throughput, fault windows): in production it
+ * requires a credential unless `METRICS_AUTH_REQUIRED=false` is set explicitly; outside
+ * production it stays open unless `METRICS_AUTH_REQUIRED=true`.
+ */
+export function isMetricsAuthRequired(env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = env.METRICS_AUTH_REQUIRED?.trim().toLowerCase();
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  return env.NODE_ENV === 'production';
+}
+
 /** Minimum length of the secret shared between PLCLake and the authenticating proxy. */
 export const MIN_PROXY_AUTH_SECRET_LENGTH = 32;
 /** Header the authenticating proxy must set to the shared secret on every forwarded request. */
