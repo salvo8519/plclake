@@ -80,42 +80,42 @@ CREATE INDEX IF NOT EXISTS idx_audit_log_ts ON audit_log (timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_log_action ON audit_log (action);
 
 CREATE TABLE IF NOT EXISTS ml_machine_features (
-  machine_id TEXT NOT NULL,
-  window_start TIMESTAMPTZ NOT NULL,
-  window_minutes INTEGER NOT NULL,
-  dt DATE NOT NULL,
-  line_id TEXT NOT NULL,
-  machine_type TEXT NOT NULL,
-  domain TEXT NOT NULL DEFAULT 'manufacturing',
-  sample_count INTEGER NOT NULL,
-  valid_sample_ratio DOUBLE PRECISION NOT NULL,
-  primary_metric_name TEXT NOT NULL DEFAULT 'cycle_ms',
-  primary_metric_unit TEXT NOT NULL DEFAULT 'ms',
-  primary_metric_mean DOUBLE PRECISION NOT NULL DEFAULT 0,
+  machine_id TEXT NOT NULL, -- Machine identifier, as sent in the telemetry envelope (the machine id of the connection in Plant Connections).
+  window_start TIMESTAMPTZ NOT NULL, -- Start of the aggregation window, in UTC, aligned to window_minutes.
+  window_minutes INTEGER NOT NULL, -- Length of the window in minutes (1, 5 or 15, from the job configuration).
+  dt DATE NOT NULL, -- UTC calendar date of window_start.
+  line_id TEXT NOT NULL, -- Production line of the machine (line-01 when the event has none).
+  machine_type TEXT NOT NULL, -- PLC catalog type id of the machine.
+  domain TEXT NOT NULL DEFAULT 'manufacturing', -- Industrial domain, taken from the catalog profile of machine_type.
+  sample_count INTEGER NOT NULL, -- Readings accepted in the window, after validation and deduplication.
+  valid_sample_ratio DOUBLE PRECISION NOT NULL, -- sample_count divided by the samples expected in the window, at most 1. The expected count comes from the sampling interval of the live run, not from the poll interval of the connection.
+  primary_metric_name TEXT NOT NULL DEFAULT 'cycle_ms', -- Primary channel of the catalog profile (for example cycle_ms, flow_nm3_h, power_kw).
+  primary_metric_unit TEXT NOT NULL DEFAULT 'ms', -- Unit of the primary channel.
+  primary_metric_mean DOUBLE PRECISION NOT NULL DEFAULT 0, -- Mean of the primary channel in the window.
   primary_metric_p95 DOUBLE PRECISION NOT NULL DEFAULT 0,
-  primary_metric_max DOUBLE PRECISION NOT NULL DEFAULT 0,
-  secondary_metric_name TEXT NOT NULL DEFAULT 'vibration_mm_s',
-  secondary_metric_unit TEXT NOT NULL DEFAULT 'mm/s',
-  secondary_metric_mean DOUBLE PRECISION NOT NULL DEFAULT 0,
-  temp_mean DOUBLE PRECISION NOT NULL,
-  temp_max DOUBLE PRECISION NOT NULL,
-  vibration_mean DOUBLE PRECISION NOT NULL,
+  primary_metric_max DOUBLE PRECISION NOT NULL DEFAULT 0, -- Maximum of the primary channel in the window.
+  secondary_metric_name TEXT NOT NULL DEFAULT 'vibration_mm_s', -- Secondary channel of the catalog profile.
+  secondary_metric_unit TEXT NOT NULL DEFAULT 'mm/s', -- Unit of the secondary channel.
+  secondary_metric_mean DOUBLE PRECISION NOT NULL DEFAULT 0, -- Mean of the secondary channel in the window (the catalog nominal value when not sent).
+  temp_mean DOUBLE PRECISION NOT NULL, -- Mean temperature in the window, degrees Celsius (metric temp_c).
+  temp_max DOUBLE PRECISION NOT NULL, -- Maximum temperature in the window, degrees Celsius.
+  vibration_mean DOUBLE PRECISION NOT NULL, -- Mean of metric vibration_mm_s in the window, mm/s (0 when not sent).
   vibration_p95 DOUBLE PRECISION NOT NULL,
-  vibration_max DOUBLE PRECISION NOT NULL,
-  cycle_ms_mean DOUBLE PRECISION NOT NULL,
-  cycle_ms_std DOUBLE PRECISION NOT NULL,
-  error_count INTEGER NOT NULL,
-  fault_count INTEGER NOT NULL,
-  degraded_count INTEGER NOT NULL,
-  state_transitions_count INTEGER NOT NULL,
-  time_in_fault_sec DOUBLE PRECISION NOT NULL,
-  missing_heartbeat_count INTEGER NOT NULL,
-  is_anomalous_window INTEGER NOT NULL,
-  will_fail_next_window INTEGER,
-  custom_metrics_json JSONB NOT NULL DEFAULT '{}'::jsonb,
-  dataset_version TEXT NOT NULL DEFAULT 'v1.0.0',
-  site_id TEXT NOT NULL DEFAULT 'plant-01',
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  vibration_max DOUBLE PRECISION NOT NULL, -- Maximum of vibration_mm_s in the window, mm/s.
+  cycle_ms_mean DOUBLE PRECISION NOT NULL, -- Mean of metric cycle_ms in the window, milliseconds (1000 is used for readings without it).
+  cycle_ms_std DOUBLE PRECISION NOT NULL, -- Standard deviation of cycle_ms in the window, milliseconds.
+  error_count INTEGER NOT NULL, -- Readings with an error code, excluding the ignored error codes of the job configuration.
+  fault_count INTEGER NOT NULL, -- Readings in state FAULT, excluding those with an ignored error code.
+  degraded_count INTEGER NOT NULL, -- Readings in state DEGRADED.
+  state_transitions_count INTEGER NOT NULL, -- Changes of state between consecutive readings, in time order.
+  time_in_fault_sec DOUBLE PRECISION NOT NULL, -- Estimated seconds in state FAULT: each FAULT reading counts until the next reading, at most three expected sample intervals.
+  missing_heartbeat_count INTEGER NOT NULL, -- Expected samples minus received samples in the window, not below 0.
+  is_anomalous_window INTEGER NOT NULL, -- 1 when the window has a fault, two or more degraded readings, or temperature, primary channel or (manufacturing) vibration p95 above its threshold; otherwise 0.
+  will_fail_next_window INTEGER, -- Value of is_anomalous_window for the same machine a set number of windows later (horizonWindows); null while that window does not exist yet.
+  custom_metrics_json JSONB NOT NULL DEFAULT '{}'::jsonb, -- Mean of each extra channel in the window, as a JSON object keyed by channel name.
+  dataset_version TEXT NOT NULL DEFAULT 'v1.0.0', -- Dataset version label from the job configuration.
+  site_id TEXT NOT NULL DEFAULT 'plant-01', -- Plant site, from PLANT_SITE_ID on the server (plant-01 by default).
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- Time the row was last written.
   PRIMARY KEY (dt, machine_id, window_start, window_minutes)
 );
 
@@ -131,6 +131,17 @@ CREATE INDEX IF NOT EXISTS idx_ml_machine_features_dt
 CREATE INDEX IF NOT EXISTS idx_ml_machine_features_domain_dt
   ON ml_machine_features (domain, dt, line_id);
 
+-- vw_ba_controllo_gestione_daily: one row per machine and UTC day (dt), built from ml_machine_features.
+-- Columns: dt (UTC date, text); domain, line_id, machine_id, machine_type (keys);
+-- observed_windows (feature windows in the day); total_samples (sum of sample_count);
+-- monitored_hours (sum of window_minutes / 60); downtime_fault_hours (sum of time_in_fault_sec / 3600);
+-- availability_oee_pct (100 x (1 - fault time / monitored time), the availability factor only);
+-- total_errors, total_fault_events, anomalous_windows (sums of error_count, fault_count, is_anomalous_window);
+-- avg_temp_c, peak_temp_c (mean of temp_mean, max of temp_max); primary_metric_name, primary_metric_unit;
+-- primary_metric_avg, primary_metric_peak (mean of primary_metric_mean, max of primary_metric_max);
+-- estimated_energy_kwh (power-generation: primary mean x window hours, else 0);
+-- estimated_gas_volume_nm3 (gas-metering with flow_nm3_h: primary mean x window hours, else 0);
+-- dataset_version (highest label in the day).
 CREATE OR REPLACE VIEW vw_ba_controllo_gestione_daily AS
 SELECT
   dt::TEXT AS dt,
@@ -178,6 +189,10 @@ SELECT
 FROM ml_machine_features
 GROUP BY dt, domain, line_id, machine_id, machine_type;
 
+-- vw_ba_plant_cost_kpi: one row per calendar month, domain and line, built from vw_ba_controllo_gestione_daily.
+-- Columns: period_month (first day of the month); domain, line_id (keys); active_assets (distinct machines);
+-- total_monitored_hours, total_downtime_hours (sums); avg_availability_pct (mean of the daily machine values);
+-- total_energy_kwh, total_gas_nm3, total_faults (sums).
 CREATE OR REPLACE VIEW vw_ba_plant_cost_kpi AS
 SELECT
   date_trunc('month', dt::DATE)::DATE AS period_month,

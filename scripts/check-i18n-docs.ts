@@ -282,15 +282,10 @@ function checkMarkdownLinks() {
       const cleanTarget = target.split('#')[0].split('?')[0];
       if (!cleanTarget) continue;
 
-      // Markdown links are rewritten by Zensical relative to the file. Raw HTML attributes in a
-      // site page are resolved by the browser against the page URL (directory URLs: x.md is
-      // served at x/), so they start one level deeper unless the page is an index.
-      const isSitePage = pages.includes(filePath);
-      const htmlBase =
-        isSitePage && match[2] !== undefined && path.basename(filePath) !== 'index.md'
-          ? path.join(fileDir, path.basename(filePath, '.md'))
-          : fileDir;
-      let resolved = path.resolve(match[2] !== undefined ? htmlBase : fileDir, cleanTarget);
+      // Zensical rewrites both Markdown links and raw HTML attributes (img/iframe src) relative
+      // to the source .md file, so every relative target resolves against the file's folder
+      // (verified on the built site: the iframe in reference/api.md ends up at ../../api/).
+      let resolved = path.resolve(fileDir, cleanTarget);
       for (const langDir of [EN_DIR, IT_DIR]) {
         const rel = path.relative(langDir, resolved);
         if (!rel.startsWith('..') && shared.has(rel.split(path.sep)[0])) {
