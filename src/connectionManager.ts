@@ -169,8 +169,35 @@ export function defaultTagBindingsForMachine(
   ];
 }
 
-/** Pinned Mailpit image for generated deployment bundles (keep in sync with the compose files). */
-const MAILPIT_IMAGE = 'axllent/mailpit:v1.34.0';
+/** Default tag of the locally built edge gateway image referenced by the generated bundle. */
+const EDGE_GATEWAY_LOCAL_IMAGE = 'plclake-edge-gateway:local';
+
+/**
+ * Replaces CR, LF and every other control character (plus the Unicode line separators) with a
+ * space, so an operator-supplied setting can never start a new line in a generated file.
+ */
+function toSingleLine(value: unknown): string {
+  let out = '';
+  for (const ch of String(value ?? '')) {
+    const code = ch.codePointAt(0) ?? 0;
+    out += code < 0x20 || code === 0x7f || code === 0x2028 || code === 0x2029 ? ' ' : ch;
+  }
+  return out;
+}
+
+/** POSIX shell single-quoting: the result is always one inert word, whatever the input. */
+function shellQuote(value: unknown): string {
+  return `'${toSingleLine(value).replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * One `KEY='value'` line of a Compose env file. Single-quoted values are literal in Compose
+ * (no `${VAR}` interpolation) and in POSIX shells; a single quote cannot be escaped inside them,
+ * so it is dropped (it is never valid in a URL, CIDR or token anyway).
+ */
+function envFileLine(key: string, value: unknown): string {
+  return `${key}='${toSingleLine(value).replace(/'/g, '')}'`;
+}
 
 export class ConnectionManager {
   private stateFile: string;
@@ -738,116 +765,158 @@ export class ConnectionManager {
     };
   }
 
+  /**
+   * Edge gateway install kit: four files the operator downloads into ONE directory on the edge
+   * IPC (`connections.json`, `docker-compose.onprem.yml`, `edge-gateway.env`,
+   * `install-onprem.sh`). Every path is relative to that directory and every operator-supplied
+   * setting is neutralised before it reaches a shell script or an env file.
+   */
   buildDeployBundle(): OnPremDeployBundle {
+    const settings = this.state.settings;
     const syncConfig = this.getEdgeSyncConfig();
     const edgePayload = {
       ...syncConfig,
       spool_db_path: '/var/spool/edge-gateway/spool.db',
     };
-    const configSyncUrl = this.state.settings.ingestApiUrl.replace(
+    const configSyncUrl = settings.ingestApiUrl.replace(
       /\/api(?:\/v1)?\/ingest\/batch$/,
       '/api/v1/edge/config'
     );
-    const healthUrl = this.state.settings.ingestApiUrl.replace(
+    const healthUrl = settings.ingestApiUrl.replace(
       /\/api(?:\/v1)?\/ingest\/batch$/,
       '/api/v1/health'
     );
 
+    // Container environment of the collector only (read through `env_file`, never interpolated
+    // by Compose). No SMTP or database settings: the gateway sends no mail and has no DB access.
     const edgeEnvFile = [
-      `# Edge Gateway Plug & Play Configuration — ${this.state.settings.siteName}`,
-      `DEPLOYMENT_TOPOLOGY=${this.state.settings.topologyMode}`,
-      `PLANT_VLAN_CIDR=${this.state.settings.plantVlanCidr}`,
-      `EDGE_INGEST_URL=${this.state.settings.ingestApiUrl}`,
-      `EDGE_CONFIG_URL=${configSyncUrl}`,
-      `EDGE_CONFIG_SYNC_SEC=30`,
-      `EDGE_CONNECTIONS_FILE=/etc/edge-gateway/connections.json`,
-      `EDGE_SPOOL_DB=/var/spool/edge-gateway/spool.db`,
-      `EDGE_SPOOL_MAX_MB=${this.state.settings.spoolMaxMb}`,
-      `EDGE_BATCH_SIZE=200`,
-      `EDGE_GATEWAY_TOKEN=${this.state.settings.requireGatewayToken ? '<PASTE_ROTATED_TOKEN>' : ''}`,
-      `SMTP_HOST=mailpit`,
-      `SMTP_PORT=1025`,
-      `SMTP_FROM=alerts@telemetry.plant.local`,
-      `MAILPIT_UI_URL=http://localhost:8025`,
+      `# Edge Gateway configuration - ${toSingleLine(settings.siteName)}`,
+      '# Values are single-quoted on purpose: Compose reads them literally.',
+      envFileLine('DEPLOYMENT_TOPOLOGY', settings.topologyMode),
+      envFileLine('PLANT_VLAN_CIDR', settings.plantVlanCidr),
+      envFileLine('EDGE_INGEST_URL', settings.ingestApiUrl),
+      envFileLine('EDGE_CONFIG_URL', configSyncUrl),
+      envFileLine('EDGE_CONFIG_SYNC_SEC', 30),
+      envFileLine('EDGE_CONNECTIONS_FILE', '/etc/edge-gateway/connections.json'),
+      envFileLine('EDGE_SPOOL_DB', '/var/spool/edge-gateway/spool.db'),
+      envFileLine('EDGE_SPOOL_MAX_MB', settings.spoolMaxMb),
+      envFileLine('EDGE_BATCH_SIZE', 200),
+      '# API key with the `edge` scope (Connections > API keys). Required when the platform enforces auth.',
+      envFileLine('EDGE_GATEWAY_TOKEN', settings.requireGatewayToken ? '<PASTE_ROTATED_TOKEN>' : ''),
+      '',
     ].join('\n');
 
     /* eslint-disable no-template-curly-in-string */
-    // biome-ignore-start lint/suspicious/noTemplateCurlyInString: Docker Compose ${VAR} syntax, not JavaScript templates.
+    // biome-ignore-start lint/suspicious/noTemplateCurlyInString: Docker Compose and shell ${VAR} syntax, not JavaScript templates.
     const onPremComposeYml = [
-      '# On-Premise Corporate LAN Stack (OT/IT Plug & Play Plant Deployment + Mailpit SMTP)',
-      '# Required in .env: POSTGRES_PASSWORD. Published ports bind to 127.0.0.1 unless',
-      '# PLCLAKE_BIND_ADDR is set explicitly (e.g. the server LAN address).',
+      '# PLCLake edge gateway stack (generated by the console).',
+      '# Keep this file next to connections.json, edge-gateway.env and install-onprem.sh and run',
+      '# ./install-onprem.sh, which creates the local .env (image tag, generated DB password).',
+      '# Default `docker compose up -d` starts only the edge gateway. The optional local PostgreSQL',
+      '# store starts with `--profile local-db`; its port binds to 127.0.0.1 unless PLCLAKE_BIND_ADDR',
+      '# is set. The object-store cold tier (Garage) runs with the ML pipeline stack, not on the edge.',
+      'x-logging: &default-logging',
+      '  driver: json-file',
+      '  options:',
+      '    max-size: "20m"',
+      '    max-file: "5"',
+      '',
       'services:',
+      '  edge-gateway:',
+      `    image: \${EDGE_GATEWAY_IMAGE:-${EDGE_GATEWAY_LOCAL_IMAGE}}`,
+      '    restart: unless-stopped',
+      '    network_mode: host',
+      '    env_file:',
+      '      - ./edge-gateway.env',
+      '    # Config sync URL, ingest URL and token come from edge-gateway.env (EDGE_CONFIG_URL,',
+      '    # EDGE_INGEST_URL, EDGE_GATEWAY_TOKEN): no empty CLI flag can override them.',
+      '    command: ["python", "-m", "edge_gateway.collector", "--config", "/etc/edge-gateway/connections.json"]',
+      '    volumes:',
+      '      - ./connections.json:/etc/edge-gateway/connections.json:ro',
+      '      - edge_spool:/var/spool/edge-gateway',
+      '    security_opt:',
+      '      - no-new-privileges:true',
+      '    logging: *default-logging',
+      '',
       '  postgres:',
       '    image: postgres:16-alpine',
+      '    profiles: ["local-db"]',
       '    restart: unless-stopped',
+      '    shm_size: 256mb',
       '    environment:',
       '      POSTGRES_USER: ${POSTGRES_USER:-mlops}',
-      '      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}',
+      '      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (install-onprem.sh generates it)}',
       '      POSTGRES_DB: ${POSTGRES_DB:-machine_logs}',
       '    ports:',
       '      - "${PLCLAKE_BIND_ADDR:-127.0.0.1}:5432:5432"',
       '    volumes:',
       '      - postgres_data:/var/lib/postgresql/data',
-      '      - ./deploy/postgres/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro',
-      '',
-      '  mailpit:',
-      `    image: ${MAILPIT_IMAGE}`,
-      '    restart: unless-stopped',
-      '    ports:',
-      '      - "${PLCLAKE_BIND_ADDR:-127.0.0.1}:1025:1025"',
-      '      - "${PLCLAKE_BIND_ADDR:-127.0.0.1}:8025:8025"',
-      '    environment:',
-      '      MP_MAX_MESSAGES: "5000"',
-      '      MP_SMTP_AUTH_ACCEPT_ANY: "1"',
-      '      MP_SMTP_AUTH_ALLOW_INSECURE: "1"',
-      '',
-      '  garage-cold:',
-      '    image: dxflrs/garage:v1.0.1',
-      '    restart: unless-stopped',
-      '    ports:',
-      '      - "${PLCLAKE_BIND_ADDR:-127.0.0.1}:3900:3900"',
-      '    volumes:',
-      '      - garage_cold_data:/var/lib/garage/data',
-      '',
-      '  edge-gateway:',
-      '    build:',
-      '      context: ../../src',
-      '      dockerfile: Dockerfile',
-      '    restart: unless-stopped',
-      '    network_mode: host',
-      '    env_file:',
-      '      - ./edge-gateway.env',
-      '    command: ["python", "-m", "edge_gateway.collector", "--config", "/etc/edge-gateway/connections.json", "--config-url", "${EDGE_CONFIG_URL}", "--config-sync-sec", "30"]',
-      '    volumes:',
-      '      - ./connections.json:/etc/edge-gateway/connections.json:ro',
-      '      - edge_spool:/var/spool/edge-gateway',
-      '      - logs_data:/var/log/machines',
+      '    security_opt:',
+      '      - no-new-privileges:true',
+      '    logging: *default-logging',
       '',
       'volumes:',
-      '  postgres_data:',
-      '  garage_cold_data:',
       '  edge_spool:',
-      '  logs_data:',
+      '  postgres_data:',
+      '',
     ].join('\n');
-    // biome-ignore-end lint/suspicious/noTemplateCurlyInString: end of the compose template.
-    /* eslint-enable no-template-curly-in-string */
 
     const installScriptSh = [
       '#!/usr/bin/env bash',
+      `# PLCLake edge gateway installer - ${toSingleLine(settings.siteName)}`,
+      `# OT subnet: ${toSingleLine(settings.plantVlanCidr)}`,
+      '# Run from anywhere: every file is resolved next to this script.',
       'set -euo pipefail',
-      `# On-Premise Installer for ${this.state.settings.siteName}`,
-      `# OT Subnet: ${this.state.settings.plantVlanCidr}`,
-      'mkdir -p /etc/edge-gateway /var/spool/edge-gateway',
-      'cp ./connections.json /etc/edge-gateway/connections.json',
-      'docker compose -f deploy/on-premise/docker-compose.onprem.yml up -d --build',
-      `echo "Checking Ingest API health at ${healthUrl}..."`,
-      `curl -fsS "${healthUrl}"`,
+      'cd "$(dirname "${BASH_SOURCE[0]}")"',
+      '',
+      'for f in docker-compose.onprem.yml edge-gateway.env connections.json; do',
+      '  if [ ! -f "$f" ]; then',
+      '    echo "Missing $f: download all four install-kit files into $(pwd)." >&2',
+      '    exit 1',
+      '  fi',
+      'done',
+      "if grep -q '<PASTE_ROTATED_TOKEN>' edge-gateway.env; then",
+      '  echo "Set EDGE_GATEWAY_TOKEN in edge-gateway.env (API key with the edge scope) first." >&2',
+      '  exit 1',
+      'fi',
+      '',
+      '# Local Compose settings: generated once, never downloaded from the platform.',
+      'if [ ! -f .env ]; then',
+      '  umask 077',
+      '  {',
+      '    echo "# Generated by install-onprem.sh. Keep this file private."',
+      `    echo "EDGE_GATEWAY_IMAGE=${EDGE_GATEWAY_LOCAL_IMAGE}"`,
+      '    echo "POSTGRES_PASSWORD=$(od -An -N24 -tx1 /dev/urandom | tr -d \' \\n\')"',
+      '  } > .env',
+      '  echo "Created $(pwd)/.env"',
+      'fi',
+      '',
+      'COMPOSE=(docker compose -f docker-compose.onprem.yml)',
+      'IMAGE="$("${COMPOSE[@]}" config --images | head -n 1)"',
+      'if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then',
+      '  echo "Edge gateway image $IMAGE is not present on this host." >&2',
+      '  echo "Build it from the PLCLake repository:" >&2',
+      '  echo "  docker build -t $IMAGE project_repo/machine-logs-ml-pipeline/src" >&2',
+      '  echo "or load a saved copy (docker load -i edge-gateway.tar), or set EDGE_GATEWAY_IMAGE in .env." >&2',
+      '  exit 1',
+      'fi',
+      '',
+      '"${COMPOSE[@]}" up -d',
+      '"${COMPOSE[@]}" ps',
+      '',
+      `HEALTH_URL=${shellQuote(healthUrl)}`,
+      'echo "Checking the PLCLake API at $HEALTH_URL ..."',
+      'if ! curl -fsS --max-time 10 "$HEALTH_URL"; then',
+      '  echo "WARNING: PLCLake API not reachable from this host; the gateway keeps spooling locally." >&2',
+      'fi',
+      '',
     ].join('\n');
+    // biome-ignore-end lint/suspicious/noTemplateCurlyInString: end of the compose and shell templates.
+    /* eslint-enable no-template-curly-in-string */
 
     return {
       generatedAt: new Date().toISOString(),
-      topologyMode: this.state.settings.topologyMode,
+      topologyMode: settings.topologyMode,
       edgeConnectionsJson: JSON.stringify(edgePayload, null, 2),
       edgeEnvFile,
       onPremComposeYml,
