@@ -101,7 +101,10 @@ class EdgeGatewayTests(unittest.TestCase):
                     token="gw_test_secret",
                     timeout_sec=1.5,
                 )
-                collector = EdgeCollector(connections=[conn], spool=spool, sink=sink)
+                # No flush backoff: phase 2 must retry right after the failed phase-1 push.
+                collector = EdgeCollector(
+                    connections=[conn], spool=spool, sink=sink, flush_backoff_initial_sec=0.0
+                )
 
                 # Phase 1: Ingest server down -> event must persist in SQLite spool
                 offline_res = collector.run_once()

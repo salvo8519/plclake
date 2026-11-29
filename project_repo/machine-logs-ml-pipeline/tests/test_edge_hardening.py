@@ -590,3 +590,334 @@ def test_e13_local_sink_repairs_a_torn_last_line() -> None:
         lines = sink.log_path.read_text(encoding="utf-8").splitlines()
         assert json.loads(lines[-1])["event_id"] == "e1"
         assert not math.isnan(json.loads(lines[-1])["v"])
+
+
+# ================================================================ second round (E10/E11/E13)
+
+from datetime import UTC, datetime, timedelta  # noqa: E402
+
+from edge_gateway.drivers import (  # noqa: E402
+    SOURCE_TIMESTAMP_KEY,
+    parse_source_timestamp,
+    poll_http_rest_meter,
+)
+
+
+def _x509_env(tmp: str, **extra: str) -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("EDGE_OPCUA_")}
+    env.update(EDGE_OPCUA_CERT_PATH=f"{tmp}/client.der", EDGE_OPCUA_KEY_PATH=f"{tmp}/client.pem")
+    env.update(extra)
+    return env
+
+
+def test_e10_x509_pins_the_server_certificate(fake_ua: Any) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        pin = Path(tmp) / "server.der"
+        pin.write_bytes(b"x")
+        with mock.patch.dict(
+            os.environ, _x509_env(tmp, EDGE_OPCUA_SERVER_CERT_PATH=str(pin)), clear=True
+        ):
+            with pytest.raises(RuntimeError, match="pinned server certificate"):
+                poll_opcua("10.0.0.9", 4840, "/", "x509-cert", [])
+        assert fake_ua.instances[-1].security.endswith(f",{pin}")
+        assert fake_ua.instances[-1].disconnected
+
+
+def test_e10_x509_without_pin_fails_closed_unless_explicitly_allowed(
+    fake_ua: Any, capsys: Any
+) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        with mock.patch.dict(os.environ, _x509_env(tmp), clear=True):
+            with pytest.raises(ValueError, match="EDGE_OPCUA_SERVER_CERT_PATH"):
+                poll_opcua("10.0.0.9", 4840, "/", "x509-cert", [])
+        assert fake_ua.instances[-1].security is None
+        missing = _x509_env(tmp, EDGE_OPCUA_SERVER_CERT_PATH=f"{tmp}/nope.der")
+        with mock.patch.dict(os.environ, missing, clear=True):
+            with pytest.raises(ValueError, match="is not a file"):
+                poll_opcua("10.0.0.9", 4840, "/", "x509-cert", [])
+        allowed = _x509_env(tmp, EDGE_OPCUA_ALLOW_UNPINNED_SERVER_CERT="true")
+        with mock.patch.dict(os.environ, allowed, clear=True):
+            with pytest.raises(ConnectionRefusedError):
+                poll_opcua("10.0.0.77", 4840, "/", "x509-cert", [])
+        assert fake_ua.instances[-1].security.count(",") == 3
+        assert "not pinned" in capsys.readouterr().out
+
+
+def _self_signed(directory: Path, name: str, uri: str) -> tuple[Path, Path]:
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
+    now = datetime.now(UTC)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(subject)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(days=1))
+        .not_valid_after(now + timedelta(days=30))
+        .add_extension(
+            x509.SubjectAlternativeName(
+                [x509.UniformResourceIdentifier(uri), x509.DNSName("localhost")]
+            ),
+            critical=False,
+        )
+        .add_extension(
+            x509.KeyUsage(True, False, True, True, False, False, False, False, False),
+            critical=True,
+        )
+        .add_extension(
+            x509.ExtendedKeyUsage(
+                [ExtendedKeyUsageOID.SERVER_AUTH, ExtendedKeyUsageOID.CLIENT_AUTH]
+            ),
+            critical=False,
+        )
+        .sign(key, hashes.SHA256())
+    )
+    cert_path, key_path = directory / f"{name}.der", directory / f"{name}.pem"
+    cert_path.write_bytes(cert.public_bytes(serialization.Encoding.DER))
+    key_path.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.TraditionalOpenSSL,
+            serialization.NoEncryption(),
+        )
+    )
+    return cert_path, key_path
+
+
+def test_e10_real_opcua_server_pin_match_and_mismatch() -> None:
+    pytest.importorskip("asyncua")
+    pytest.importorskip("cryptography")
+    from asyncua import ua
+    from asyncua.sync import Server
+
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        server_cert, server_key = _self_signed(d, "server", "urn:plclake:test:server")
+        other_cert, _ = _self_signed(d, "other", "urn:plclake:test:other")
+        client_cert, client_key = _self_signed(d, "client", "urn:freeopcua:client")
+        server = Server()
+        port = _free_port_py()
+        server.set_endpoint(f"opc.tcp://127.0.0.1:{port}/")
+        server.set_security_policy([ua.SecurityPolicyType.Basic256Sha256_SignAndEncrypt])
+        server.load_certificate(str(server_cert))
+        server.load_private_key(str(server_key))
+        idx = server.register_namespace("plclake-test")
+        node = server.nodes.objects.add_variable(idx, "flow", 42.5)
+        server.start()
+        try:
+            binding = TagBinding(node.nodeid.to_string(), "flow")
+            env = {
+                "EDGE_OPCUA_CERT_PATH": str(client_cert),
+                "EDGE_OPCUA_KEY_PATH": str(client_key),
+                "EDGE_OPCUA_SERVER_CERT_PATH": str(server_cert),
+            }
+            with mock.patch.dict(os.environ, env):
+                readings = poll_opcua(
+                    "127.0.0.1", port, "/", "x509-cert", [binding], timeout_sec=3.0
+                )
+            assert readings[binding.source_tag] == 42.5
+            assert isinstance(readings[SOURCE_TIMESTAMP_KEY], datetime)
+
+            env["EDGE_OPCUA_SERVER_CERT_PATH"] = str(other_cert)
+            with mock.patch.dict(os.environ, env):
+                with pytest.raises(RuntimeError, match="mismatch"):
+                    poll_opcua("127.0.0.1", port, "/", "x509-cert", [binding], timeout_sec=1.5)
+        finally:
+            server.stop()
+
+
+def _free_port_py() -> int:
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+# ---------------------------------------------------------------- E13 source timestamps
+
+
+def test_e13_parse_source_timestamp_accepts_only_unambiguous_values() -> None:
+    ms = parse_source_timestamp(1763800000000)
+    assert ms == datetime.fromtimestamp(1763800000, tz=UTC)
+    assert parse_source_timestamp(1763800000) == ms
+    assert parse_source_timestamp("2026-11-29T10:00:00Z") == datetime(2026, 11, 29, 10, tzinfo=UTC)
+    naive = datetime(2026, 11, 29, 10)  # OPC UA DateTime is UTC by definition
+    assert parse_source_timestamp(naive) == naive.replace(tzinfo=UTC)
+    for bad in ("2026-11-29T10:00:00", "soon", 42, True, float("nan"), None):
+        assert parse_source_timestamp(bad) is None
+
+
+def test_e13_event_uses_source_time_unless_the_device_clock_is_ahead() -> None:
+    measured = datetime.now(UTC) - timedelta(minutes=10)
+    env = normalize_raw_sample(_conn(), {"a": 1, SOURCE_TIMESTAMP_KEY: measured})
+    assert env["timestamp"] == measured.isoformat()
+
+    errors: list[dict[str, str]] = []
+    ahead = datetime.now(UTC) + timedelta(hours=1)
+    env = normalize_raw_sample(_conn(), {"a": 1, SOURCE_TIMESTAMP_KEY: ahead}, value_errors=errors)
+    stamped = datetime.fromisoformat(env["timestamp"])
+    assert abs((stamped - datetime.now(UTC)).total_seconds()) < 5
+    assert errors and errors[0]["source_tag"] == SOURCE_TIMESTAMP_KEY
+    assert SOURCE_TIMESTAMP_KEY not in env["metrics"]
+
+
+def test_e13_http_meter_payload_timestamp_is_used() -> None:
+    response = mock.MagicMock()
+    response.read.return_value = json.dumps(
+        {"power_kw": 5.0, "timestamp": "2026-11-29T10:00:00+01:00"}
+    ).encode()
+    response.__enter__.return_value = response
+    with mock.patch("edge_gateway.safe_http.safe_urlopen", return_value=response):
+        readings = poll_http_rest_meter(
+            "10.0.0.5", 8080, "/data", "anonymous", [TagBinding("power_kw", "power_kw")]
+        )
+    assert readings[SOURCE_TIMESTAMP_KEY] == datetime(2026, 11, 29, 9, tzinfo=UTC)
+
+
+def test_e13_mqtt_retained_and_arrival_timestamps(fake_paho: Any) -> None:
+    conn = _mqtt_conn(tag_bindings=[TagBinding("flow", "flow")])
+    buf = MqttSubscriptionBuffer()
+    buf.ensure_started(conn)
+    on_message = fake_paho.instances[0].on_message
+
+    def msg(payload: dict[str, Any], retain: bool) -> Any:
+        return types.SimpleNamespace(
+            topic="plant/m1", payload=json.dumps(payload).encode(), retain=retain
+        )
+
+    on_message(None, None, msg({"flow": 1.0}, retain=True))
+    assert buf.pop_latest("c1") == {}
+    assert buf.dropped_counts() == {"c1": 1}
+
+    on_message(None, None, msg({"flow": 2.0, "timestamp": 1763800000000}, retain=True))
+    assert buf.pop_latest("c1")[SOURCE_TIMESTAMP_KEY] == datetime.fromtimestamp(1763800000, tz=UTC)
+
+    before = datetime.now(UTC)
+    on_message(None, None, msg({"flow": 3.0}, retain=False))
+    arrival = buf.pop_latest("c1")[SOURCE_TIMESTAMP_KEY]
+    assert before <= arrival <= datetime.now(UTC)
+
+
+# ---------------------------------------------------------------- E13 server counts / backoff
+
+
+class _CountingSink(_ListSink):
+    def push_batch(self, events: list[dict[str, Any]]) -> dict[str, Any]:
+        super().push_batch(events)
+        return {"accepted": len(events), "quarantined": 1, "deduplicated": 2}
+
+
+def test_e13_server_quarantine_and_dedup_counts_are_surfaced(capsys: Any) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        spool = SpoolStore(Path(tmp) / "s.db", max_mb=16)
+        spool.enqueue([{"event_id": f"e{i}"} for i in range(3)])
+        col = EdgeCollector([], spool, _CountingSink())  # type: ignore[arg-type]
+        stats = col.run_once()
+        assert (stats["server_quarantined"], stats["server_deduplicated"]) == (1, 2)
+        assert (stats["server_quarantined_total"], stats["server_deduplicated_total"]) == (1, 2)
+        assert "quarantined 1" in capsys.readouterr().out
+
+
+def test_e13_flush_backs_off_while_polling_continues() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        spool = SpoolStore(Path(tmp) / "s.db", max_mb=16)
+        sink = _ListSink(fail_with=urllib.error.URLError("down"))
+        conn = _conn(poll_interval_sec=0.0)
+        col = EdgeCollector([conn], spool, sink)  # type: ignore[arg-type]
+        with mock.patch.object(collector_mod, "poll_connection", return_value={"a": 1}):
+            first = col.run_once()
+            second = col.run_once()
+        assert sink.calls == 1  # second cycle did not wait on the unreachable server
+        assert first["collected"] == second["collected"] == 1
+        assert spool.count() == 2
+        assert 1.0 <= second["flush_retry_in_sec"] <= 2.0
+
+        backoffs = []
+        for _ in range(8):
+            col._next_flush_mono = 0.0
+            col.run_once()
+            backoffs.append(col._flush_backoff_sec)
+        assert backoffs[:3] == [4.0, 8.0, 16.0] and backoffs[-1] == 60.0
+
+        sink.fail_with = None
+        col._next_flush_mono = 0.0
+        col.run_once()
+        assert col._flush_backoff_sec == 0.0 and spool.count() == 0
+
+
+def test_e13_retry_after_is_honoured() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        spool = SpoolStore(Path(tmp) / "s.db", max_mb=16)
+        spool.enqueue([{"event_id": "e1"}])
+        busy = urllib.error.HTTPError("http://x", 503, "Busy", {"Retry-After": "30"}, None)  # type: ignore[arg-type]
+        col = EdgeCollector([], spool, _ListSink(fail_with=busy))  # type: ignore[arg-type]
+        assert col.run_once()["flush_retry_in_sec"] >= 29.0
+
+
+# ---------------------------------------------------------------- E11 console settings
+
+
+def _http_collector(tmp: str, **kw: Any) -> EdgeCollector:
+    sink = HttpBatchSink("https://ingest.example/api/v1/ingest/batch", token="t")
+    return EdgeCollector([], SpoolStore(Path(tmp) / "s.db", max_mb=64), sink, **kw)
+
+
+def test_e11_console_settings_apply_without_restart() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        col = _http_collector(tmp)
+        col.apply_console_settings(
+            {
+                "sync_interval_sec": 12,
+                "spool_max_mb": 32,
+                "ingest_api_url": "https://ingest2.example/api/v1/ingest/batch",
+            }
+        )
+        assert col.sync_interval_sec == 12.0
+        assert col.spool.max_bytes == 32 * 1024 * 1024
+        assert col.sink.ingest_url == "https://ingest2.example/api/v1/ingest/batch"  # type: ignore[union-attr]
+        assert col.settings_warnings == {}
+
+
+def test_e11_unsafe_or_pinned_ingest_url_changes_are_reported() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        col = _http_collector(tmp)
+        col.apply_console_settings({"ingest_api_url": "http://ingest.example/api/v1/ingest/batch"})
+        assert "plain HTTP" in col.settings_warnings["ingest_api_url"]
+        col.apply_console_settings({"spool_max_mb": "lots", "sync_interval_sec": None})
+        assert set(col.settings_warnings) == {"ingest_api_url", "spool_max_mb", "sync_interval_sec"}
+        assert col.spool.max_bytes == 64 * 1024 * 1024
+
+        pinned = _http_collector(tmp, ingest_url_pinned=True)
+        pinned.apply_console_settings({"ingest_api_url": "https://elsewhere/api/v1/ingest/batch"})
+        assert pinned.sink.ingest_url.startswith("https://ingest.example")  # type: ignore[union-attr]
+        stats = pinned.run_once()
+        assert stats["settings_warnings"][0]["setting"] == "ingest_api_url"
+        assert "pinned" in stats["settings_warnings"][0]["warning"]
+
+
+def test_e11_hot_reload_applies_console_settings() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        payloads: list[Any] = [
+            {"config_hash": "h1", "sync_interval_sec": 45, "spool_max_mb": 20, "connections": []}
+        ]
+        srv, url = _serve_json(payloads)
+        try:
+            col = EdgeCollector(
+                [],
+                SpoolStore(Path(tmp) / "s.db", max_mb=64),
+                _ListSink(),  # type: ignore[arg-type]
+                config_sync=EdgeConfigSyncClient(url),
+            )
+            assert col.sync_config_if_due(force=True) is True
+            assert col.sync_interval_sec == 45.0
+            assert col.spool.max_bytes == 20 * 1024 * 1024
+        finally:
+            srv.shutdown()
+            srv.server_close()

@@ -5,6 +5,7 @@ import http.client
 import json
 import math
 import os
+import random
 import signal
 import socket
 import sqlite3
@@ -14,12 +15,13 @@ import urllib.error
 import urllib.request
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from edge_gateway import safe_http
 from edge_gateway.drivers import (
+    SOURCE_TIMESTAMP_KEY,
     MqttSubscriptionBuffer,
     extract_unit_id,
     parse_modbus_tag,
@@ -68,6 +70,10 @@ class ConnectionSpec:
     tag_bindings: list[TagBinding] = field(default_factory=list)
 
 
+# Device clocks may run ahead of the gateway; beyond this the source timestamp is not trusted.
+MAX_SOURCE_CLOCK_SKEW_SEC = 60.0
+
+
 def _finite_float(value: Any, scale: float = 1.0) -> float:
     """Numeric reading as a finite float; raises ValueError/TypeError/OverflowError otherwise.
 
@@ -95,8 +101,29 @@ def normalize_raw_sample(
     A tag whose value is not a finite number (NaN, Infinity, "N/A", arrays, out of float
     range) is left out of ``metrics``; the rest of the sample is kept. Each skipped tag is
     appended to ``value_errors`` when a list is given.
+
+    The event time is ``ts`` if given, else the measurement time reported by the driver
+    (``SOURCE_TIMESTAMP_KEY``), else now. A source time more than
+    ``MAX_SOURCE_CLOCK_SKEW_SEC`` ahead of the gateway clock is replaced by now (and reported):
+    the ingest API quarantines events stamped in the future.
     """
-    event_time = ts or datetime.now(UTC)
+    event_time = ts
+    if event_time is None:
+        now = datetime.now(UTC)
+        measured = raw_readings.get(SOURCE_TIMESTAMP_KEY)
+        event_time = now
+        if isinstance(measured, datetime):
+            if measured <= now + timedelta(seconds=MAX_SOURCE_CLOCK_SKEW_SEC):
+                event_time = measured
+            elif value_errors is not None:
+                value_errors.append(
+                    {
+                        "connection_id": conn.id,
+                        "source_tag": SOURCE_TIMESTAMP_KEY,
+                        "error": f"device clock ahead of gateway ({measured.isoformat()}); "
+                        "event stamped with gateway time",
+                    }
+                )
     metrics: dict[str, float] = {}
     invalid_tags: set[str] = set()
 
@@ -591,6 +618,26 @@ TRANSIENT_HTTP_ERRORS = (
 )
 
 
+def _response_count(result: Any, key: str) -> int:
+    """Non-negative integer count from the ingest API response, 0 when absent or malformed."""
+    if not isinstance(result, dict):
+        return 0
+    value = result.get(key)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return 0
+    return max(0, int(value))
+
+
+def _retry_after_seconds(exc: urllib.error.HTTPError) -> float | None:
+    """``Retry-After`` in seconds (429/503), when the server sends it as a number."""
+    raw = exc.headers.get("Retry-After") if exc.headers is not None else None
+    try:
+        value = float(raw) if raw is not None else None
+    except ValueError:
+        return None
+    return value if value is not None and math.isfinite(value) and value >= 0 else None
+
+
 class EdgeCollector:
     """Polls OT connections, auto-syncs console topology, spools into SQLite WAL, and flushes to Ingest API."""
 
@@ -603,6 +650,9 @@ class EdgeCollector:
         config_sync: EdgeConfigSyncClient | None = None,
         sync_interval_sec: float = 30.0,
         max_flush_sec: float = 2.0,
+        ingest_url_pinned: bool = False,
+        flush_backoff_initial_sec: float = 2.0,
+        flush_backoff_max_sec: float = 60.0,
     ) -> None:
         self.connections = connections
         self.spool = spool
@@ -613,8 +663,131 @@ class EdgeCollector:
         # Time budget for draining the spool in one cycle: after an outage the backlog is
         # pushed over several cycles instead of stopping PLC polling until it is empty.
         self.max_flush_sec = max(0.0, max_flush_sec)
+        # The operator set the ingest URL explicitly (--ingest-url / EDGE_INGEST_URL): the
+        # console value does not override it.
+        self.ingest_url_pinned = ingest_url_pinned
+        # While the ingest API is unreachable, flush attempts back off exponentially (with
+        # jitter, capped) instead of costing a connect timeout every cycle. Polling and
+        # spooling continue at their normal cadence in the meantime.
+        self.flush_backoff_initial_sec = max(0.0, flush_backoff_initial_sec)
+        self.flush_backoff_max_sec = max(self.flush_backoff_initial_sec, flush_backoff_max_sec)
+        self._flush_backoff_sec = 0.0
+        self._next_flush_mono = 0.0
+        self._retry_after_hint: float | None = None
+        self.server_quarantined_total = 0
+        self.server_deduplicated_total = 0
+        self.settings_warnings: dict[str, str] = {}
         self._last_sync_mono = 0.0
         self._next_poll_mono: dict[str, float] = {}
+
+    # ------------------------------------------------------------ console settings (meta)
+
+    def _settings_warning(self, key: str, warning: str | None) -> None:
+        if warning is None:
+            self.settings_warnings.pop(key, None)
+            return
+        if self.settings_warnings.get(key) != warning:
+            log_event("WARN", f"Console setting {key} not applied: {warning}")
+        self.settings_warnings[key] = warning
+
+    def apply_console_settings(self, meta: dict[str, Any]) -> None:
+        """Apply gateway-wide settings from the console document without a restart.
+
+        - ``sync_interval_sec``: applied live (minimum 5 s).
+        - ``spool_max_mb``: applied live (minimum 16 MB); a smaller cap evicts the oldest
+          rows at the next enqueue, as any full spool does.
+        - ``ingest_api_url``: applied live to the HTTP sink, except when the operator pinned
+          the URL locally, when the gateway writes local segments, or when the change would
+          send the bearer token from HTTPS to plain HTTP. Those cases are logged once and
+          listed in ``settings_warnings`` (cycle stats) until resolved.
+        """
+        if "sync_interval_sec" in meta:
+            try:
+                interval = max(5.0, _finite_float(meta["sync_interval_sec"]))
+            except (TypeError, ValueError, OverflowError):
+                self._settings_warning(
+                    "sync_interval_sec", f"invalid value {meta['sync_interval_sec']!r}"
+                )
+            else:
+                self._settings_warning("sync_interval_sec", None)
+                if interval != self.sync_interval_sec:
+                    log_event("INFO", f"Config sync interval set to {interval:g} s by console")
+                    self.sync_interval_sec = interval
+
+        if "spool_max_mb" in meta:
+            try:
+                max_mb = int(_finite_float(meta["spool_max_mb"]))
+            except (TypeError, ValueError, OverflowError):
+                self._settings_warning("spool_max_mb", f"invalid value {meta['spool_max_mb']!r}")
+            else:
+                self._settings_warning("spool_max_mb", None)
+                max_bytes = max(16, max_mb) * 1024 * 1024
+                if max_bytes != self.spool.max_bytes:
+                    log_event(
+                        "WARN" if max_bytes < self.spool.max_bytes else "INFO",
+                        f"Spool cap set to {max_bytes // (1024 * 1024)} MB by console",
+                        previous_mb=self.spool.max_bytes // (1024 * 1024),
+                    )
+                    self.spool.max_bytes = max_bytes
+
+        if "ingest_api_url" in meta:
+            self._apply_ingest_url(str(meta["ingest_api_url"]).strip())
+
+    def _apply_ingest_url(self, url: str) -> None:
+        key = "ingest_api_url"
+        if not isinstance(self.sink, HttpBatchSink):
+            self._settings_warning(key, None)  # local segment mode: the URL is not used
+            return
+        if url == self.sink.ingest_url:
+            self._settings_warning(key, None)
+            return
+        if self.ingest_url_pinned:
+            self._settings_warning(
+                key,
+                f"{url!r} ignored: the ingest URL is pinned locally by --ingest-url/"
+                f"EDGE_INGEST_URL ({self.sink.ingest_url!r}); remove the pin to follow the console",
+            )
+            return
+        if not url.startswith(("http://", "https://")):
+            self._settings_warning(key, f"{url!r} ignored: unsupported URL scheme")
+            return
+        if (
+            self.sink.token
+            and self.sink.ingest_url.startswith("https://")
+            and url.startswith("http://")
+        ):
+            self._settings_warning(
+                key, f"{url!r} ignored: would send the gateway token over plain HTTP"
+            )
+            return
+        self._settings_warning(key, None)
+        log_event(
+            "INFO", "Ingest URL changed by console", previous=self.sink.ingest_url, current=url
+        )
+        self.sink.ingest_url = url
+        # New target: retry at once instead of waiting out the old target's backoff.
+        self._schedule_flush(failed=False)
+
+    # ------------------------------------------------------------ flush backoff
+
+    def _schedule_flush(self, failed: bool) -> None:
+        if not failed:
+            self._flush_backoff_sec = 0.0
+            self._next_flush_mono = 0.0
+            return
+        base = (
+            self._flush_backoff_sec * 2
+            if self._flush_backoff_sec
+            else self.flush_backoff_initial_sec
+        )
+        self._flush_backoff_sec = min(self.flush_backoff_max_sec, base)
+        # "Equal jitter": half fixed, half random, so many gateways recovering from the same
+        # outage do not retry in lockstep.
+        half = self._flush_backoff_sec / 2
+        delay = half + random.uniform(0.0, half)  # noqa: S311 - jitter, not cryptography
+        if self._retry_after_hint is not None:
+            delay = max(delay, min(self.flush_backoff_max_sec, self._retry_after_hint))
+        self._next_flush_mono = time.monotonic() + delay
 
     def sync_config_if_due(self, force: bool = False) -> bool:
         if self.config_sync is None:
@@ -624,7 +797,7 @@ class EdgeCollector:
             return False
         self._last_sync_mono = now_mono
         try:
-            changed, _meta, new_conns = self.config_sync.fetch_if_changed()
+            changed, meta, new_conns = self.config_sync.fetch_if_changed()
         except Exception as exc:  # noqa: BLE001 - any failure keeps the last good topology
             log_event(
                 "WARN",
@@ -634,6 +807,7 @@ class EdgeCollector:
         if changed and new_conns is not None:
             self.connections = new_conns
             _MQTT_BUFFER.retain_only({c.id for c in new_conns})
+            self.apply_console_settings(meta or {})
             log_event(
                 "INFO",
                 f"Hot-reloaded {len(new_conns)} PLC/meter connections from console",
@@ -646,7 +820,10 @@ class EdgeCollector:
         flushed = 0
         failed_batches = 0
         dead_lettered = 0
+        server_quarantined = 0
+        server_deduplicated = 0
         pushes = 0
+        self._retry_after_hint = None
         size_cap = self.batch_size  # lowered for good by HTTP 413
         batch_size = size_cap  # lowered temporarily to bisect a rejected batch
         deadline = time.monotonic() + self.max_flush_sec
@@ -669,10 +846,12 @@ class EdgeCollector:
             events = [ev for _, ev in batch]
             pushes += 1
             try:
-                self.sink.push_batch(events)
+                result = self.sink.push_batch(events)
                 self.spool.ack_seqs(seqs)
                 flushed += len(events)
                 batch_size = min(size_cap, batch_size * 2)
+                server_quarantined += _response_count(result, "quarantined")
+                server_deduplicated += _response_count(result, "deduplicated")
             except urllib.error.HTTPError as exc:
                 if exc.code == 413 and len(batch) > 1:
                     # Payload too large: retry the same events in smaller batches.
@@ -694,6 +873,7 @@ class EdgeCollector:
                     )
                     continue
                 failed_batches += 1
+                self._retry_after_hint = _retry_after_seconds(exc)
                 log_event(
                     "WARN",
                     f"Ingest returned HTTP {exc.code}; retained {self.spool.count()} events in SQLite spool",
@@ -707,10 +887,22 @@ class EdgeCollector:
                     f"({type(exc).__name__}: {exc})",
                 )
                 break
+        if server_quarantined or server_deduplicated:
+            self.server_quarantined_total += server_quarantined
+            self.server_deduplicated_total += server_deduplicated
+            log_event(
+                "WARN" if server_quarantined else "INFO",
+                f"Ingest accepted the push but quarantined {server_quarantined} and "
+                f"deduplicated {server_deduplicated} events (see the server quarantine log)",
+                server_quarantined_total=self.server_quarantined_total,
+                server_deduplicated_total=self.server_deduplicated_total,
+            )
         return {
             "flushed": flushed,
             "failed_batches": failed_batches,
             "dead_lettered": dead_lettered,
+            "server_quarantined": server_quarantined,
+            "server_deduplicated": server_deduplicated,
             "remaining_spool": self.spool.count(),
         }
 
@@ -740,7 +932,22 @@ class EdgeCollector:
                 poll_errors.append({"connection_id": conn.id, "error": str(exc)})
 
         self.spool.enqueue(collected)
-        flush_stats = self.flush_spool()
+        now = time.monotonic()
+        if now >= self._next_flush_mono:
+            flush_stats: dict[str, Any] = self.flush_spool()
+            self._schedule_flush(failed=flush_stats["failed_batches"] > 0)
+        else:
+            flush_stats = {
+                "flushed": 0,
+                "failed_batches": 0,
+                "dead_lettered": 0,
+                "server_quarantined": 0,
+                "server_deduplicated": 0,
+                "remaining_spool": self.spool.count(),
+            }
+        flush_stats["flush_retry_in_sec"] = round(
+            max(0.0, self._next_flush_mono - time.monotonic()), 1
+        )
         return {
             "collected": len(collected),
             "config_reloaded": config_reloaded,
@@ -750,6 +957,11 @@ class EdgeCollector:
             "spool_evicted_total": self.spool.evicted_total,
             "spool_rejected_total": self.spool.rejected_total,
             "mqtt_dropped_total": sum(_MQTT_BUFFER.dropped_counts().values()),
+            "server_quarantined_total": self.server_quarantined_total,
+            "server_deduplicated_total": self.server_deduplicated_total,
+            "settings_warnings": [
+                {"setting": key, "warning": text} for key, text in self.settings_warnings.items()
+            ],
             **flush_stats,
         }
 
@@ -861,16 +1073,13 @@ def main() -> None:
         else None
     )
 
-    spool = SpoolStore(
-        args.spool_db, max_mb=int(meta.get("spool_max_mb", os.getenv("EDGE_SPOOL_MAX_MB", "1024")))
-    )
+    spool = SpoolStore(args.spool_db, max_mb=int(os.getenv("EDGE_SPOOL_MAX_MB", "1024")))
     if args.local_out_dir is not None:
         sink: HttpBatchSink | LocalSegmentSink = LocalSegmentSink(args.local_out_dir)
     else:
-        target_url = args.ingest_url or str(
-            meta.get("ingest_api_url", "http://localhost:3000/api/v1/ingest/batch")
+        sink = HttpBatchSink(
+            ingest_url=args.ingest_url or "http://localhost:3000/api/v1/ingest/batch", token=token
         )
-        sink = HttpBatchSink(ingest_url=target_url, token=token)
 
     collector = EdgeCollector(
         connections=conns,
@@ -879,7 +1088,10 @@ def main() -> None:
         config_sync=sync_client,
         sync_interval_sec=args.config_sync_sec,
         max_flush_sec=args.max_flush_sec,
+        ingest_url_pinned=bool(args.ingest_url),
     )
+    # Same code path at boot (cached/local document) and on every console hot reload.
+    collector.apply_console_settings(meta)
     if args.once:
         print(json.dumps(collector.run_once(force_sync=True), default=str), flush=True)
         return
