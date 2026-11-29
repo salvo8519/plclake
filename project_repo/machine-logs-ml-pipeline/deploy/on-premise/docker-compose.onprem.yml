@@ -175,9 +175,11 @@ services:
     ports:
       - "${GRAFANA_BIND_ADDR:-${PLCLAKE_BIND_ADDR:-127.0.0.1}}:${GRAFANA_PORT:-3001}:3000"
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-mlops}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/on-premise/.env}
-      POSTGRES_DB: ${POSTGRES_DB:-machine_logs}
+      # Read-only role created by the grafana-db-role job: a Grafana editor cannot modify data
+      # or run server-side programs through the datasource.
+      GRAFANA_DB_USER: ml_grafana_ro
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:?Set GRAFANA_DB_PASSWORD in deploy/on-premise/.env (install-onprem.sh generates it)}
+      GRAFANA_DB_NAME: ${POSTGRES_DB:-machine_logs}
       GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Set GRAFANA_PASSWORD in deploy/on-premise/.env}
       GF_USERS_ALLOW_SIGN_UP: "false"
@@ -185,6 +187,27 @@ services:
       - ../grafana/provisioning:/etc/grafana/provisioning:ro
       - ../grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana_data:/var/lib/grafana
+    depends_on:
+      grafana-db-role:
+        condition: service_completed_successfully
+
+  # One-shot, idempotent: (re)creates the read-only Grafana role and its grants on every `up`.
+  grafana-db-role:
+    <<: *hardening
+    image: postgres:16-alpine
+    restart: "no"
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-mlops}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/on-premise/.env}
+      PGDATABASE: ${POSTGRES_DB:-machine_logs}
+      RO_PASSWORD: ${GRAFANA_DB_PASSWORD:?Set GRAFANA_DB_PASSWORD in deploy/on-premise/.env}
+    command:
+      - sh
+      - -c
+      - psql -v ro_password="$$RO_PASSWORD" -v db="$$PGDATABASE" -f /sql/grafana-readonly-role.sql
+    volumes:
+      - ../postgres/grafana-readonly-role.sql:/sql/grafana-readonly-role.sql:ro
     depends_on:
       postgres:
         condition: service_healthy

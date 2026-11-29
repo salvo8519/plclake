@@ -27,6 +27,7 @@ POSTGRES_DB=machine_logs
 POSTGRES_PASSWORD=$(hex 24)
 GRAFANA_USER=admin
 GRAFANA_PASSWORD=$(hex 16)
+GRAFANA_DB_PASSWORD=$(hex 24)
 GARAGE_RPC_SECRET=$(hex 32)
 GARAGE_ADMIN_TOKEN=$(hex 32)
 GARAGE_ACCESS_KEY=GK$(hex 12)
@@ -41,7 +42,11 @@ fi
 
 # Refuse weak or placeholder values (e.g. a .env copied from an old .env.example).
 env_value() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1; }
-for key in POSTGRES_PASSWORD GRAFANA_PASSWORD GARAGE_RPC_SECRET GARAGE_ADMIN_TOKEN GARAGE_ACCESS_KEY GARAGE_SECRET_KEY; do
+# Secrets introduced after the first install are added to an existing .env instead of failing.
+if [ -z "$(env_value GRAFANA_DB_PASSWORD)" ]; then
+  echo "GRAFANA_DB_PASSWORD=$(hex 24)" >> "$ENV_FILE"
+fi
+for key in POSTGRES_PASSWORD GRAFANA_PASSWORD GRAFANA_DB_PASSWORD GARAGE_RPC_SECRET GARAGE_ADMIN_TOKEN GARAGE_ACCESS_KEY GARAGE_SECRET_KEY; do
   value="$(env_value "$key")"
   case "$value" in
     "" | admin | mlops | garageadmin | 4d3f1d8c9a2b7e6f0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b)

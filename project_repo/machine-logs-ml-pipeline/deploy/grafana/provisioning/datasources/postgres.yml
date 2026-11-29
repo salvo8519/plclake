@@ -6,11 +6,12 @@ datasources:
     type: postgres
     access: proxy
     url: postgres:5432
-    user: ${POSTGRES_USER:-mlops}
+    # Set per stack: the DB owner in the local dev stack, a read-only role on-prem.
+    user: ${GRAFANA_DB_USER}
     secureJsonData:
-      password: ${POSTGRES_PASSWORD}
+      password: ${GRAFANA_DB_PASSWORD}
     jsonData:
-      database: ${POSTGRES_DB:-machine_logs}
+      database: ${GRAFANA_DB_NAME}
       sslmode: disable
       postgresVersion: 1600
     editable: false
