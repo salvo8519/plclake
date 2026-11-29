@@ -156,4 +156,24 @@ describe('Server-side enforcement of role capabilities', () => {
     const disable = await request(app).patch(`/api/v1/users/${self.id}`).set(admin).send({ active: false });
     expect(disable.status).toBe(400);
   });
+
+  it('records who logged out and which email a login attempt used', async () => {
+    const session = await login('admin@plant.local', 'AdminPlant2026!');
+    await request(app).post('/api/v1/auth/logout').set({ Authorization: `Bearer ${session}` });
+    await request(app).post('/api/v1/auth/login').send({ email: 'Intruder@plant.local', password: 'wrong-password' });
+    await drainPendingWrites();
+    const res = await request(app)
+      .get('/api/v1/audit/logs?limit=50')
+      .set({ Authorization: `Bearer ${adminToken}` });
+    expect(res.status).toBe(200);
+    const entries = (res.body.logs ?? res.body.entries ?? res.body) as Array<{
+      action: string;
+      actor: string;
+      details?: { attemptedEmail?: string };
+    }>;
+    const logout = entries.find((e) => e.action === 'POST /auth/logout');
+    expect(logout?.actor).toBe('admin@plant.local');
+    const failed = entries.find((e) => e.details?.attemptedEmail === 'intruder@plant.local');
+    expect(failed).toBeTruthy();
+  });
 });

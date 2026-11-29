@@ -164,10 +164,18 @@ export function registerApiBaseRoutes(apiRouter: Router, ctx: HttpContext): void
     res.setHeader('X-API-Contract', API_CONTRACT);
     res.setHeader('Vary', 'X-Validation-Mode');
 
-    // Automatically record immutable Audit Log entries for all state-changing API operations
+    // Automatically record Audit Log entries for all state-changing API operations
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !req.path.startsWith('/ingest/batch') && !req.path.startsWith('/edge/ingest')) {
+      // The actor is captured before the handler runs: logout, password changes and token
+      // self-revocation invalidate the caller's credential, and resolving it afterwards would
+      // record the operation as anonymous.
+      const before = resolveActor(req);
       res.on('finish', () => {
-        const { actor, actorRole } = resolveActor(req);
+        const { actor, actorRole } = before.actor === 'console-anonymous' ? resolveActor(req) : before;
+        const attemptedEmail =
+          req.path === '/auth/login' && typeof req.body?.email === 'string'
+            ? req.body.email.trim().toLowerCase().slice(0, 254)
+            : undefined;
         const status: 'ok' | 'denied' | 'error' =
           res.statusCode >= 200 && res.statusCode < 300
             ? 'ok'
@@ -181,7 +189,7 @@ export function registerApiBaseRoutes(apiRouter: Router, ctx: HttpContext): void
           resource: req.originalUrl,
           status,
           requestId,
-          details: { statusCode: res.statusCode },
+          details: { statusCode: res.statusCode, ...(attemptedEmail ? { attemptedEmail } : {}) },
         });
       });
     }
