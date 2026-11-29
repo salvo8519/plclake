@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { MIN_USER_PASSWORD_LENGTH } from '../config/passwordPolicy.ts';
 import {
   AlertCircle,
   Pencil,
@@ -126,8 +127,8 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
     }
 
     if (editingUser) {
-      if (trimmedPassword.length > 0 && trimmedPassword.length < 8) {
-        setDrawerError(t('administration:users.messages.errResetPasswordMin'));
+      if (trimmedPassword.length > 0 && trimmedPassword.length < MIN_USER_PASSWORD_LENGTH) {
+        setDrawerError(t('administration:users.messages.errResetPasswordMin', { min: MIN_USER_PASSWORD_LENGTH }));
         return;
       }
     } else {
@@ -135,8 +136,8 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
         setDrawerError(t('administration:users.messages.errEmailRequired'));
         return;
       }
-      if (trimmedPassword.length < 8) {
-        setDrawerError(t('administration:users.messages.errInitialPasswordMin'));
+      if (trimmedPassword.length < MIN_USER_PASSWORD_LENGTH) {
+        setDrawerError(t('administration:users.messages.errInitialPasswordMin', { min: MIN_USER_PASSWORD_LENGTH }));
         return;
       }
     }
@@ -152,7 +153,7 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
             fullName: trimmedName,
             role: formRole,
             active: formActive,
-            ...(trimmedPassword.length >= 8 ? { password: formPassword } : {}),
+            ...(trimmedPassword.length >= MIN_USER_PASSWORD_LENGTH ? { password: formPassword } : {}),
           }),
         });
         const payload = (await resp.json().catch(() => ({}))) as {
@@ -513,8 +514,8 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
           <div>
             <label htmlFor="erp-user-password" className="block text-xs font-medium text-slate-700 mb-1">
               {editingUser
-                ? t('administration:users.drawer.resetPasswordLabel')
-                : t('administration:users.drawer.initialPasswordLabel')}
+                ? t('administration:users.drawer.resetPasswordLabel', { min: MIN_USER_PASSWORD_LENGTH })
+                : t('administration:users.drawer.initialPasswordLabel', { min: MIN_USER_PASSWORD_LENGTH })}
             </label>
             <input
               id="erp-user-password"
@@ -526,7 +527,7 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
               placeholder={
                 editingUser
                   ? t('administration:users.drawer.resetPasswordPlaceholder')
-                  : t('administration:users.drawer.initialPasswordPlaceholder')
+                  : t('administration:users.drawer.initialPasswordPlaceholder', { min: MIN_USER_PASSWORD_LENGTH })
               }
               className={`${ERP_INPUT_CLASS} font-mono`}
             />
