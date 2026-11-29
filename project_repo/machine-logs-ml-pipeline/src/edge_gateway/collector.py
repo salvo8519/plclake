@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
+import math
 import os
+import signal
 import socket
 import sqlite3
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -14,12 +18,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from edge_gateway import safe_http
 from edge_gateway.drivers import (
     MqttSubscriptionBuffer,
+    extract_unit_id,
+    parse_modbus_tag,
     poll_http_rest_meter,
     poll_modbus_tcp,
     poll_opcua,
 )
+from edge_gateway.logs import log_event
 
 DOMAIN_BY_MACHINE_TYPE: dict[str, str] = {
     "plc-controller": "manufacturing",
@@ -60,23 +68,58 @@ class ConnectionSpec:
     tag_bindings: list[TagBinding] = field(default_factory=list)
 
 
+def _finite_float(value: Any, scale: float = 1.0) -> float:
+    """Numeric reading as a finite float; raises ValueError/TypeError/OverflowError otherwise.
+
+    NaN/Infinity are not valid JSON numbers: one of them would make the ingest API reject the
+    whole batch, so they are refused here, per value.
+    """
+    if isinstance(value, (list, tuple, dict)):
+        raise TypeError(f"expected a scalar number, got {type(value).__name__}")
+    result = float(value) * float(scale)
+    if not math.isfinite(result):
+        raise ValueError(f"non-finite value {value!r}")
+    return result
+
+
 def normalize_raw_sample(
     conn: ConnectionSpec,
     raw_readings: dict[str, Any],
     state: str = "RUNNING",
     error_code: str | None = None,
     ts: datetime | None = None,
+    value_errors: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
-    """Map PLC registers/OPC-UA nodes/JSON fields into Common Telemetry Envelope v2."""
+    """Map PLC registers/OPC-UA nodes/JSON fields into Common Telemetry Envelope v2.
+
+    A tag whose value is not a finite number (NaN, Infinity, "N/A", arrays, out of float
+    range) is left out of ``metrics``; the rest of the sample is kept. Each skipped tag is
+    appended to ``value_errors`` when a list is given.
+    """
     event_time = ts or datetime.now(UTC)
     metrics: dict[str, float] = {}
-    for binding in conn.tag_bindings:
-        if binding.source_tag in raw_readings and raw_readings[binding.source_tag] is not None:
-            val = float(raw_readings[binding.source_tag]) * float(binding.scale_factor)
-            metrics[binding.target_metric] = round(val, 4)
+    invalid_tags: set[str] = set()
 
-    if "temp_c" not in metrics and "temp_c" in raw_readings and raw_readings["temp_c"] is not None:
-        metrics["temp_c"] = round(float(raw_readings["temp_c"]), 2)
+    def add_metric(source_tag: str, target: str, scale: float, digits: int) -> None:
+        try:
+            metrics[target] = round(_finite_float(raw_readings[source_tag], scale), digits)
+        except (ValueError, TypeError, OverflowError) as exc:
+            invalid_tags.add(source_tag)
+            if value_errors is not None:
+                value_errors.append(
+                    {"connection_id": conn.id, "source_tag": source_tag, "error": str(exc)}
+                )
+
+    for binding in conn.tag_bindings:
+        if raw_readings.get(binding.source_tag) is not None:
+            add_metric(binding.source_tag, binding.target_metric, binding.scale_factor, 4)
+
+    if (
+        "temp_c" not in metrics
+        and "temp_c" not in invalid_tags
+        and raw_readings.get("temp_c") is not None
+    ):
+        add_metric("temp_c", "temp_c", 1.0, 2)
 
     normalized_state = state.upper()
     level = (
@@ -87,7 +130,8 @@ def normalize_raw_sample(
     domain = conn.domain or DOMAIN_BY_MACHINE_TYPE.get(conn.machine_type, "manufacturing")
 
     return {
-        "event_id": f"gw-{conn.machine_id}-{uuid.uuid4().hex[:12]}",
+        # Full 122-bit uuid4: the server and the dataset builder deduplicate on event_id.
+        "event_id": f"gw-{conn.machine_id}-{uuid.uuid4().hex}",
         "timestamp": event_time.isoformat(),
         "machine_id": conn.machine_id,
         "line_id": conn.line_id,
@@ -102,36 +146,77 @@ def normalize_raw_sample(
     }
 
 
-def parse_connections_payload(raw: dict[str, Any]) -> tuple[dict[str, Any], list[ConnectionSpec]]:
-    conns: list[ConnectionSpec] = []
-    for item in raw.get("connections", []):
-        bindings = [
-            TagBinding(
-                source_tag=str(b["source_tag"]),
-                target_metric=str(b["target_metric"]),
-                scale_factor=float(b.get("scale_factor", 1.0)),
-                unit=str(b.get("unit", "")),
-            )
-            for b in item.get("tag_bindings", [])
-        ]
-        conns.append(
-            ConnectionSpec(
-                id=str(item["id"]),
-                name=str(item.get("name", item["machine_id"])),
-                machine_id=str(item["machine_id"]),
-                line_id=str(item.get("line_id", "line-01")),
-                machine_type=str(item.get("machine_type", "plc-controller")),
-                protocol=str(item.get("protocol", "opcua")),
-                host=str(item["host"]),
-                port=int(item["port"]),
-                endpoint_or_topic=str(item.get("endpoint_or_topic", "/")),
-                poll_interval_sec=float(item.get("poll_interval_sec", 5.0)),
-                auth_mode=str(item.get("auth_mode", "anonymous")),
-                use_tls=item["use_tls"] if isinstance(item.get("use_tls"), bool) else None,
-                domain=str(item["domain"]) if item.get("domain") else None,
-                tag_bindings=bindings,
-            )
+def _parse_connection(item: Any) -> ConnectionSpec:
+    if not isinstance(item, dict):
+        raise TypeError(f"connection entry must be an object, got {type(item).__name__}")
+    bindings_raw = item.get("tag_bindings", [])
+    if not isinstance(bindings_raw, list):
+        raise TypeError("tag_bindings must be a list")
+    bindings = [
+        TagBinding(
+            source_tag=str(b["source_tag"]),
+            target_metric=str(b["target_metric"]),
+            scale_factor=_finite_float(b.get("scale_factor", 1.0)),
+            unit=str(b.get("unit", "")),
         )
+        for b in bindings_raw
+    ]
+    port = int(item["port"])
+    if not 1 <= port <= 65535:
+        raise ValueError(f"port {port} out of range 1-65535")
+    poll_interval = _finite_float(item.get("poll_interval_sec", 5.0))
+    if poll_interval < 0:
+        raise ValueError("poll_interval_sec must be >= 0")
+    spec = ConnectionSpec(
+        id=str(item["id"]),
+        name=str(item.get("name", item["machine_id"])),
+        machine_id=str(item["machine_id"]),
+        line_id=str(item.get("line_id", "line-01")),
+        machine_type=str(item.get("machine_type", "plc-controller")),
+        protocol=str(item.get("protocol", "opcua")),
+        host=str(item["host"]),
+        port=port,
+        endpoint_or_topic=str(item.get("endpoint_or_topic", "/")),
+        poll_interval_sec=poll_interval,
+        auth_mode=str(item.get("auth_mode", "anonymous")),
+        use_tls=item["use_tls"] if isinstance(item.get("use_tls"), bool) else None,
+        domain=str(item["domain"]) if item.get("domain") else None,
+        tag_bindings=bindings,
+    )
+    if spec.protocol == "modbus-tcp":
+        # Fail at load time, with the connection named, instead of at every poll.
+        extract_unit_id(spec.endpoint_or_topic)
+        for binding in spec.tag_bindings:
+            parse_modbus_tag(binding.source_tag)
+    return spec
+
+
+def parse_connections_payload(raw: Any) -> tuple[dict[str, Any], list[ConnectionSpec]]:
+    """Validate an edge config document.
+
+    A structurally invalid document (not an object, ``connections`` not a list, or entries
+    present but none usable) raises ``ValueError``. A single invalid connection is skipped
+    with a warning, so one bad console edit does not stop the rest of the plant.
+    """
+    if not isinstance(raw, dict):
+        raise ValueError(f"edge config must be a JSON object, got {type(raw).__name__}")
+    items = raw.get("connections", [])
+    if not isinstance(items, list):
+        raise ValueError("edge config 'connections' must be a list")
+    conns: list[ConnectionSpec] = []
+    for index, item in enumerate(items):
+        try:
+            conns.append(_parse_connection(item))
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            reason = f"missing field {exc}" if isinstance(exc, KeyError) else str(exc)
+            conn_id = item.get("id") if isinstance(item, dict) else None
+            log_event(
+                "WARN",
+                f"Skipping invalid connection #{index}: {reason}",
+                connection_id=conn_id,
+            )
+    if items and not conns:
+        raise ValueError(f"edge config has {len(items)} connections and none is valid")
     return raw, conns
 
 
@@ -166,12 +251,18 @@ class EdgeConfigSyncClient:
         if not self.config_url.startswith(("http://", "https://")):
             raise ValueError(f"Unsupported config URL scheme: {self.config_url}")
         req = urllib.request.Request(self.config_url, headers=headers, method="GET")  # noqa: S310
-        with urllib.request.urlopen(req, timeout=self.timeout_sec) as resp:  # noqa: S310
+        with safe_http.safe_urlopen(req, timeout=self.timeout_sec) as resp:
             raw = json.loads(resp.read().decode("utf-8"))
+        if not isinstance(raw, dict):
+            raise ValueError(f"edge config must be a JSON object, got {type(raw).__name__}")
 
         new_hash = str(raw.get("config_hash", ""))
         if self.last_hash and new_hash == self.last_hash:
             return False, None, None
+
+        # Validate before persisting: the cache is what the gateway boots from when the console
+        # is unreachable, so an invalid document must never replace the last good one.
+        meta, conns = parse_connections_payload(raw)
 
         if self.cache_path is not None:
             self.cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -180,7 +271,6 @@ class EdgeConfigSyncClient:
             tmp_path.replace(self.cache_path)
 
         self.last_hash = new_hash
-        meta, conns = parse_connections_payload(raw)
         return True, meta, conns
 
 
@@ -189,20 +279,53 @@ class EdgeConfigSyncClient:
 PERMANENT_REJECTION_STATUSES = frozenset({400, 413, 422})
 
 
+def _is_strict_json(event: dict[str, Any]) -> bool:
+    try:
+        json.dumps(event, allow_nan=False)
+    except (ValueError, TypeError):
+        return False
+    return True
+
+
 class SpoolStore:
-    """Crash-safe SQLite WAL store-and-forward queue for VPN/WAN outages."""
+    """Crash-safe SQLite WAL store-and-forward queue for VPN/WAN outages.
+
+    The size cap applies to live data (pages in use, WAL included), not to the file size: a
+    SQLite file never shrinks after DELETE, so a file-size check would keep evicting forever
+    once the cap had been reached a single time. When full, the oldest dead-letter rows go
+    first, then the oldest queued events, and only as many as needed for the new batch; every
+    eviction is logged and counted (``evicted_total``, ``evicted_dead_letter_total``).
+    """
+
+    _MAX_EVICTION_ROUNDS = 20
 
     def __init__(self, db_path: Path, max_mb: int = 1024) -> None:
         self.db_path = db_path
         self.max_bytes = max(16, max_mb) * 1024 * 1024
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.evicted_total = 0
+        self.evicted_dead_letter_total = 0
+        self.rejected_total = 0
         self._init_schema()
 
     def _connect(self) -> sqlite3.Connection:
         con = sqlite3.connect(str(self.db_path), timeout=10.0)
         con.execute("PRAGMA journal_mode=WAL;")
-        con.execute("PRAGMA synchronous=NORMAL;")
+        # FULL: a committed reading survives a power cut (it cannot be polled again). The extra
+        # fsync per commit is negligible at one small transaction per poll cycle.
+        con.execute("PRAGMA synchronous=FULL;")
         return con
+
+    @staticmethod
+    def _live_bytes(con: sqlite3.Connection) -> int:
+        page_size = con.execute("PRAGMA page_size;").fetchone()[0]
+        page_count = con.execute("PRAGMA page_count;").fetchone()[0]
+        freelist = con.execute("PRAGMA freelist_count;").fetchone()[0]
+        return int((page_count - freelist) * page_size)
+
+    def live_bytes(self) -> int:
+        with self._connect() as con:
+            return self._live_bytes(con)
 
     def _init_schema(self) -> None:
         with self._connect() as con:
@@ -235,30 +358,76 @@ class SpoolStore:
             return int(row[0]) if row else 0
 
     def enqueue(self, events: list[dict[str, Any]]) -> int:
+        """Spool events; returns how many were accepted (non-JSON-safe events are rejected)."""
         if not events:
             return 0
-        if self.db_path.exists() and self.db_path.stat().st_size > self.max_bytes:
-            self._evict_oldest(limit=max(100, len(events)))
-
         now_iso = datetime.now(UTC).isoformat()
-        rows = [
-            (str(ev["event_id"]), json.dumps(ev, separators=(",", ":")), now_iso) for ev in events
-        ]
+        rows: list[tuple[str, str, str]] = []
+        for ev in events:
+            try:
+                payload = json.dumps(ev, separators=(",", ":"), allow_nan=False)
+            except (ValueError, TypeError) as exc:
+                self.rejected_total += 1
+                log_event(
+                    "ERROR",
+                    f"Event not spooled: payload is not valid JSON ({exc})",
+                    event_id=ev.get("event_id"),
+                    rejected_total=self.rejected_total,
+                )
+                continue
+            rows.append((str(ev["event_id"]), payload, now_iso))
+        if not rows:
+            return 0
+
         with self._connect() as con:
             con.executemany(
                 "INSERT OR IGNORE INTO spooled_events (event_id, payload_json, created_at) VALUES (?, ?, ?);",
                 rows,
             )
+            # Trim in the same transaction, on measured pages rather than an estimate of the
+            # batch size (row/page overhead varies with payload size).
+            self._trim_to_cap(con)
             con.commit()
         return len(rows)
 
-    def _evict_oldest(self, limit: int) -> None:
-        with self._connect() as con:
-            con.execute(
-                "DELETE FROM spooled_events WHERE seq IN (SELECT seq FROM spooled_events ORDER BY seq ASC LIMIT ?);",
-                (limit,),
+    def _trim_to_cap(self, con: sqlite3.Connection) -> None:
+        """Evict the oldest rows until live data fits under the cap."""
+        evicted = {"dead_letter_events": 0, "spooled_events": 0}
+        for _ in range(self._MAX_EVICTION_ROUNDS):
+            live = self._live_bytes(con)
+            excess = live - self.max_bytes
+            if excess <= 0:
+                break
+            rows_total = sum(
+                con.execute(f"SELECT COUNT(*) FROM {table};").fetchone()[0]  # noqa: S608
+                for table in evicted
             )
-            con.commit()
+            if rows_total == 0:
+                break
+            avg_row = max(1, live // rows_total)
+            to_delete = excess // avg_row + 1
+            # Dead letters are diagnostics; queued telemetry is evicted only after them.
+            for table in evicted:
+                if to_delete <= 0:
+                    break
+                deleted = con.execute(
+                    f"DELETE FROM {table} WHERE seq IN (SELECT seq FROM {table} ORDER BY seq ASC LIMIT ?);",  # noqa: S608, E501
+                    (to_delete,),
+                ).rowcount
+                evicted[table] += deleted
+                to_delete -= deleted
+        if any(evicted.values()):
+            self.evicted_total += evicted["spooled_events"]
+            self.evicted_dead_letter_total += evicted["dead_letter_events"]
+            log_event(
+                "WARN",
+                "Spool full: evicted oldest rows to make room for new telemetry",
+                evicted_events=evicted["spooled_events"],
+                evicted_dead_letters=evicted["dead_letter_events"],
+                evicted_total=self.evicted_total,
+                evicted_dead_letter_total=self.evicted_dead_letter_total,
+                max_bytes=self.max_bytes,
+            )
 
     def peek_batch(self, batch_size: int = 200) -> list[tuple[int, dict[str, Any]]]:
         with self._connect() as con:
@@ -306,7 +475,8 @@ class HttpBatchSink:
         self.timeout_sec = timeout_sec
 
     def push_batch(self, events: list[dict[str, Any]]) -> dict[str, Any]:
-        body = json.dumps({"events": events}).encode("utf-8")
+        # allow_nan=False: NaN/Infinity are not JSON and would get the whole batch rejected.
+        body = json.dumps({"events": events}, allow_nan=False).encode("utf-8")
         headers = {"Content-Type": "application/json"}
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
@@ -314,7 +484,7 @@ class HttpBatchSink:
         if not self.ingest_url.startswith(("http://", "https://")):
             raise ValueError(f"Unsupported ingest URL scheme: {self.ingest_url}")
         req = urllib.request.Request(self.ingest_url, data=body, headers=headers, method="POST")  # noqa: S310
-        with urllib.request.urlopen(req, timeout=self.timeout_sec) as resp:  # noqa: S310
+        with safe_http.safe_urlopen(req, timeout=self.timeout_sec) as resp:
             raw = resp.read().decode("utf-8")
             return json.loads(raw) if raw else {"accepted": len(events)}
 
@@ -334,9 +504,19 @@ class LocalSegmentSink:
     def push_batch(self, events: list[dict[str, Any]]) -> dict[str, Any]:
         if not events:
             return {"accepted": 0}
-        with self.log_path.open("a", encoding="utf-8") as f:
-            for ev in events:
-                f.write(json.dumps(ev) + "\n")
+        lines = "".join(json.dumps(ev, allow_nan=False) + "\n" for ev in events)
+        with self.log_path.open("ab") as f:
+            # A kill mid-write can leave a last line without newline: start on a fresh line so
+            # the next event is not glued to the torn one.
+            if f.tell() > 0:
+                with self.log_path.open("rb") as rf:
+                    rf.seek(-1, os.SEEK_END)
+                    if rf.read(1) != b"\n":
+                        lines = "\n" + lines
+            f.write(lines.encode("utf-8"))
+            f.flush()
+            # The caller deletes these events from the spool once this returns.
+            os.fsync(f.fileno())
 
         with self.log_path.open("r", encoding="utf-8") as lf:
             line_count = sum(1 for _ in lf)
@@ -400,6 +580,17 @@ def poll_connection(conn: ConnectionSpec, timeout_sec: float = 2.5) -> dict[str,
         return {}
 
 
+# Errors on the push/sync path that mean "try again later" (urllib wraps most of them, but
+# http.client protocol errors such as IncompleteRead/BadStatusLine pass through unwrapped).
+TRANSIENT_HTTP_ERRORS = (
+    urllib.error.URLError,
+    http.client.HTTPException,
+    TimeoutError,
+    OSError,
+    ValueError,
+)
+
+
 class EdgeCollector:
     """Polls OT connections, auto-syncs console topology, spools into SQLite WAL, and flushes to Ingest API."""
 
@@ -411,6 +602,7 @@ class EdgeCollector:
         batch_size: int = 200,
         config_sync: EdgeConfigSyncClient | None = None,
         sync_interval_sec: float = 30.0,
+        max_flush_sec: float = 2.0,
     ) -> None:
         self.connections = connections
         self.spool = spool
@@ -418,7 +610,11 @@ class EdgeCollector:
         self.batch_size = batch_size
         self.config_sync = config_sync
         self.sync_interval_sec = max(5.0, sync_interval_sec)
+        # Time budget for draining the spool in one cycle: after an outage the backlog is
+        # pushed over several cycles instead of stopping PLC polling until it is empty.
+        self.max_flush_sec = max(0.0, max_flush_sec)
         self._last_sync_mono = 0.0
+        self._next_poll_mono: dict[str, float] = {}
 
     def sync_config_if_due(self, force: bool = False) -> bool:
         if self.config_sync is None:
@@ -429,86 +625,86 @@ class EdgeCollector:
         self._last_sync_mono = now_mono
         try:
             changed, _meta, new_conns = self.config_sync.fetch_if_changed()
-            if changed and new_conns is not None:
-                self.connections = new_conns
-                print(
-                    json.dumps(
-                        {
-                            "level": "INFO",
-                            "message": f"Hot-reloaded {len(new_conns)} PLC/meter connections from console",
-                            "config_hash": self.config_sync.last_hash,
-                        }
-                    ),
-                    flush=True,
-                )
-                return True
-        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-            print(
-                json.dumps(
-                    {
-                        "level": "WARN",
-                        "message": f"Config auto-sync skipped (keeping active list): {exc}",
-                    }
-                ),
-                flush=True,
+        except Exception as exc:  # noqa: BLE001 - any failure keeps the last good topology
+            log_event(
+                "WARN",
+                f"Config auto-sync skipped (keeping active list): {type(exc).__name__}: {exc}",
             )
+            return False
+        if changed and new_conns is not None:
+            self.connections = new_conns
+            _MQTT_BUFFER.retain_only({c.id for c in new_conns})
+            log_event(
+                "INFO",
+                f"Hot-reloaded {len(new_conns)} PLC/meter connections from console",
+                config_hash=self.config_sync.last_hash,
+            )
+            return True
         return False
 
     def flush_spool(self) -> dict[str, int]:
         flushed = 0
         failed_batches = 0
         dead_lettered = 0
-        batch_size = self.batch_size
-        while True:
+        pushes = 0
+        size_cap = self.batch_size  # lowered for good by HTTP 413
+        batch_size = size_cap  # lowered temporarily to bisect a rejected batch
+        deadline = time.monotonic() + self.max_flush_sec
+        while pushes == 0 or time.monotonic() < deadline:
             batch = self.spool.peek_batch(batch_size)
             if not batch:
                 break
+            # Rows spooled by older versions may hold NaN/Infinity: park them individually.
+            unsendable = [seq for seq, ev in batch if not _is_strict_json(ev)]
+            if unsendable:
+                dead_lettered += self.spool.dead_letter(
+                    unsendable, "payload contains NaN/Infinity (not valid JSON)"
+                )
+                log_event(
+                    "ERROR",
+                    f"Moved {len(unsendable)} spooled events with non-finite values to dead-letter table",
+                )
+                continue
             seqs = [seq for seq, _ in batch]
             events = [ev for _, ev in batch]
+            pushes += 1
             try:
                 self.sink.push_batch(events)
                 self.spool.ack_seqs(seqs)
                 flushed += len(events)
+                batch_size = min(size_cap, batch_size * 2)
             except urllib.error.HTTPError as exc:
                 if exc.code == 413 and len(batch) > 1:
                     # Payload too large: retry the same events in smaller batches.
+                    size_cap = batch_size = max(1, len(batch) // 2)
+                    continue
+                if exc.code in PERMANENT_REJECTION_STATUSES and len(batch) > 1:
+                    # One bad event fails the whole batch: bisect until it is isolated, so only
+                    # that event is parked and the valid ones are delivered.
                     batch_size = max(1, len(batch) // 2)
                     continue
                 if exc.code in PERMANENT_REJECTION_STATUSES:
-                    # The server will never accept these events: park them in the dead-letter
+                    # The server will never accept this event: park it in the dead-letter
                     # table instead of blocking every later batch at the head of the queue.
                     dead_lettered += self.spool.dead_letter(seqs, f"HTTP {exc.code}: {exc.reason}")
-                    print(
-                        json.dumps(
-                            {
-                                "level": "ERROR",
-                                "message": f"Ingest rejected {len(seqs)} events (HTTP {exc.code}); moved to dead-letter table",
-                            }
-                        ),
-                        flush=True,
+                    log_event(
+                        "ERROR",
+                        f"Ingest rejected {len(seqs)} events (HTTP {exc.code}); moved to dead-letter table",
+                        event_ids=[str(ev.get("event_id")) for ev in events],
                     )
                     continue
                 failed_batches += 1
-                print(
-                    json.dumps(
-                        {
-                            "level": "WARN",
-                            "message": f"Ingest returned HTTP {exc.code}; retained {self.spool.count()} events in SQLite spool",
-                        }
-                    ),
-                    flush=True,
+                log_event(
+                    "WARN",
+                    f"Ingest returned HTTP {exc.code}; retained {self.spool.count()} events in SQLite spool",
                 )
                 break
-            except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            except TRANSIENT_HTTP_ERRORS as exc:
                 failed_batches += 1
-                print(
-                    json.dumps(
-                        {
-                            "level": "WARN",
-                            "message": f"Ingest unreachable; retained {self.spool.count()} events in SQLite spool ({exc})",
-                        }
-                    ),
-                    flush=True,
+                log_event(
+                    "WARN",
+                    f"Ingest unreachable; retained {self.spool.count()} events in SQLite spool "
+                    f"({type(exc).__name__}: {exc})",
                 )
                 break
         return {
@@ -518,15 +714,28 @@ class EdgeCollector:
             "remaining_spool": self.spool.count(),
         }
 
+    def seconds_until_next_poll(self) -> float:
+        """Seconds until the earliest connection is due (0 if one is due now)."""
+        if not self.connections:
+            return math.inf
+        now = time.monotonic()
+        return max(0.0, min(self._next_poll_mono.get(c.id, 0.0) - now for c in self.connections))
+
     def run_once(self, force_sync: bool = False) -> dict[str, Any]:
         config_reloaded = self.sync_config_if_due(force=force_sync)
         collected: list[dict[str, Any]] = []
         poll_errors: list[dict[str, str]] = []
+        invalid_values: list[dict[str, str]] = []
         for conn in self.connections:
+            now = time.monotonic()
+            # Each connection is polled on its own console interval (poll_interval_sec).
+            if now < self._next_poll_mono.get(conn.id, 0.0):
+                continue
+            self._next_poll_mono[conn.id] = now + conn.poll_interval_sec
             try:
                 raw = poll_connection(conn)
                 if raw:
-                    collected.append(normalize_raw_sample(conn, raw))
+                    collected.append(normalize_raw_sample(conn, raw, value_errors=invalid_values))
             except Exception as exc:  # noqa: BLE001
                 poll_errors.append({"connection_id": conn.id, "error": str(exc)})
 
@@ -537,8 +746,67 @@ class EdgeCollector:
             "config_reloaded": config_reloaded,
             "active_connections": len(self.connections),
             "poll_errors": poll_errors,
+            "invalid_values": invalid_values,
+            "spool_evicted_total": self.spool.evicted_total,
+            "spool_rejected_total": self.spool.rejected_total,
+            "mqtt_dropped_total": sum(_MQTT_BUFFER.dropped_counts().values()),
             **flush_stats,
         }
+
+
+def load_startup_config(
+    config_path: Path, cache_path: Path, use_cache: bool
+) -> tuple[dict[str, Any], list[ConnectionSpec]]:
+    """Boot topology: the sync cache (only when config sync is enabled), else the local file.
+
+    An unreadable or invalid file is logged and skipped, so a bad cache cannot crash-loop the
+    gateway: it starts on the operator file and the next sync replaces the cache.
+    """
+    candidates = ([cache_path] if use_cache else []) + [config_path]
+    for path in candidates:
+        if not path.exists():
+            continue
+        try:
+            return load_connections_config(path)
+        except Exception as exc:  # noqa: BLE001
+            log_event(
+                "ERROR",
+                f"Ignoring unusable edge config {path}: {type(exc).__name__}: {exc}",
+            )
+    return {}, []
+
+
+def install_stop_signal_handlers(stop_event: threading.Event) -> dict[int, Any]:
+    """SIGTERM/SIGINT set ``stop_event`` (graceful stop); returns the previous handlers."""
+
+    def _handler(signum: int, _frame: Any) -> None:
+        log_event("INFO", f"Received signal {signum}; stopping after the current cycle")
+        stop_event.set()
+
+    previous: dict[int, Any] = {}
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        previous[sig] = signal.signal(sig, _handler)
+    return previous
+
+
+def run_forever(
+    collector: EdgeCollector,
+    interval_sec: float,
+    stop_event: threading.Event,
+    min_sleep_sec: float = 0.2,
+) -> None:
+    """Main loop. ``interval_sec`` is the longest wait between cycles; the loop wakes earlier
+    when a connection with a shorter ``poll_interval_sec`` is due. An unexpected error in one
+    cycle is logged and retried after ``interval_sec``: it never ends the process."""
+    while not stop_event.is_set():
+        try:
+            print(json.dumps(collector.run_once(), default=str), flush=True)
+            wait = min(interval_sec, max(min_sleep_sec, collector.seconds_until_next_poll()))
+        except Exception as exc:  # noqa: BLE001 - last-resort guard of the polling loop
+            log_event("ERROR", f"Collector cycle failed: {type(exc).__name__}: {exc}")
+            wait = interval_sec
+        stop_event.wait(wait)
+    log_event("INFO", "Edge collector stopped")
 
 
 def main() -> None:
@@ -565,16 +833,26 @@ def main() -> None:
         default=None,
         help="Write JSONL segments locally instead of HTTP push",
     )
-    parser.add_argument("--interval-sec", type=float, default=5.0)
+    parser.add_argument(
+        "--interval-sec",
+        type=float,
+        default=5.0,
+        help="Longest wait between cycles; connections are polled on their own poll_interval_sec",
+    )
+    parser.add_argument(
+        "--max-flush-sec",
+        type=float,
+        default=float(os.getenv("EDGE_MAX_FLUSH_SEC", "2")),
+        help="Time budget per cycle for draining the spool (at least one batch is always sent)",
+    )
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
 
-    meta: dict[str, Any] = {}
-    conns: list[ConnectionSpec] = []
-    if args.config_cache.exists():
-        meta, conns = load_connections_config(args.config_cache)
-    elif args.config.exists():
-        meta, conns = load_connections_config(args.config)
+    meta, conns = load_startup_config(
+        args.config, args.config_cache, use_cache=bool(args.config_url)
+    )
+    if not conns and not args.config_url:
+        log_event("ERROR", "No usable connections and config sync disabled: nothing to poll")
 
     token = os.getenv("EDGE_GATEWAY_TOKEN")
     sync_client = (
@@ -600,14 +878,15 @@ def main() -> None:
         sink=sink,
         config_sync=sync_client,
         sync_interval_sec=args.config_sync_sec,
+        max_flush_sec=args.max_flush_sec,
     )
     if args.once:
-        print(json.dumps(collector.run_once(force_sync=True)), flush=True)
+        print(json.dumps(collector.run_once(force_sync=True), default=str), flush=True)
         return
 
-    while True:
-        print(json.dumps(collector.run_once()), flush=True)
-        time.sleep(max(0.5, args.interval_sec))
+    stop_event = threading.Event()
+    install_stop_signal_handlers(stop_event)
+    run_forever(collector, interval_sec=max(0.5, args.interval_sec), stop_event=stop_event)
 
 
 if __name__ == "__main__":

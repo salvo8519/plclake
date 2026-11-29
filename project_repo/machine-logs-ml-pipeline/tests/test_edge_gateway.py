@@ -89,6 +89,7 @@ class EdgeGatewayTests(unittest.TestCase):
                     host="127.0.0.1",
                     port=meter_port,
                     endpoint_or_topic="/api/v1/telemetry",
+                    poll_interval_sec=0.0,  # poll at every run_once call
                     tag_bindings=[
                         TagBinding("power_kw", "power_kw", 1.0, "kW"),
                         TagBinding("frequency_hz", "frequency_hz", 1.0, "Hz"),
@@ -263,11 +264,12 @@ class SpoolResilienceTests(unittest.TestCase):
 
             stats = collector.flush_spool()
 
-            self.assertEqual(stats["dead_lettered"], 2)
-            self.assertEqual(stats["flushed"], 4)
+            # The rejected batch is bisected: only the poison event is parked.
+            self.assertEqual(stats["dead_lettered"], 1)
+            self.assertEqual(stats["flushed"], 5)
             self.assertEqual(spool.count(), 0)
-            self.assertEqual(spool.dead_letter_count(), 2)
-            self.assertEqual(sink.accepted, ["evt-2", "evt-3", "evt-4", "evt-5"])
+            self.assertEqual(spool.dead_letter_count(), 1)
+            self.assertEqual(sink.accepted, ["evt-0", "evt-2", "evt-3", "evt-4", "evt-5"])
 
     def test_payload_too_large_splits_the_batch_instead_of_dropping_events(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -292,7 +294,7 @@ class HttpMeterTokenTests(unittest.TestCase):
 
         with mock.patch.dict(os.environ, {"EDGE_HTTP_METER_TOKEN": "meter-secret"}, clear=False):
             os.environ.pop("EDGE_HTTP_METER_ALLOW_PLAINTEXT_TOKEN", None)
-            with mock.patch("urllib.request.urlopen") as urlopen:
+            with mock.patch("edge_gateway.safe_http.safe_urlopen") as urlopen:
                 with self.assertRaises(ValueError):
                     poll_http_rest_meter("10.0.0.5", 8080, "/data", "bearer-token", [])
                 urlopen.assert_not_called()
@@ -309,7 +311,7 @@ class HttpMeterSchemeTests(unittest.TestCase):
         response = mock.MagicMock()
         response.read.return_value = _json.dumps({"value": 1}).encode()
         response.__enter__.return_value = response
-        with mock.patch("urllib.request.urlopen", return_value=response) as urlopen:
+        with mock.patch("edge_gateway.safe_http.safe_urlopen", return_value=response) as urlopen:
             # Only the requested URL matters: response parsing errors are irrelevant here.
             with contextlib.suppress(Exception):
                 poll_http_rest_meter(
