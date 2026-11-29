@@ -527,7 +527,7 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
     res.json({ revoked: true, record: revoked });
   });
 
-  // Immutable Audit Log Query & CSV Export
+  // Audit log query & CSV export
   apiRouter.get('/audit/logs', requireScope('read'), async (req, res) => {
     const action = typeof req.query.action === 'string' ? req.query.action : undefined;
     const actor = typeof req.query.actor === 'string' ? req.query.actor : undefined;

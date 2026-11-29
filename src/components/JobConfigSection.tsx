@@ -518,7 +518,7 @@ export function JobConfigSection({
             </div>
           </div>
 
-          {/* Group 4: Storage, Hot/Cold Tiering & Lakehouse Sinks */}
+          {/* Group 4: Storage, hot/cold tiering & sinks */}
           <div className="p-5 space-y-4">
             <div>
               <h2 className="text-[13px] font-semibold text-ink tracking-tight">

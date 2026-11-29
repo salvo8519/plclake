@@ -7,13 +7,13 @@
     "languageLabel": "Language"
   },
   "info": {
-    "title": "PLCLake — Industrial Telemetry & Edge Gateway API",
+    "title": "PLCLake API — Industrial Data Connector",
     "description": [
-      "Production REST & Edge Ingestion API for multi-domain industrial telemetry (Manufacturing PLC/CNC, Gas Metering, Power Generation).",
+      "REST API of PLCLake, the open-source connector that collects and catalogs data from industrial PLCs and meters (manufacturing PLC/CNC, gas metering, power generation). It receives batches from the edge gateway, manages the PLC catalog and plant connections, and serves KPI feeds, alerts, users, and the audit log.",
       "",
       "### Multi-Scope Authentication (X-API-Key & Bearer — Testable in Scalar)",
       "Pass a managed API key (`pat_live_...`) or scoped gateway key via **`X-API-Key: <token>`** (recommended) or **`Authorization: Bearer <token>`**:",
-      "- **Managed API Keys (`pat_live_...`):** Issued from **Administration → API Tokens** or via the **API Key / Test** button in the top bar. Scoped to `read`, `edge`, and/or `admin`, stored as AES-256-GCM encrypted SHA-256 hashes, with TTL, atomic rotation, and full Audit Log attribution.",
+      "- **Managed API Keys (`pat_live_...`):** Issued from **Administration, API Tokens** or via the **API Key / Test** button in the top bar. Scoped to `read`, `edge`, and/or `admin`, stored as AES-256-GCM encrypted SHA-256 hashes, with TTL, manual atomic rotation, and per-key usage counters; write operations are recorded in the audit log.",
       "- **Legacy / Gateway Keys:** `adm_live_...` (`admin`), `bi_live_...` (`read`), `gw_live_...` (`edge`).",
       "- Test any credential immediately with **`GET /api/v1/auth/whoami`**.",
       "",
@@ -45,7 +45,7 @@
     },
     "Ingestion & Edge Gateway": {
       "name": "Ingestion & Edge Gateway",
-      "description": "Plug & Play Edge Collector auto-sync configuration and batch telemetry ingestion."
+      "description": "Edge gateway configuration sync and batch telemetry ingestion."
     },
     "Plant Connections": {
       "name": "Plant Connections",
@@ -53,7 +53,7 @@
     },
     "Pipeline Job & ML": {
       "name": "Pipeline Job & ML",
-      "description": "Dataset Builder policies, Hot/Cold lakehouse tiering, and real-time simulation streams."
+      "description": "Job policy (aggregation windows, quality thresholds, hot/cold storage settings), simulation runs, and run snapshots with feature windows for analytics and machine learning datasets."
     },
     "Business Analytics (Grafana & Power BI)": {
       "name": "Business Analytics (Grafana & Power BI)",
@@ -65,11 +65,11 @@
     },
     "Users, RBAC & Audit Log": {
       "name": "Users, RBAC & Audit Log",
-      "description": "Operator authentication, RBAC role permissions matrix, and immutable audit ledger."
+      "description": "Operator authentication, RBAC role permissions matrix, and audit log."
     }
   },
   "operations": {
-    "GET /api/v1/version": "Centralized platform release version, API contract & build metadata (also mounted at /version)",
+    "GET /api/v1/version": "Release version, API contract & build metadata (also mounted at /version)",
     "GET /api/v1/health": "Service health & active run heartbeat",
     "GET /healthz": "Kubernetes / Docker liveness probe",
     "GET /readyz": "Kubernetes / Docker readiness probe",
@@ -79,22 +79,22 @@
     "GET /api/v1/catalog/machines/{typeId}": "Retrieve a single PLC profile specification (scope: read)",
     "POST /api/v1/catalog/machines": "Register or parameterize a PLC profile in the catalog (scope: admin)",
     "DELETE /api/v1/catalog/machines/{typeId}": "Delete custom PLC profile or reset built-in preset (scope: admin)",
-    "POST /api/v1/catalog/machines/{typeId}/preview-output": "Preview parameterized telemetry, ML window, and BA KPI output (scope: read)",
+    "POST /api/v1/catalog/machines/{typeId}/preview-output": "Preview the telemetry envelope, feature window, and BA KPI output of a PLC profile (scope: read)",
     "POST /api/v1/ingest/batch": "Ingest normalized Common Telemetry Envelope batches",
-    "GET /api/v1/edge/config": "Plug & Play Edge Collector auto-sync configuration",
+    "GET /api/v1/edge/config": "Edge gateway configuration sync (connections and settings)",
     "GET /api/v1/connections": "List configured PLC & industrial meter endpoints (scope: read)",
     "POST /api/v1/connections": "Create or update a PLC/Meter endpoint (scope: admin)",
-    "PUT /api/v1/connections/settings": "Update corporate OT/IT deployment topology & auth policy (scope: admin)",
+    "PUT /api/v1/connections/settings": "Update plant OT/IT deployment topology & auth policy (scope: admin)",
     "POST /api/v1/connections/gateway-token/rotate": "Issue or rotate Edge Gateway Bearer token (scope: admin)",
     "POST /api/v1/connections/api-keys/rotate": "Issue or rotate scoped API key (`edge`, `read`, `admin`) (scope: admin)",
     "POST /api/v1/connections/{id}/probe": "Run SSRF-hardened TCP/HTTP reachability & RTT probe (scope: admin)",
     "POST /api/v1/connections/{id}/send-test-batch": "Dispatch live test envelope through ingest pipeline (scope: admin)",
     "DELETE /api/v1/connections/{id}": "Remove a configured PLC/Meter endpoint (scope: admin)",
     "GET /api/v1/connections/deploy-bundle": "Generate On-Premise Docker Compose, Edge config & installer script (scope: admin)",
-    "GET /api/v1/job/config": "Retrieve active Dataset Builder & Lakehouse job policy (scope: read)",
-    "PUT /api/v1/job/config": "Update & persist Dataset Builder and Tiering job policy (scope: admin)",
+    "GET /api/v1/job/config": "Retrieve the active Dataset Builder & storage job policy (scope: read)",
+    "PUT /api/v1/job/config": "Update & persist the Dataset Builder and storage job policy (scope: admin)",
     "POST /api/v1/pipeline/runs": "Start real-time multi-domain telemetry simulation stream (scope: admin)",
-    "GET /api/v1/pipeline/runs/latest": "Fetch latest run snapshot (ML windows, logs, quarantine, tiering) (scope: read)",
+    "GET /api/v1/pipeline/runs/latest": "Fetch latest run snapshot (feature windows, logs, quarantine, tiering) (scope: read)",
     "POST /api/v1/pipeline/runs/{id}/pause": "Pause active simulation stream (scope: admin)",
     "POST /api/v1/pipeline/runs/{id}/resume": "Resume paused simulation stream (scope: admin)",
     "POST /api/v1/pipeline/runs/{id}/stop": "Stop active or paused simulation stream (scope: admin)",
@@ -112,9 +112,9 @@
     "POST /api/v1/auth/login": "Authenticate operator with email & password to issue revocable session token",
     "GET /api/v1/users": "List RBAC operator accounts (scope: admin)",
     "POST /api/v1/users": "Create a new RBAC user (admin / operator / viewer) (scope: admin)",
-    "GET /api/v1/audit/logs": "Query immutable Audit Log (JSON or CSV) (scope: read)",
-    "GET /api/v1/roles/permissions": "Get configurable ERP Role Permissions Matrix (menu views & capabilities per role) (scope: read)",
-    "PUT /api/v1/roles/permissions": "Update ERP Role Permissions Matrix for operator and viewer roles (admin stays locked to full access) (scope: admin)",
+    "GET /api/v1/audit/logs": "Query the audit log (JSON or CSV) (scope: read)",
+    "GET /api/v1/roles/permissions": "Get the configurable role permissions matrix (menu views & capabilities per role) (scope: read)",
+    "PUT /api/v1/roles/permissions": "Update the role permissions matrix for operator and viewer roles (admin stays locked to full access) (scope: admin)",
     "GET /api/v1/tokens": "List managed API keys and usage telemetry (secrets never returned) (scope: admin)",
     "POST /api/v1/tokens": "Issue a new scoped X-API-Key (returned once, stored encrypted at rest) (scope: admin)",
     "POST /api/v1/tokens/sandbox": "Mint a short-lived 1-hour sandbox X-API-Key for Scalar or integration testing",

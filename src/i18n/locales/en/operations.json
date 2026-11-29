@@ -78,14 +78,14 @@
       "quarantined": "Quarantined",
       "outOfOrder": "Out-of-Order",
       "logSegments": "Log Segments",
-      "mlWindows": "ML Windows",
+      "mlWindows": "Feature Windows",
       "anomalousWin": "Anomalous Win",
       "highWatermark": "High Watermark"
     },
     "tabsAriaLabel": "Operational telemetry views",
     "tabs": {
       "liveLogs": "Full Log Buffer",
-      "features": "ML Feature Mart",
+      "features": "Feature Windows",
       "quarantine": "Quarantine Sink",
       "segments": "Rotated Segments"
     },
@@ -105,7 +105,7 @@
       "statusNominal": "Nominal",
       "showingWindows": "{{shown}} of {{total}} windows",
       "exportCsvCols": "Export CSV ({{count}} cols)",
-      "quarantineHint": "Malformed / schema-invalid payloads isolated from ML feature windows",
+      "quarantineHint": "Malformed / schema-invalid payloads isolated from feature windows",
       "quarantineCount": "{{count}} quarantined records",
       "segmentsHint": "JSONL segments rotated every {{lines}} lines",
       "segmentsCount": "{{count}} rotated files"
@@ -153,10 +153,10 @@
       "copiedJson": "Copied",
       "downloadJson": "Download .json",
       "lineageHeading": "Data Storage & REST Extraction Path",
-      "lineageBody": "Raw telemetry lines roll into sliding ML feature windows persisted to PostgreSQL (table ml_machine_features & view vw_ba_controllo_gestione_daily) in production or local .state/ fallback in dev, and archived as ZSTD Parquet on Garage S3. Query via GET /api/v1/ba/kpi, GET /api/v1/pipeline/runs/latest, or GET /api/v1/pipeline/runs/:id using X-API-Key."
+      "lineageBody": "Raw telemetry lines roll into sliding feature windows (datasets for analytics and machine learning), persisted to PostgreSQL (table ml_machine_features & view vw_ba_controllo_gestione_daily) in production or the local .state/ fallback in dev, and archived as ZSTD Parquet on Garage S3. Query via GET /api/v1/ba/kpi, GET /api/v1/pipeline/runs/latest, or GET /api/v1/pipeline/runs/:id using X-API-Key."
     },
     "featuresTable": {
-      "empty": "No ML feature windows match the active filter.",
+      "empty": "No feature windows match the active filter.",
       "anomalousYes": "1 (Anomalous)",
       "anomalousNo": "0 (Nominal)",
       "leadOpen": "OPEN",
@@ -207,12 +207,12 @@
     },
     "drawer": {
       "title": "Simulation PLC Mix & Output Columns",
-      "subtitle": "Combine specific PLC profiles from the catalog and choose which columns appear in the Feature Mart and CSV export.",
+      "subtitle": "Combine specific PLC profiles from the catalog and choose which columns appear in the feature windows table and CSV export.",
       "openFullCatalog": "Open Full PLC Catalog",
       "customMixHeading": "Custom PLC Mix ({{count}} selected)",
       "clearMix": "Clear mix (use dropdown)",
       "customMixHint": "Select two or more PLCs to simulate a heterogeneous custom line. Leave all unchecked to use the dropdown preset.",
-      "visibleColsHeading": "Visible Feature Mart & CSV Columns ({{visible}} / {{total}})",
+      "visibleColsHeading": "Visible Feature Window & CSV Columns ({{visible}} / {{total}})",
       "selectAll": "Select All",
       "resetDefault": "Reset Default"
     },
@@ -275,7 +275,7 @@
   },
   "connections": {
     "title": "Plant OT/IT Connections & Edge Gateway",
-    "subtitle": "Manage shop-floor PLC/meter endpoints, scoped API keys (admin / read / edge), SSRF-hardened probes, and 1-click On-Premise deploy bundles.",
+    "subtitle": "Manage shop-floor PLC/meter endpoints, scoped API keys (admin / read / edge), SSRF-hardened probes, and the generated on-premise deploy bundle.",
     "loading": "Loading plant connection topology & gateway registry...",
     "apiDocsScalar": "API Docs (Scalar)",
     "openApiJson": "OpenAPI 3.1 JSON",
@@ -296,10 +296,10 @@
       "authTrustedLan": "Trusted Internal LAN (No Bearer Required)",
       "authStrict": "Strict Bearer Token Required (VPN / DMZ)",
       "authLockedByEnvironment": "Enforced by the server environment (production or API_ENFORCE_AUTH=true): every API request requires a token.",
-      "spoolBuffer": "Offline SQLite Spool Buffer",
-      "spool256": "256 MB (~1.8M buffered events)",
-      "spool1024": "1,024 MB (~7M buffered events)",
-      "spool4096": "4,096 MB (~28M buffered events)"
+      "spoolBuffer": "Offline SQLite Spool Size (oldest events dropped when full)",
+      "spool256": "256 MB",
+      "spool1024": "1,024 MB (default)",
+      "spool4096": "4,096 MB"
     },
     "keys": {
       "rotateEdge": "Rotate Edge Key (gw)",
@@ -321,7 +321,7 @@
     "registry": {
       "heading": "Configured PLC & Industrial Meter Endpoints ({{count}})",
       "headingFiltered": "Configured PLC & Industrial Meter Endpoints ({{shown}} of {{total}})",
-      "subtitle": "\"Probe TCP\" performs a real socket check from this server; \"Push Test Event\" verifies end-to-end ingestion into ML windows.",
+      "subtitle": "\"Probe TCP\" performs a real socket check from this server; \"Push Test Event\" verifies end-to-end ingestion into the feature windows.",
       "filterStatusLabel": "Status Filter",
       "filterStatusAria": "Filter machine connections by status",
       "filterAll": "All Statuses ({{count}})",
@@ -355,7 +355,7 @@
       "probeUnreachableBanner": "{{host}}:{{port}} unreachable ({{code}}): {{message}}",
       "probeRequestFailed": "Probe request failed",
       "probeError": "Probe error",
-      "batchDispatchedBanner": "Dispatched live test envelope for {{machineId}} -> accepted={{accepted}} into run {{runId}}.",
+      "batchDispatchedBanner": "Dispatched live test envelope for {{machineId}}: accepted={{accepted}} in run {{runId}}.",
       "batchFailedStatus": "Batch dispatch failed ({{status}})",
       "batchFailedError": "Test batch dispatch failed",
       "saveConnectionError": "Failed to save PLC/meter connection.",
@@ -410,7 +410,7 @@
       "grafanaTablesLabel": "Tables / Views:",
       "grafanaDashboardsLabel": "Dashboards:",
       "powerBiTitle": "Power BI DirectQuery & Web API Feed",
-      "powerBiDesc": "Option A: PostgreSQL connector (host:5432, DB machine_logs, view vw_ba_plant_cost_kpi). Option B: Power BI \"Get Data → Web\" with parameterizable PLC filters:",
+      "powerBiDesc": "Option A: PostgreSQL connector (host:5432, DB machine_logs, view vw_ba_plant_cost_kpi). Option B: Power BI \"Get Data, Web\" with parameterizable PLC filters:",
       "copyUrl": "Copy URL"
     },
     "protocols": {

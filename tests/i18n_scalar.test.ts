@@ -40,13 +40,13 @@ describe('Bilingual i18n (EN/IT) & Editorial Scalar OpenAPI 3.1', () => {
     const enRes = await request(app).get('/api/v1/openapi.json?lang=en');
     expect(enRes.status).toBe(200);
     expect(enRes.headers['content-language']).toBe('en');
-    expect(enRes.body.info.description).toContain('Production REST & Edge Ingestion API');
+    expect(enRes.body.info.description).toContain('collects and catalogs data from industrial PLCs and meters');
     expect(enRes.body.paths['/api/v1/health'].get.summary).toContain('Service health');
 
     const itRes = await request(app).get('/api/v1/openapi.json?lang=it');
     expect(itRes.status).toBe(200);
     expect(itRes.headers['content-language']).toBe('it');
-    expect(itRes.body.info.description).toContain('telemetria industriale multi-dominio');
+    expect(itRes.body.info.description).toContain('raccoglie e cataloga i dati di PLC e contatori industriali');
     expect(itRes.body.paths['/api/v1/health'].get.summary).toContain('Stato di salute');
 
     const cookieItRes = await request(app)
@@ -54,7 +54,7 @@ describe('Bilingual i18n (EN/IT) & Editorial Scalar OpenAPI 3.1', () => {
       .set('Cookie', 'telemetry_erp_lang=it');
     expect(cookieItRes.status).toBe(200);
     expect(cookieItRes.headers['content-language']).toBe('it');
-    expect(cookieItRes.body.info.description).toContain('telemetria industriale multi-dominio');
+    expect(cookieItRes.body.info.description).toContain('raccoglie e cataloga i dati di PLC e contatori industriali');
   });
 
   it('serves Editorial Finance Scalar HTML in EN and IT with synced cookie and switcher bar', async () => {

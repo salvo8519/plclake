@@ -112,7 +112,7 @@ export function buildTokenLifecycleEvent(params: {
 /**
  * Registers the automated SecretManagement -> AuditLogSystem subscriber.
  * Every creation, rotation, and revocation event is immediately persisted into
- * the immutable Audit Log and mirrored to structured JSON security logs.
+ * the audit log and mirrored to structured JSON security logs.
  */
 export function registerAuditLogTokenSubscriber(
   bus: SecretManagementEventBus,

@@ -137,7 +137,7 @@
       },
       "audit": {
         "label": "Audit Log",
-        "summary": "Immutable access, configuration & operational event trail"
+        "summary": "Access, configuration and operational event trail"
       }
     },
     "capabilities": {
@@ -165,7 +165,7 @@
     }
   },
   "audit": {
-    "title": "Immutable Security & Operations Audit Log",
+    "title": "Security & Operations Audit Log",
     "subtitle": "Trace every authentication event, RBAC mutation, PLC catalog change, key rotation, and alert triage decision.",
     "refresh": "Refresh",
     "exportCsv": "Export CSV",
@@ -199,7 +199,7 @@
   },
   "tokens": {
     "title": "API Key & Token Management",
-    "subtitle": "Issue, rotate, and revoke scoped X-API-Key credentials for ERP, BI, SCADA, and Edge integrations. Plaintext keys are shown once and stored encrypted at rest (AES-256-GCM over SHA-256).",
+    "subtitle": "Issue, rotate, and revoke scoped X-API-Key credentials for BI tools, scripts, and edge gateways. Plaintext keys are shown once and stored encrypted at rest (AES-256-GCM over SHA-256). Rotation is manual.",
     "mintSandbox": "Mint 1h Test Key",
     "mintingSandbox": "Minting...",
     "issueKey": "Issue API Key",
@@ -263,7 +263,7 @@
       "read": "read",
       "edge": "edge",
       "admin": "admin",
-      "readDesc": "Query KPIs, PLC catalog, live snapshots, and audit feeds (BI / Grafana / ERP)",
+      "readDesc": "Query KPIs, PLC catalog, live snapshots, and audit feeds (BI tools / Grafana / scripts)",
       "edgeDesc": "Push telemetry batches and sync OT collector configs (Edge Gateways / PLC Bridges)",
       "adminDesc": "Full administrative writes: catalog, connections, alerts, users, and key management"
     },
