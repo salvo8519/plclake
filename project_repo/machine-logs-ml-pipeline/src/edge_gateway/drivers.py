@@ -7,15 +7,19 @@ Supported protocols:
     FC03 (Holding Registers), and FC04 (Input Registers) with uint16/int16/uint32/
     int32/float32/float32_le decoding and automatic Modicon 40001/30001 addressing.
   - opcua: Supports asyncua (sync) and legacy python-opcua with anonymous,
-    username-password, and X.509 certificate (Basic256Sha256) authentication.
+    username-password, and X.509 certificate (Basic256Sha256) authentication. A declared
+    auth mode whose credentials are missing fails the poll (never falls back to anonymous).
   - mqtt-sparkplug: Supports paho-mqtt v2 with TLS (port 8883 / EDGE_MQTT_TLS),
-    username/password auth, nested JSON dot-paths, and Sparkplug B metric arrays.
+    username/password auth, nested JSON dot-paths, and JSON-encoded Sparkplug-style
+    metric arrays. Binary Sparkplug B (protobuf) payloads are not decoded: they are
+    counted and logged as dropped.
   - http-rest-meter: Supports HTTP/HTTPS GET with optional Bearer token auth and
     nested JSON dot-path extraction.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -26,6 +30,9 @@ import threading
 import urllib.request
 from dataclasses import dataclass
 from typing import Any
+
+from edge_gateway import safe_http
+from edge_gateway.logs import log_event
 
 
 @dataclass(frozen=True)
@@ -111,14 +118,27 @@ def decode_modbus_registers(registers: list[int], data_type: str) -> float | int
     raise ValueError(f"Unsupported Modbus data type: '{data_type}'")
 
 
+_UNIT_ID_RE = re.compile(r"\b(?:unit|slave)(?:[_-]?id)?\s*[=:/]\s*([^;,&\s/]*)", re.IGNORECASE)
+DEFAULT_MODBUS_UNIT_ID = 1
+
+
 def extract_unit_id(endpoint_or_topic: str) -> int:
-    """Extract Modbus unit/slave ID from endpoint string (e.g. 'unit=3', 'slave=2', 'unit/1')."""
-    m = re.search(r"(?:unit|slave)[=:/](\d+)", endpoint_or_topic or "", re.IGNORECASE)
-    if m:
-        uid = int(m.group(1))
-        if 0 <= uid <= 247:
-            return uid
-    return 1
+    """Extract the Modbus unit/slave ID from the endpoint string.
+
+    Accepted forms: ``unit=3``, ``slave=2``, ``unit/1``, ``unitid=3``, ``unit_id: 4``. Values
+    0-255 are valid (255 and 0 are used by many Modbus TCP devices addressed directly). Without
+    any unit setting the default is 1. An explicit but invalid value raises ``ValueError``:
+    silently talking to unit 1 behind a gateway would read another device's registers.
+    """
+    m = _UNIT_ID_RE.search(endpoint_or_topic or "")
+    if not m:
+        return DEFAULT_MODBUS_UNIT_ID
+    raw = m.group(1)
+    if not raw.isdigit() or not 0 <= int(raw) <= 255:
+        raise ValueError(
+            f"Invalid Modbus unit id {raw!r} in {endpoint_or_topic!r}: expected an integer 0-255"
+        )
+    return int(raw)
 
 
 def extract_nested_value(payload: Any, path_expr: str) -> Any:
@@ -335,24 +355,41 @@ def poll_opcua(
         else f"opc.tcp://{host}:{port}{endpoint_or_topic if endpoint_or_topic.startswith('/') else ''}"
     )
     client = ClientCls(url, timeout=timeout_sec)
-
-    if auth_mode == "username-password":
-        user = os.getenv("EDGE_OPCUA_USERNAME", "").strip()
-        password = os.getenv("EDGE_OPCUA_PASSWORD", "").strip()
-        if user:
-            client.set_user(user)
-            client.set_password(password)
-    elif auth_mode == "x509-cert":
-        cert_path = os.getenv("EDGE_OPCUA_CERT_PATH", "").strip()
-        key_path = os.getenv("EDGE_OPCUA_KEY_PATH", "").strip()
-        if cert_path and key_path:
-            client.set_security_string(f"Basic256Sha256,SignAndEncrypt,{cert_path},{key_path}")
-
-    client.connect()
+    # The asyncua sync client owns a background thread + event loop from construction on;
+    # only disconnect() stops it, so every path after this line must reach the finally.
     try:
+        _configure_opcua_auth(client, auth_mode, url)
+        client.connect()
         return {b.source_tag: client.get_node(b.source_tag).get_value() for b in tag_bindings}
     finally:
-        client.disconnect()
+        with contextlib.suppress(Exception):
+            client.disconnect()
+
+
+def _configure_opcua_auth(client: Any, auth_mode: str, url: str) -> None:
+    """Apply the declared auth mode or fail closed: never fall back to anonymous/no security."""
+    if auth_mode == "anonymous":
+        return
+    if auth_mode == "username-password":
+        user = os.getenv("EDGE_OPCUA_USERNAME", "").strip()
+        if not user:
+            raise ValueError(
+                f"OPC UA {url}: auth_mode username-password requires EDGE_OPCUA_USERNAME"
+            )
+        client.set_user(user)
+        client.set_password(os.getenv("EDGE_OPCUA_PASSWORD", "").strip())
+        return
+    if auth_mode == "x509-cert":
+        cert_path = os.getenv("EDGE_OPCUA_CERT_PATH", "").strip()
+        key_path = os.getenv("EDGE_OPCUA_KEY_PATH", "").strip()
+        if not (cert_path and key_path):
+            raise ValueError(
+                f"OPC UA {url}: auth_mode x509-cert requires EDGE_OPCUA_CERT_PATH and "
+                "EDGE_OPCUA_KEY_PATH"
+            )
+        client.set_security_string(f"Basic256Sha256,SignAndEncrypt,{cert_path},{key_path}")
+        return
+    raise ValueError(f"OPC UA {url}: unsupported auth_mode {auth_mode!r}")
 
 
 def poll_http_rest_meter(
@@ -389,7 +426,7 @@ def poll_http_rest_meter(
             headers["Authorization"] = f"Bearer {meter_token}"
 
     req = urllib.request.Request(url, headers=headers, method="GET")  # noqa: S310
-    with urllib.request.urlopen(req, timeout=timeout_sec) as resp:  # noqa: S310
+    with safe_http.safe_urlopen(req, timeout=timeout_sec) as resp:
         payload = json.loads(resp.read().decode("utf-8"))
 
     if not isinstance(payload, dict):
@@ -411,17 +448,27 @@ def poll_http_rest_meter(
 
 
 class MqttSubscriptionBuffer:
-    """Background paho-mqtt topic cache supporting TLS, auth, nested JSON, and Sparkplug B payloads."""
+    """Background paho-mqtt topic cache supporting TLS, auth, nested JSON, and Sparkplug-style JSON.
+
+    One paho client per connection id. A client is replaced when the connection's broker, topic,
+    TLS or credential settings change (console hot reload) and stopped when the connection is
+    removed. Payloads that cannot be decoded (e.g. binary Sparkplug B protobuf, which is not
+    decoded here) are counted per connection and logged instead of being dropped silently.
+    """
+
+    # Log the first undecodable payload of a connection, then one line every N drops.
+    DROP_LOG_EVERY = 1000
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._latest_by_conn: dict[str, dict[str, Any]] = {}
-        self._started_ids: set[str] = set()
+        self._clients: dict[str, tuple[tuple[Any, ...], Any]] = {}
+        self._dropped_by_conn: dict[str, int] = {}
 
     def ingest_payload(
         self, conn_id: str, payload: dict[str, Any], tag_bindings: list[Any]
     ) -> dict[str, Any]:
-        """Normalize an incoming MQTT JSON or Sparkplug B payload into tag-keyed readings."""
+        """Normalize an incoming MQTT JSON payload into tag-keyed readings."""
         readings: dict[str, Any] = {}
         for binding in tag_bindings:
             val = extract_nested_value(payload, binding.source_tag)
@@ -433,48 +480,115 @@ class MqttSubscriptionBuffer:
             self._latest_by_conn[conn_id] = readings
         return readings
 
+    @staticmethod
+    def _fingerprint(conn: Any) -> tuple[Any, ...]:
+        return (
+            conn.host,
+            conn.port,
+            conn.endpoint_or_topic,
+            conn.auth_mode,
+            os.getenv("EDGE_MQTT_USERNAME", "").strip(),
+            os.getenv("EDGE_MQTT_PASSWORD", "").strip(),
+            os.getenv("EDGE_MQTT_TLS", "").strip().lower(),
+            os.getenv("EDGE_MQTT_CA_CERT", "").strip(),
+        )
+
+    def _record_drop(self, conn_id: str, topic: str, reason: str) -> None:
+        with self._lock:
+            total = self._dropped_by_conn.get(conn_id, 0) + 1
+            self._dropped_by_conn[conn_id] = total
+        if total == 1 or total % self.DROP_LOG_EVERY == 0:
+            hint = (
+                " (Sparkplug B protobuf payloads are not decoded: publish JSON on this topic)"
+                if topic.startswith("spBv1.0/")
+                else ""
+            )
+            log_event(
+                "WARN",
+                f"MQTT payload dropped: {reason}{hint}",
+                connection_id=conn_id,
+                topic=topic,
+                dropped_total=total,
+            )
+
+    def dropped_counts(self) -> dict[str, int]:
+        with self._lock:
+            return dict(self._dropped_by_conn)
+
+    def _stop(self, conn_id: str) -> None:
+        entry = self._clients.pop(conn_id, None)
+        with self._lock:
+            self._latest_by_conn.pop(conn_id, None)
+        if entry is not None:
+            client = entry[1]
+            with contextlib.suppress(Exception):
+                client.loop_stop()
+            with contextlib.suppress(Exception):
+                client.disconnect()
+
+    def retain_only(self, active_ids: set[str]) -> None:
+        """Stop the clients of connections that are no longer configured."""
+        for conn_id in [cid for cid in self._clients if cid not in active_ids]:
+            self._stop(conn_id)
+
     def ensure_started(self, conn: Any) -> None:
-        if conn.id in self._started_ids:
+        fingerprint = self._fingerprint(conn)
+        current = self._clients.get(conn.id)
+        if current is not None and current[0] == fingerprint:
             return
         try:
             import paho.mqtt.client as mqtt  # type: ignore[import-not-found]
-        except ImportError:
-            return
+        except ImportError as exc:
+            raise RuntimeError(
+                "MQTT connection configured but paho-mqtt is not installed "
+                "(install the optional [edge] extra)"
+            ) from exc
 
-        self._started_ids.add(conn.id)
+        # Broker, topic or credentials changed (hot reload): drop the old session first.
+        self._stop(conn.id)
         client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
-
-        if conn.auth_mode == "username-password":
-            user = os.getenv("EDGE_MQTT_USERNAME", "").strip()
-            pwd = os.getenv("EDGE_MQTT_PASSWORD", "").strip()
-            if user:
-                client.username_pw_set(user, pwd)
-
-        if conn.port == 8883 or os.getenv("EDGE_MQTT_TLS", "").lower() == "true":
-            ca_certs = os.getenv("EDGE_MQTT_CA_CERT", "").strip() or None
-            client.tls_set(ca_certs=ca_certs, tls_version=ssl.PROTOCOL_TLS_CLIENT)
-
-        def on_connect(
-            cli: Any, _userdata: Any, _flags: Any, reason_code: Any, _props: Any
-        ) -> None:
-            if reason_code == 0:
-                cli.subscribe(conn.endpoint_or_topic)
-
-        def on_message(_cli: Any, _userdata: Any, msg: Any) -> None:
-            try:
-                payload = json.loads(msg.payload.decode("utf-8"))
-                if isinstance(payload, dict):
-                    self.ingest_payload(conn.id, payload, conn.tag_bindings)
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                return
-
-        client.on_connect = on_connect
-        client.on_message = on_message
         try:
+            if conn.auth_mode == "username-password":
+                user = os.getenv("EDGE_MQTT_USERNAME", "").strip()
+                if not user:
+                    raise ValueError("auth_mode username-password requires EDGE_MQTT_USERNAME")
+                client.username_pw_set(user, os.getenv("EDGE_MQTT_PASSWORD", "").strip())
+
+            if conn.port == 8883 or os.getenv("EDGE_MQTT_TLS", "").lower() == "true":
+                ca_certs = os.getenv("EDGE_MQTT_CA_CERT", "").strip() or None
+                client.tls_set(ca_certs=ca_certs, tls_version=ssl.PROTOCOL_TLS_CLIENT)
+
+            topic = conn.endpoint_or_topic
+            conn_id = conn.id
+            bindings = conn.tag_bindings
+
+            def on_connect(
+                cli: Any, _userdata: Any, _flags: Any, reason_code: Any, _props: Any
+            ) -> None:
+                if reason_code == 0:
+                    cli.subscribe(topic)
+
+            def on_message(_cli: Any, _userdata: Any, msg: Any) -> None:
+                try:
+                    payload = json.loads(msg.payload.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    self._record_drop(conn_id, str(msg.topic), "payload is not UTF-8 JSON")
+                    return
+                if not isinstance(payload, dict):
+                    self._record_drop(conn_id, str(msg.topic), "JSON payload is not an object")
+                    return
+                self.ingest_payload(conn_id, payload, bindings)
+
+            client.on_connect = on_connect
+            client.on_message = on_message
             client.connect_async(conn.host, conn.port, keepalive=30)
             client.loop_start()
-        except OSError:
-            return
+        except Exception as exc:
+            with contextlib.suppress(Exception):
+                client.loop_stop()
+            # Not marked as started: the next poll retries (e.g. after the CA file is fixed).
+            raise RuntimeError(f"MQTT client setup failed for {conn.id}: {exc}") from exc
+        self._clients[conn.id] = (fingerprint, client)
 
     def pop_latest(self, conn_id: str) -> dict[str, Any]:
         with self._lock:
