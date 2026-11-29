@@ -1,11 +1,12 @@
-{{- if .Values.serviceMonitor.enabled }}
+{{- $sm := .Values.metrics.serviceMonitor }}
+{{- if and $sm.enabled (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1") }}
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
   name: {{ include "plclake.fullname" . }}
   labels:
     {{- include "plclake.labels" . | nindent 4 }}
-    {{- with .Values.serviceMonitor.labels }}
+    {{- with $sm.labels }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
 spec:
@@ -14,7 +15,20 @@ spec:
       {{- include "plclake.selectorLabels" . | nindent 6 }}
   endpoints:
     - port: http
-      path: {{ .Values.serviceMonitor.path }}
-      interval: {{ .Values.serviceMonitor.interval }}
-      scrapeTimeout: {{ .Values.serviceMonitor.scrapeTimeout }}
+      path: {{ $sm.path }}
+      interval: {{ $sm.interval }}
+      scrapeTimeout: {{ $sm.scrapeTimeout }}
+      {{- if $sm.bearerTokenSecret.enabled }}
+      {{- if $sm.bearerTokenSecret.useLegacyField }}
+      bearerTokenSecret:
+        name: {{ include "plclake.metricsTokenSecretName" . }}
+        key: {{ $sm.bearerTokenSecret.key }}
+      {{- else }}
+      authorization:
+        type: Bearer
+        credentials:
+          name: {{ include "plclake.metricsTokenSecretName" . }}
+          key: {{ $sm.bearerTokenSecret.key }}
+      {{- end }}
+      {{- end }}
 {{- end }}

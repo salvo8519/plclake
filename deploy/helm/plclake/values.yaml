@@ -1,6 +1,10 @@
 # PLCLake Helm Chart — Default Values
 # Override with values-staging.yaml or values-prod.yaml per environment.
+# Every key is validated by values.schema.json: unknown keys and typos fail `helm install/upgrade`.
 
+# PLCLake runs as a single replica: login sessions and rate limits live in process memory and
+# the optional state volume is ReadWriteOnce. The chart refuses replicaCount > 1 (or autoscaling)
+# while persistence uses a ReadWriteOnce volume; see the autoscaling note below.
 replicaCount: 1
 
 image:
@@ -10,12 +14,24 @@ image:
 
 imagePullSecrets: []
 
+nameOverride: ""
+fullnameOverride: ""
+
 serviceAccount:
   create: true
   name: ""
   annotations: {}
+  # PLCLake never calls the Kubernetes API: no token is mounted, so an RCE cannot use one.
+  automountServiceAccountToken: false
 
 podAnnotations: {}
+
+# Roll the pods when the content of existingSecret (or db.caSecret) changes between two
+# `helm upgrade` runs. Uses `lookup`, so it only works against a live cluster (not with
+# `helm template`). A rotation done outside Helm (ExternalSecrets, SealedSecrets, kubectl) still
+# needs `kubectl rollout restart deployment/<release>-plclake` or a reloader annotation in
+# podAnnotations (e.g. secret.reloader.stakater.com/reload: "<secret-name>").
+rolloutOnSecretChange: true
 
 podSecurityContext:
   runAsNonRoot: true
@@ -27,10 +43,15 @@ podSecurityContext:
 
 securityContext:
   allowPrivilegeEscalation: false
-  readOnlyRootFilesystem: false
+  # The app writes only to /app/.state (PVC or emptyDir) and /tmp (emptyDir), both mounted below.
+  readOnlyRootFilesystem: true
   capabilities:
     drop:
       - ALL
+
+# Scratch space mounted at /tmp (the root filesystem is read-only).
+tmpVolume:
+  sizeLimit: 64Mi
 
 service:
   type: ClusterIP
@@ -40,6 +61,8 @@ service:
 ingress:
   enabled: false
   className: nginx
+  # With ingress-nginx, keep proxy-body-size aligned with the app JSON body limit (4 MB,
+  # express.json in server.ts); the controller default is 1m. See values-staging/prod.
   annotations: {}
   hosts:
     - host: plclake.local
@@ -56,9 +79,12 @@ resources:
     cpu: 1000m
     memory: 1Gi
 
-# Horizontal Pod Autoscaler
-# NOTE: Enable replicas > 1 only with sticky sessions on Ingress or after moving
-# in-memory sessions/rate-limits to shared Redis/Valkey.
+# Horizontal Pod Autoscaler.
+# Not supported today: sessions and rate limits are per-process memory (no shared store exists
+# in the app), and with persistence on a ReadWriteOnce volume a second pod cannot mount the
+# state (Multi-Attach error) — the chart fails the render in that case. Running more than one
+# replica requires persistence.enabled=false (state lives in PostgreSQL, the key in the Secret)
+# AND sticky sessions on the ingress, and still gives per-pod rate limits.
 autoscaling:
   enabled: false
   minReplicas: 1
@@ -72,12 +98,25 @@ podDisruptionBudget:
 
 terminationGracePeriodSeconds: 30
 
-# Persistent storage for atomic .state fallback & auto-generated key (optional if DATABASE_URL + SECRETS_ENCRYPTION_KEY are set)
+# Persistent storage for the .state file fallback & auto-generated key (optional when
+# DATABASE_URL + SECRETS_ENCRYPTION_KEY are set; when disabled an emptyDir is mounted instead).
+# While enabled with a ReadWriteOnce volume the Deployment uses the Recreate strategy: the old
+# pod must release the volume before the new one can mount it (RollingUpdate would leave the new
+# pod stuck in ContainerCreating on another node, or let two pods write the same .state files on
+# the same node). Cost: a short downtime on every upgrade.
 persistence:
   enabled: true
   accessMode: ReadWriteOnce
   size: 2Gi
   storageClass: ""
+
+# PostgreSQL TLS with a private CA (CloudNativePG, self-signed): name the Secret holding the CA.
+# The chart mounts it and sets DATABASE_SSL_CA_FILE; PLCLake verifies the server certificate
+# against it (DATABASE_SSL_REJECT_UNAUTHORIZED stays authoritative even with sslmode in the URL).
+db:
+  caSecret: "" # name of a Secret in the release namespace; empty = no CA mounted
+  caSecretKey: ca.crt
+  caMountPath: /etc/plclake/db-ca
 
 # Non-secret environment configuration
 env:
@@ -91,7 +130,10 @@ env:
   # Express trust proxy. Keep "false" when the Service is exposed directly; set "1" behind one
   # ingress controller (see values-staging/prod) so rate limits and audit see real client IPs.
   TRUST_PROXY: "false"
-  METRICS_AUTH_REQUIRED: "false"
+  # /metrics requires a Bearer credential (read, edge or admin token, or a managed token with read
+  # scope). The ServiceMonitor below sends API_READ_TOKEN from the Secret. Never set "false" on an
+  # environment reachable from outside the cluster.
+  METRICS_AUTH_REQUIRED: "true"
   SCALAR_CDN_URL: ""
   CORS_ORIGIN: ""
   SMTP_HOST: ""
@@ -102,26 +144,62 @@ env:
 
 # Name of an existing Kubernetes Secret (managed via ExternalSecrets, SealedSecrets, or CI)
 # Expected keys: DATABASE_URL, SECRETS_ENCRYPTION_KEY, AUTH_ADMIN_EMAIL, AUTH_ADMIN_PASSWORD,
+#                API_READ_TOKEN (Prometheus scrape of /metrics),
 #                optional SMTP_USER, SMTP_PASS, ALERT_WEBHOOK_SECRET
 existingSecret: "plclake-secrets"
 
 probes:
+  # Gates liveness/readiness until the HTTP server listens. The server starts listening only after
+  # the PostgreSQL bootstrap, which retries for ~63 s in the worst case (10 attempts x 3 s connect
+  # timeout + 32.5 s capped backoff, DATABASE_CONNECT_RETRIES=10). 24 x 5 s = 120 s leaves margin for
+  # a ~90 s database cold start or failover; raise failureThreshold if you raise the retries.
+  startup:
+    path: /healthz
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 24
   liveness:
     path: /healthz
-    initialDelaySeconds: 10
+    initialDelaySeconds: 0
     periodSeconds: 15
     timeoutSeconds: 3
     failureThreshold: 3
   readiness:
     path: /readyz
-    initialDelaySeconds: 5
+    initialDelaySeconds: 0
     periodSeconds: 10
     timeoutSeconds: 3
     failureThreshold: 3
 
-serviceMonitor:
+metrics:
+  serviceMonitor:
+    # Rendered only when the cluster serves monitoring.coreos.com/v1 (Prometheus Operator CRDs).
+    enabled: false
+    interval: 15s
+    scrapeTimeout: 10s
+    path: /metrics
+    labels: {}
+    # Bearer token sent by Prometheus on every scrape. Required while METRICS_AUTH_REQUIRED is not
+    # "false" (the chart fails the render otherwise, since every scrape would get 401).
+    bearerTokenSecret:
+      enabled: true
+      name: "" # defaults to existingSecret
+      key: API_READ_TOKEN
+      # false: `authorization.credentials` (current Prometheus Operator API).
+      # true: deprecated `bearerTokenSecret` field, for old operators without endpoint authorization.
+      useLegacyField: false
+
+# Optional NetworkPolicy. Off by default because the right peers are cluster-specific (ingress
+# controller and monitoring namespaces, database location, SMTP and webhook destinations) and some
+# CNIs ignore NetworkPolicy entirely: a wrong default would silently cut traffic. Enable it per
+# environment with explicit peers (values-prod.yaml does).
+networkPolicy:
   enabled: false
-  interval: 15s
-  scrapeTimeout: 10s
-  path: /metrics
-  labels: {}
+  # NetworkPolicyPeer list allowed to reach the http port. Must not be empty when enabled
+  # (an empty list would allow every source).
+  ingressFrom: []
+  egress:
+    # When true, egress is denied except DNS (kube-dns/CoreDNS) and the rules below.
+    enabled: false
+    # NetworkPolicyEgressRule list (PostgreSQL, SMTP, alert webhooks, ...).
+    rules: []

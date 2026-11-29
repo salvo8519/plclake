@@ -34,3 +34,33 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- default "default" .Values.serviceAccount.name }}
 {{- end }}
 {{- end }}
+
+{{/*
+Name of the Secret holding the Prometheus scrape token (defaults to existingSecret).
+*/}}
+{{- define "plclake.metricsTokenSecretName" -}}
+{{- default .Values.existingSecret .Values.metrics.serviceMonitor.bearerTokenSecret.name }}
+{{- end }}
+
+{{/*
+Fail fast on value combinations that render valid YAML but cannot work at runtime.
+Included once, from deployment.yaml.
+*/}}
+{{- define "plclake.validateValues" -}}
+{{- $p := .Values.persistence }}
+{{- if and $p.enabled (has $p.accessMode (list "ReadWriteOnce" "ReadWriteOncePod")) (or .Values.autoscaling.enabled (gt (int .Values.replicaCount) 1)) }}
+{{- fail (printf "plclake: replicaCount=%v / autoscaling.enabled=%v with persistence.enabled=true on a %s volume: a second pod cannot mount the state volume and sessions/rate limits are per-process. Keep a single replica, or set persistence.enabled=false (state in PostgreSQL, key in the Secret) with sticky sessions on the ingress." .Values.replicaCount .Values.autoscaling.enabled $p.accessMode) }}
+{{- end }}
+{{- $sm := .Values.metrics.serviceMonitor }}
+{{- if and $sm.enabled (ne (index .Values.env "METRICS_AUTH_REQUIRED" | default "" | toString | trim | lower) "false") }}
+{{- if not $sm.bearerTokenSecret.enabled }}
+{{- fail "plclake: metrics.serviceMonitor.enabled=true while /metrics requires authentication: enable metrics.serviceMonitor.bearerTokenSecret (every scrape would get 401)." }}
+{{- end }}
+{{- if not (include "plclake.metricsTokenSecretName" .) }}
+{{- fail "plclake: metrics.serviceMonitor.bearerTokenSecret.name is empty and existingSecret is not set: Prometheus has no token for /metrics." }}
+{{- end }}
+{{- end }}
+{{- if and .Values.networkPolicy.enabled (not .Values.networkPolicy.ingressFrom) }}
+{{- fail "plclake: networkPolicy.enabled=true needs at least one networkPolicy.ingressFrom peer (an empty list would allow every source)." }}
+{{- end }}
+{{- end }}
