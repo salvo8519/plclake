@@ -1,0 +1,29 @@
+# Grafana datasources of the ON-PREM stack. Values come from the grafana service environment
+# (docker-compose.observability.yml): POSTGRES_DB and GRAFANA_DB_PASSWORD.
+# Grafana connects with the read-only role plclake_grafana_ro created by the grafana-db-role job
+# (SELECT on the dashboard tables/views only, read-only transactions), never as the DB owner.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prom-telemetry
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+
+  - name: PostgreSQL Telemetry
+    uid: pg-telemetry
+    type: postgres
+    access: proxy
+    url: postgres:5432
+    user: plclake_grafana_ro
+    secureJsonData:
+      password: ${GRAFANA_DB_PASSWORD}
+    jsonData:
+      database: ${POSTGRES_DB}
+      sslmode: disable
+      postgresVersion: 1600
+      timescaledb: false
+    editable: false

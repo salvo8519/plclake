@@ -1,0 +1,20 @@
+# Prometheus configuration of the ON-PREM stack (deploy/onprem/docker-compose.observability.yml).
+# The quick-start stack has its own file in monitoring/prometheus/prometheus.yml.
+#
+# The app runs with NODE_ENV=production, where /metrics requires a credential
+# (METRICS_AUTH_REQUIRED defaults to on). Prometheus sends the read-scoped token mounted from
+# PLCLAKE_METRICS_TOKEN_FILE (default ./secrets/metrics_token) as a Bearer token.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: "industrial-telemetry-platform"
+    metrics_path: "/metrics"
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/plclake_metrics_token
+    static_configs:
+      - targets: ["plclake:3000"]
+        labels:
+          service: "industrial-telemetry-platform"
