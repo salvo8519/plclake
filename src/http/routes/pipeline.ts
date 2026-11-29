@@ -9,6 +9,10 @@ import { getRequestContext, logInternalError } from '../requestInput.ts';
 import type { HttpContext } from '../context.ts';
 
 /** Pipeline runs: create, inspect, stream (SSE), pause, resume and stop live simulation or ingestion runs. */
+/** Live SSE streams open at once across all clients; each one receives a snapshot every tick. */
+const MAX_OPEN_STREAMS = 50;
+let openStreams = 0;
+
 export function registerPipelineRoutes(apiRouter: Router, ctx: HttpContext): void {
   const { runManager, jobConfig, requireScope, runCreateRateLimit } = ctx;
 
@@ -133,12 +137,23 @@ export function registerPipelineRoutes(apiRouter: Router, ctx: HttpContext): voi
       return;
     }
 
+    if (openStreams >= MAX_OPEN_STREAMS) {
+      res.setHeader('Retry-After', '10');
+      res.status(503).json({ error: 'Too many open live streams; retry later.', tier, requestId });
+      return;
+    }
+    openStreams += 1;
+
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders?.();
 
     const sendEvent = (snapshot: LiveRunSnapshot) => {
+      const finished = snapshot.status === 'completed' || snapshot.status === 'stopped';
+      // A slow client must not make the server buffer every snapshot: while the socket is
+      // backed up, intermediate snapshots are skipped (each one supersedes the previous).
+      if (res.writableNeedDrain && !finished) return;
       res.write(`data: ${JSON.stringify(snapshot)}\n\n`);
       if (snapshot.status === 'completed' || snapshot.status === 'stopped') {
         cleanup();
@@ -151,9 +166,14 @@ export function registerPipelineRoutes(apiRouter: Router, ctx: HttpContext): voi
       res.write(': keepalive\n\n');
     }, 15000);
 
+    let released = false;
     const cleanup = () => {
       clearInterval(keepAlive);
       unsubscribe();
+      if (!released) {
+        released = true;
+        openStreams -= 1;
+      }
     };
 
     req.on('close', cleanup);
