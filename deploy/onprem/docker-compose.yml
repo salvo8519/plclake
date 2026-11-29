@@ -6,17 +6,35 @@
 #   # Edit .env with strong secrets & plant domain/IP
 #   docker compose up -d
 #
-# Optional bundled Prometheus + Grafana observability profile:
-#   docker compose --profile observability up -d
+# Optional bundled Prometheus + Grafana (docker-compose.observability.yml): set
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.observability.yml
+# in .env (then every plain `docker compose` command includes it), see README.md section 5.
+#
+# Everything this stack mounts lives in this directory, so deploy/onprem/ can be copied alone
+# to an air-gapped server.
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  logging: *default-logging
 
 services:
   proxy:
+    <<: *hardening
     image: caddy:2.8-alpine
     container_name: plclake-proxy
     restart: unless-stopped
     depends_on:
       plclake:
         condition: service_healthy
+    # The public entry point: listens on all interfaces by design. With PLCLAKE_SITE_ADDRESS=:80
+    # Caddy does not listen on 443 (connections to it are refused).
     ports:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"
@@ -30,6 +48,7 @@ services:
       - plclake_net
 
   plclake:
+    <<: *hardening
     image: ${PLCLAKE_IMAGE:-ghcr.io/salvo8519/plclake:1.1.0}
     container_name: plclake-app
     restart: unless-stopped
@@ -49,21 +68,36 @@ services:
       DATABASE_SSL: "false"
       DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-20}
       API_ENFORCE_AUTH: ${API_ENFORCE_AUTH:-true}
+      # Legacy env tokens (prefer managed API keys created in the console). API_READ_TOKEN can
+      # also be the token Prometheus uses for /metrics (see secrets/metrics_token).
+      API_ADMIN_TOKEN: ${API_ADMIN_TOKEN:-}
+      API_READ_TOKEN: ${API_READ_TOKEN:-}
+      EDGE_GATEWAY_TOKEN: ${EDGE_GATEWAY_TOKEN:-}
       # Caddy is the only client of the app (port not published): trust exactly one proxy hop
       # so rate limits and audit entries see real client IPs.
       TRUST_PROXY: ${TRUST_PROXY:-1}
+      # OIDC/SSO identity headers from an authenticating proxy (e.g. oauth2-proxy). When true,
+      # TRUST_PROXY_AUTH_SECRET (32+ chars) is required and must be sent by that proxy as
+      # X-PLCLake-Proxy-Secret; the app refuses to boot otherwise.
+      TRUST_PROXY_AUTH_HEADERS: ${TRUST_PROXY_AUTH_HEADERS:-false}
+      TRUST_PROXY_AUTH_SECRET: ${TRUST_PROXY_AUTH_SECRET:-}
       SECRETS_ENCRYPTION_KEY: ${SECRETS_ENCRYPTION_KEY:?Set 64-hex SECRETS_ENCRYPTION_KEY in .env}
       AUTH_ADMIN_EMAIL: ${AUTH_ADMIN_EMAIL:-admin@plant.local}
       AUTH_ADMIN_PASSWORD: ${AUTH_ADMIN_PASSWORD:?Set AUTH_ADMIN_PASSWORD in .env}
       CORS_ORIGIN: ${CORS_ORIGIN:-}
+      ALLOW_LOOPBACK_PROBE: ${ALLOW_LOOPBACK_PROBE:-false}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_SECURE: ${SMTP_SECURE:-false}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
       SMTP_FROM: ${SMTP_FROM:-alerts@plant.local}
+      SMTP_TLS_REJECT_UNAUTHORIZED: ${SMTP_TLS_REJECT_UNAUTHORIZED:-true}
       ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-maintenance@plant.local}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ALERT_WEBHOOK_SECRET: ${ALERT_WEBHOOK_SECRET:-}
       SCALAR_CDN_URL: ${SCALAR_CDN_URL:-}
+      # Production default is "on" (a read/edge/admin credential is required on /metrics).
       METRICS_AUTH_REQUIRED: ${METRICS_AUTH_REQUIRED:-true}
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/readyz"]
@@ -79,6 +113,7 @@ services:
       - plclake_net
 
   pgbouncer:
+    <<: *hardening
     image: edoburu/pgbouncer:v1.23.1-p1
     container_name: plclake-pgbouncer
     restart: unless-stopped
@@ -106,12 +141,17 @@ services:
       - plclake_net
 
   postgres:
+    <<: *hardening
     image: postgres:16-alpine
     container_name: plclake-postgres
     restart: unless-stopped
+    # Default 64 MB /dev/shm is too small for parallel queries on larger BA views.
+    shm_size: 256mb
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-plclake_telemetry}
       POSTGRES_USER: ${POSTGRES_USER:-plclake}
+      # Applied only when the data volume is initialised; change it later with ALTER ROLE
+      # (see README.md "Upgrade from 1.0" and "Rotate the database password").
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
     command:
@@ -137,6 +177,7 @@ services:
       - plclake_net
 
   pg-backup:
+    <<: *hardening
     image: postgres:16-alpine
     container_name: plclake-pg-backup
     restart: unless-stopped
@@ -149,61 +190,49 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       PGDATABASE: ${POSTGRES_DB:-plclake_telemetry}
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      BACKUP_KEEP_MIN: ${BACKUP_KEEP_MIN:-3}
       BACKUP_INTERVAL_SEC: ${BACKUP_INTERVAL_SEC:-86400}
+    # Each dump is written to a .partial file, verified with pg_restore --list and only then
+    # renamed. Old dumps are pruned only after a successful run, and the newest
+    # BACKUP_KEEP_MIN dumps are always kept. A failure is logged to stderr and the container
+    # turns unhealthy (healthcheck below) until the next successful dump.
     entrypoint:
       - /bin/sh
       - -c
       - |
+        set -u
         mkdir -p /backups
         while true; do
+          rm -f /backups/*.partial
           TS=$$(date -u +"%Y%m%dT%H%M%SZ")
-          pg_dump --format=custom --compress=9 --file="/backups/plclake_$${TS}.dump"
-          find /backups -type f -name "plclake_*.dump" -mtime "+$${BACKUP_RETENTION_DAYS}" -delete
+          OUT="/backups/plclake_$${TS}.dump"
+          if pg_dump --format=custom --compress=9 --file="$${OUT}.partial" \
+             && pg_restore --list "$${OUT}.partial" > /dev/null \
+             && mv "$${OUT}.partial" "$${OUT}"; then
+            date -u +%s > /backups/.last_success
+            echo "pg-backup: OK $${OUT} ($$(du -h "$${OUT}" | cut -f1))"
+            ls -1t /backups/plclake_*.dump | tail -n +"$$(( BACKUP_KEEP_MIN + 1 ))" | while read -r OLD; do
+              if [ -n "$$(find "$${OLD}" -mtime +"$${BACKUP_RETENTION_DAYS}")" ]; then
+                rm -f "$${OLD}" && echo "pg-backup: pruned $${OLD}"
+              fi
+            done
+          else
+            rm -f "$${OUT}.partial"
+            echo "pg-backup: ERROR backup failed at $${TS}; existing dumps kept, nothing pruned" >&2
+          fi
           sleep "$${BACKUP_INTERVAL_SEC}"
         done
+    healthcheck:
+      # Unhealthy when the last successful dump is older than 2 intervals + 1 hour.
+      test:
+        - "CMD-SHELL"
+        - 'test -f /backups/.last_success && [ $$(( $$(date -u +%s) - $$(cat /backups/.last_success) )) -lt $$(( BACKUP_INTERVAL_SEC * 2 + 3600 )) ]'
+      interval: 5m
+      timeout: 10s
+      start_period: 1h
+      retries: 1
     volumes:
       - plclake_backups:/backups
-    networks:
-      - plclake_net
-
-  prometheus:
-    image: prom/prometheus:v2.54.1
-    container_name: plclake-prometheus
-    profiles: ["observability"]
-    restart: unless-stopped
-    depends_on:
-      - plclake
-    ports:
-      - "127.0.0.1:9090:9090"
-    volumes:
-      - ../../monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - plclake_promdata:/prometheus
-    command:
-      - "--config.file=/etc/prometheus/prometheus.yml"
-      - "--storage.tsdb.retention.time=30d"
-    networks:
-      - plclake_net
-
-  grafana:
-    image: grafana/grafana:11.2.0
-    container_name: plclake-grafana
-    profiles: ["observability"]
-    restart: unless-stopped
-    depends_on:
-      - prometheus
-      - postgres
-    ports:
-      - "${GRAFANA_PORT:-3001}:3000"
-    environment:
-      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD when using observability profile}
-      GF_USERS_ALLOW_SIGN_UP: "false"
-      GF_DEFAULT_THEME: light
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-    volumes:
-      - ../../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ../../monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
-      - plclake_grafanadata:/var/lib/grafana
     networks:
       - plclake_net
 
@@ -213,8 +242,6 @@ volumes:
   plclake_backups:
   plclake_caddy_data:
   plclake_caddy_config:
-  plclake_promdata:
-  plclake_grafanadata:
 
 networks:
   plclake_net:
