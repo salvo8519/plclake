@@ -1,3 +1,5 @@
+# Grafana datasources of the ROOT quick-start stack (fixed DB user mlops / database machine_logs).
+# The on-prem stack uses deploy/onprem/monitoring/grafana/provisioning (read-only DB role).
 apiVersion: 1
 
 datasources:
@@ -7,7 +9,7 @@ datasources:
     access: proxy
     url: http://prometheus:9090
     isDefault: true
-    editable: true
+    editable: false
 
   - name: PostgreSQL Telemetry
     uid: pg-telemetry
@@ -22,4 +24,4 @@ datasources:
       sslmode: disable
       postgresVersion: 1600
       timescaledb: false
-    editable: true
+    editable: false
