@@ -39,7 +39,21 @@ export function collectProductionConfigErrors(env: NodeJS.ProcessEnv = process.e
       'SECRETS_ENCRYPTION_KEY must be set in production: an auto-generated per-container key makes encrypted API tokens and alert secrets unreadable after a restart or across replicas.'
     );
   }
+  if (env.TRUST_PROXY_AUTH_HEADERS === 'true' && !hasValidProxyAuthSecret(env)) {
+    errors.push(
+      `TRUST_PROXY_AUTH_HEADERS=true requires TRUST_PROXY_AUTH_SECRET (at least ${MIN_PROXY_AUTH_SECRET_LENGTH} characters), injected by the authenticating proxy as the ${PROXY_AUTH_SECRET_HEADER} header.`
+    );
+  }
   return errors;
+}
+
+/** Minimum length of the secret shared between PLCLake and the authenticating proxy. */
+export const MIN_PROXY_AUTH_SECRET_LENGTH = 32;
+/** Header the authenticating proxy must set to the shared secret on every forwarded request. */
+export const PROXY_AUTH_SECRET_HEADER = 'x-plclake-proxy-secret';
+
+export function hasValidProxyAuthSecret(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (env.TRUST_PROXY_AUTH_SECRET ?? '').length >= MIN_PROXY_AUTH_SECRET_LENGTH;
 }
 
 /**

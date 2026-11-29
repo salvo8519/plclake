@@ -11,7 +11,11 @@ import {
   timingSafeStringEqual,
   type ApiAuthScope,
 } from './security.ts';
-import { isProductionRuntime } from './config/runtimeEnv.ts';
+import {
+  hasValidProxyAuthSecret,
+  isProductionRuntime,
+  PROXY_AUTH_SECRET_HEADER,
+} from './config/runtimeEnv.ts';
 import { logger } from './logger.ts';
 import { atomicWriteJson } from './utils/persistence.ts';
 import {
@@ -179,6 +183,12 @@ function toPublicUser(u: StoredUserAccount): UserAccountPublic {
     createdAt: u.createdAt,
     lastLoginAt: u.lastLoginAt,
   };
+}
+
+function secretsMatch(presented: string, expected: string): boolean {
+  const a = crypto.createHash('sha256').update(presented).digest();
+  const b = crypto.createHash('sha256').update(expected).digest();
+  return crypto.timingSafeEqual(a, b);
 }
 
 export function roleToApiScope(role: UserRole): ApiAuthScope {
@@ -720,6 +730,14 @@ export class AuthAuditManager {
 
   resolveOidcProxyHeaders(headers: Record<string, string | string[] | undefined>): SessionUserInfo | null {
     if (process.env.TRUST_PROXY_AUTH_HEADERS !== 'true') return null;
+    // Identity headers are only trusted when the request also carries the secret that only the
+    // authenticating proxy knows: a client that reaches PLCLake directly cannot forge them.
+    if (!hasValidProxyAuthSecret()) return null;
+    const presented = headers[PROXY_AUTH_SECRET_HEADER];
+    const presentedSecret = Array.isArray(presented) ? presented[0] : presented;
+    if (!presentedSecret || !secretsMatch(presentedSecret, process.env.TRUST_PROXY_AUTH_SECRET ?? '')) {
+      return null;
+    }
     const emailRaw = headers['x-auth-request-email'] || headers['x-forwarded-email'];
     const email = Array.isArray(emailRaw) ? emailRaw[0] : emailRaw;
     if (!email?.includes('@')) return null;
