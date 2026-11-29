@@ -23,15 +23,22 @@ nav = [
     "getting-started/first-plc-to-grafana.md",
   ] },
   { "Guides" = [
-    "guides/plant-connections.md",
-    "guides/edge-gateway.md",
-    "guides/plc-catalog.md",
-    "guides/grafana-and-power-bi.md",
-    "guides/data-extraction-api.md",
-    "guides/dataset-export.md",
-    "guides/api-keys-and-users.md",
     "guides/deploy-on-premise.md",
     "guides/deploy-kubernetes.md",
+    "guides/edge-gateway.md",
+    "guides/plant-connections.md",
+    "guides/api-keys-and-users.md",
+    "guides/operations.md",
+    "guides/troubleshooting.md",
+  ] },
+  { "Data" = [
+    "data/overview.md",
+    "data/collection.md",
+    "data/catalog.md",
+    "data/extraction.md",
+    "data/joining.md",
+    "data/bi-grafana-power-bi.md",
+    "data/datasets.md",
   ] },
   { "Concepts" = [
     "concepts/architecture.md",
@@ -126,8 +133,12 @@ social = [
 "en/index.md" = "index.md"
 "en/architecture/ot-it-topology.md" = "concepts/ot-it-topology.md"
 "en/architecture/hot-cold-lakehouse.md" = "concepts/hot-cold-storage.md"
-"en/guides/plc-catalog-and-output.md" = "guides/plc-catalog.md"
-"en/guides/grafana-powerbi.md" = "guides/grafana-and-power-bi.md"
+"en/guides/plc-catalog-and-output.md" = "data/catalog.md"
+"en/guides/grafana-powerbi.md" = "data/bi-grafana-power-bi.md"
+"guides/plc-catalog.md" = "data/catalog.md"
+"guides/grafana-and-power-bi.md" = "data/bi-grafana-power-bi.md"
+"guides/data-extraction-api.md" = "data/extraction.md"
+"guides/dataset-export.md" = "data/datasets.md"
 "en/guides/i18n-and-docs-governance.md" = "project/maintainers.md"
 "en/security/api-auth-and-hardening.md" = "concepts/security-model.md"
 "en/api/reference.md" = "reference/api.md"

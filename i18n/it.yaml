@@ -11,6 +11,7 @@ sections:
   Home: Home
   Getting started: Per iniziare
   Guides: Guide
+  Data: Dati
   Concepts: Concetti
   Reference: Riferimenti
   Project: Progetto
@@ -20,6 +21,7 @@ required:
   - index.md
   - getting-started/*.md
   - guides/*.md
+  - data/*.md
   - concepts/*.md
   - reference/*.md
   - disclaimer.md
@@ -31,8 +33,8 @@ english_only:
 redirects:
   architecture/ot-it-topology.md: concepts/ot-it-topology.md
   architecture/hot-cold-lakehouse.md: concepts/hot-cold-storage.md
-  guides/plc-catalog-and-output.md: guides/plc-catalog.md
-  guides/grafana-powerbi.md: guides/grafana-and-power-bi.md
+  guides/plc-catalog-and-output.md: data/catalog.md
+  guides/grafana-powerbi.md: data/bi-grafana-power-bi.md
   guides/i18n-and-docs-governance.md: https://salvo8519.github.io/plclake/project/maintainers/
   security/api-auth-and-hardening.md: concepts/security-model.md
   api/reference.md: reference/api.md

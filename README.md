@@ -11,7 +11,7 @@
   <img src="https://img.shields.io/badge/Release-v1.1.0-C88A1E?style=flat-square&labelColor=0B1622" alt="Release" />
   <img src="https://img.shields.io/badge/OpenAPI-3.1.0%20%C2%B7%2060%20endpoints-16324F?style=flat-square&labelColor=0B1622" alt="OpenAPI" />
   <img src="https://img.shields.io/badge/i18n-EN%20%7C%20IT%20%C2%B7%201215%20keys-C88A1E?style=flat-square&labelColor=0B1622" alt="i18n" />
-  <img src="https://img.shields.io/badge/Zensical%20Docs-25%C3%972%20EN%2FIT%20pages-16324F?style=flat-square&labelColor=0B1622" alt="Docs" />
+  <img src="https://img.shields.io/badge/Zensical%20Docs-30%C3%972%20EN%2FIT%20pages-16324F?style=flat-square&labelColor=0B1622" alt="Docs" />
   <img src="https://img.shields.io/badge/CI%20Gate-ESLint%20%C2%B7%20Biome%20%C2%B7%20Ruff%20%C2%B7%20Vitest-0F6B54?style=flat-square&labelColor=0B1622" alt="CI Gate" />
   <br />
   <img src="https://img.shields.io/badge/React-19.0.1-16324F?style=flat-square&labelColor=0B1622" alt="React" />
@@ -204,8 +204,8 @@ Repository documentation (mirrored 1:1 in English and Italian):
 - **[Documentation Hub (EN / IT)](https://salvo8519.github.io/plclake/)**
 - **[OT/IT Topology & Edge Gateway](docs/en/concepts/ot-it-topology.md)**
 - **[Hot/Cold Lakehouse & Big Data](docs/en/concepts/hot-cold-storage.md)**
-- **[Dynamic PLC Catalog & Output Contract](docs/en/guides/plc-catalog.md)**
-- **[Day 1 Guide: PLC to Grafana & Power BI](docs/en/guides/grafana-and-power-bi.md)**
+- **[Dynamic PLC Catalog & Output Contract](docs/en/data/catalog.md)**
+- **[Day 1 Guide: PLC to Grafana & Power BI](docs/en/data/bi-grafana-power-bi.md)**
 - **[Security: Auth, API Keys & Hardening](docs/en/concepts/security-model.md)**
 - **[API Reference & Data Extraction Guide](docs/en/reference/api.md)**
 - **[i18n, CI & Maintainer Governance](docs/en/project/maintainers.md)**

@@ -3,8 +3,8 @@
  * source hash into its front matter (or first-line comment for README.it.md / DISCLAIMER.it.md).
  * Run it only after reviewing the Italian text against the English page.
  *
- *   npm run docs:rehash -- docs/it/guides/plc-catalog.md
- *   npm run docs:rehash -- guides/plc-catalog.md README.it.md
+ *   npm run docs:rehash -- docs/it/data/catalog.md
+ *   npm run docs:rehash -- data/catalog.md README.it.md
  */
 import path from 'node:path';
 import { requiredPairs, ROOT_DIR, stampTranslation } from './lib/docs-i18n.ts';

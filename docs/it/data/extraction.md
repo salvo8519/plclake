@@ -1,5 +1,5 @@
 ---
-source: guides/data-extraction-api.md
+source: data/extraction.md
 source_hash: dab8a37184cc
 ---
 # Estrarre i dati tramite API

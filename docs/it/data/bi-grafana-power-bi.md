@@ -1,5 +1,5 @@
 ---
-source: guides/grafana-and-power-bi.md
+source: data/bi-grafana-power-bi.md
 source_hash: 8b1779b79399
 ---
 # Guida Operativa Giorno 1: PLC → Grafana & Power BI

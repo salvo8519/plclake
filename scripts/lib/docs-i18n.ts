@@ -6,7 +6,7 @@
  * source it was translated from:
  *
  *   ---
- *   source: guides/plc-catalog.md
+ *   source: data/catalog.md
  *   source_hash: 3f9a1c0b7d2e
  *   ---
  *
