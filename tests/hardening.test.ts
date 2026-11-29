@@ -519,3 +519,13 @@ describe('SMTP certificate verification', () => {
     expect(shouldVerifySmtpCertificate({ SMTP_TLS_REJECT_UNAUTHORIZED: 'false' })).toBe(false);
   });
 });
+
+describe('/metrics authentication default', () => {
+  it('requires a credential in production unless explicitly disabled', async () => {
+    const { isMetricsAuthRequired } = await import('../src/config/runtimeEnv.ts');
+    expect(isMetricsAuthRequired({ NODE_ENV: 'production' })).toBe(true);
+    expect(isMetricsAuthRequired({ NODE_ENV: 'production', METRICS_AUTH_REQUIRED: 'false' })).toBe(false);
+    expect(isMetricsAuthRequired({ NODE_ENV: 'development' })).toBe(false);
+    expect(isMetricsAuthRequired({ NODE_ENV: 'development', METRICS_AUTH_REQUIRED: 'true' })).toBe(true);
+  });
+});

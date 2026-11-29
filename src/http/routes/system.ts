@@ -6,6 +6,7 @@ import {
   APP_VERSION,
   buildRuntimeVersionInfo,
 } from '../../config/appMeta.ts';
+import { isMetricsAuthRequired } from '../../config/runtimeEnv.ts';
 import { resolveSiteId } from '../../logger.ts';
 import { metricsRegistry } from '../../observability.ts';
 import { extractRequestCredential } from '../../security.ts';
@@ -54,7 +55,7 @@ export function createPrometheusMetricsHandler(ctx: HttpContext): PrometheusMetr
 
   // Prometheus OpenMetrics scrape endpoint
   const servePrometheusMetrics = async (req: Request, res: Response) => {
-    if (process.env.METRICS_AUTH_REQUIRED === 'true') {
+    if (isMetricsAuthRequired()) {
       const cred = extractRequestCredential(req);
       const scope = connectionManager.resolveCredentialScope(cred);
       const sessionUser = authAuditManager.resolveSessionToken(cred);
