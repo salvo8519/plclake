@@ -1,0 +1,17 @@
+PLCLake {{ .Chart.AppVersion }} deployed as release {{ .Release.Name }} in namespace {{ .Release.Namespace }}.
+
+Image: {{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}
+{{- if and .Values.metrics.serviceMonitor.enabled (not (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1")) }}
+
+WARNING: metrics.serviceMonitor.enabled=true but the cluster does not serve monitoring.coreos.com/v1
+(Prometheus Operator CRDs missing): no ServiceMonitor was created and /metrics is NOT scraped.
+{{- end }}
+{{- if .Values.metrics.serviceMonitor.enabled }}
+
+Prometheus scrapes /metrics with the Bearer token in Secret
+"{{ include "plclake.metricsTokenSecretName" . }}", key "{{ .Values.metrics.serviceMonitor.bearerTokenSecret.key }}".
+The app must receive the same value (API_READ_TOKEN in existingSecret).
+{{- end }}
+
+After rotating "{{ .Values.existingSecret }}" outside Helm, restart the pods:
+  kubectl -n {{ .Release.Namespace }} rollout restart deployment/{{ include "plclake.fullname" . }}

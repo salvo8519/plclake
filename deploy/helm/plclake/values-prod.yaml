@@ -17,7 +17,7 @@ env:
   TRUST_PROXY: "1" # one hop: the nginx ingress controller
   DATABASE_SSL: "true"
   DATABASE_POOL_MAX: "25"
-  METRICS_AUTH_REQUIRED: "false"
+  # METRICS_AUTH_REQUIRED stays "true" (values.yaml): Prometheus authenticates with API_READ_TOKEN.
 
 existingSecret: "plclake-prod-secrets"
 
@@ -28,6 +28,8 @@ ingress:
     cert-manager.io/cluster-issuer: letsencrypt-prod
     nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
     nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    # Same limit as the app JSON body parser (express.json 4 MB in server.ts); nginx default is 1m.
+    nginx.ingress.kubernetes.io/proxy-body-size: "4m"
     nginx.ingress.kubernetes.io/affinity: "cookie"
     nginx.ingress.kubernetes.io/session-cookie-name: "plclake_route"
   hosts:
@@ -48,7 +50,9 @@ resources:
     cpu: 2000m
     memory: 2Gi
 
-# Flip enabled: true once Redis/Valkey backs shared sessions & rate limits
+# Keep disabled. PLCLake has no shared session/rate-limit store today (both are per-process
+# memory), and with persistence on a ReadWriteOnce volume the chart refuses autoscaling or
+# replicaCount > 1 at render time. See the autoscaling note in values.yaml before changing this.
 autoscaling:
   enabled: false
   minReplicas: 2
@@ -64,8 +68,24 @@ persistence:
   enabled: true
   size: 10Gi
 
-serviceMonitor:
+# Requires API_READ_TOKEN in plclake-prod-secrets (sent as Bearer token on every scrape).
+metrics:
+  serviceMonitor:
+    enabled: true
+    interval: 15s
+    labels:
+      release: kube-prometheus-stack
+
+# Only the ingress controller and Prometheus may reach the pods (no direct in-cluster access that
+# would bypass the ingress). The namespace names below are the common defaults: adjust them to
+# your cluster (`kubectl get ns --show-labels`). Egress stays open because the database, SMTP and
+# webhook destinations are site-specific; add networkPolicy.egress.rules to restrict it.
+networkPolicy:
   enabled: true
-  interval: 15s
-  labels:
-    release: kube-prometheus-stack
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: ingress-nginx
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring

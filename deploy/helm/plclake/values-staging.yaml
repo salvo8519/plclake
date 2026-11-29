@@ -27,6 +27,8 @@ ingress:
     cert-manager.io/cluster-issuer: letsencrypt-staging
     nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
     nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    # Same limit as the app JSON body parser (express.json 4 MB in server.ts); nginx default is 1m.
+    nginx.ingress.kubernetes.io/proxy-body-size: "4m"
   hosts:
     - host: staging.plclake.example.com
       paths:
@@ -49,7 +51,9 @@ persistence:
   enabled: true
   size: 2Gi
 
-serviceMonitor:
-  enabled: true
-  labels:
-    release: kube-prometheus-stack
+# Requires API_READ_TOKEN in plclake-staging-secrets (sent as Bearer token on every scrape).
+metrics:
+  serviceMonitor:
+    enabled: true
+    labels:
+      release: kube-prometheus-stack
