@@ -90,6 +90,19 @@ function formatMailpitAddress(addr?: MailpitAddress | null): string {
   return addr.Address || addr.Name || '';
 }
 
+/** Notifications per alert rule allowed in a rolling minute, across all machines. */
+export const RULE_NOTIFICATION_BUDGET_PER_MINUTE = 20;
+
+function rateLimitedDelivery(channel: 'email' | 'webhook'): AlertDeliveryOutcome {
+  return {
+    channel,
+    status: 'skipped',
+    target: 'rate-limit',
+    error: `Rule notification budget exceeded (${RULE_NOTIFICATION_BUDGET_PER_MINUTE}/min); event recorded without delivery`,
+    sentAt: new Date().toISOString(),
+  };
+}
+
 function escapeHtml(text: string): string {
   return text
     .replaceAll('&', '&amp;')
@@ -240,6 +253,7 @@ export class AlertEngine {
   private state: PersistedAlertsState;
   private masterKey: Buffer | null = null;
   private cooldownMap = new Map<string, number>();
+  private readonly ruleNotificationLog = new Map<string, number[]>();
 
   constructor(rootDir: string, dbStore?: DatabaseStore) {
     this.rootDir = rootDir;
@@ -1366,6 +1380,17 @@ export class AlertEngine {
     );
   }
 
+  private consumeRuleNotificationBudget(ruleId: string, nowMs: number): boolean {
+    const recent = (this.ruleNotificationLog.get(ruleId) ?? []).filter((t) => nowMs - t < 60_000);
+    if (recent.length >= RULE_NOTIFICATION_BUDGET_PER_MINUTE) {
+      this.ruleNotificationLog.set(ruleId, recent);
+      return false;
+    }
+    recent.push(nowMs);
+    this.ruleNotificationLog.set(ruleId, recent);
+    return true;
+  }
+
   async evaluateFeatureRows(rows: MlFeatureRow[]): Promise<AlertEvent[]> {
     const activeRules = this.state.rules.filter((r) => r.enabled);
     if (activeRules.length === 0 || rows.length === 0) return [];
@@ -1385,20 +1410,26 @@ export class AlertEngine {
         const lastFired = this.cooldownMap.get(cooldownKey) ?? 0;
         if (nowMs - lastFired < rule.cooldownSec * 1000) continue;
         this.cooldownMap.set(cooldownKey, nowMs);
+        // The cooldown is per machine; a per-rule budget also caps notifications when many
+        // machine ids trip the same rule at once (or a client invents new ids to flood mail).
+        const deliveryAllowed = this.consumeRuleNotificationBudget(rule.id, nowMs);
 
         const message = `[${rule.severity.toUpperCase()}] ${rule.name}: ${row.machine_id} (${row.machine_type}) ${rule.metric}=${observed} (threshold ${rule.operator} ${rule.threshold})`;
         const deliveries: AlertDeliveryOutcome[] = [];
 
-        if (rule.channels.includes('email')) {
+        if (rule.channels.includes('email') && !deliveryAllowed) {
+          deliveries.push(rateLimitedDelivery('email'));
+        } else if (rule.channels.includes('email')) {
           if (this.state.smtp.enabled) {
             deliveries.push(
               await this.sendEmailViaSmtp(
                 `[${rule.severity.toUpperCase()}] ${row.machine_id} — ${rule.name}`,
                 `${message}\nLine: ${row.line_id}\nDomain: ${row.domain}\nWindow: ${row.window_start}`,
+                // Telemetry fields (machine_id, line_id) come from edge clients: always escape.
                 `<div style="font-family:Inter,Arial,sans-serif;padding:16px;border:1px solid #cbd5e1;border-radius:6px;">
-                  <h3 style="margin:0 0 8px;color:#991b1b;">${rule.name}</h3>
-                  <p style="margin:0 0 8px;color:#0f172a;">${message}</p>
-                  <p style="margin:0;font-size:12px;color:#475569;">Line: ${row.line_id} | Domain: ${row.domain} | Window: ${row.window_start}</p>
+                  <h3 style="margin:0 0 8px;color:#991b1b;">${escapeHtml(rule.name)}</h3>
+                  <p style="margin:0 0 8px;color:#0f172a;">${escapeHtml(message)}</p>
+                  <p style="margin:0;font-size:12px;color:#475569;">Line: ${escapeHtml(String(row.line_id))} | Domain: ${escapeHtml(String(row.domain))} | Window: ${escapeHtml(String(row.window_start))}</p>
                 </div>`
               )
             );
@@ -1413,7 +1444,9 @@ export class AlertEngine {
           }
         }
 
-        if (rule.channels.includes('webhook')) {
+        if (rule.channels.includes('webhook') && !deliveryAllowed) {
+          deliveries.push(rateLimitedDelivery('webhook'));
+        } else if (rule.channels.includes('webhook')) {
           if (this.state.webhook.enabled && this.state.webhook.url) {
             deliveries.push(
               await this.sendWebhook({
