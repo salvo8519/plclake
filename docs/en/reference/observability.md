@@ -1,6 +1,59 @@
 # Observability
 
-<!-- content: owner TBD -->
+The health endpoints and Prometheus metrics of the PLCLake server. How to use them day to day,
+with alert conditions and logs, is described in [Operations](../guides/operations.md).
+
+## Health endpoints
+
+None of them needs a credential.
+
+| Endpoint | Use | Answer |
+| --- | --- | --- |
+| `/healthz` | Liveness probe | 200 with `status: alive` while the process runs; the database is not checked |
+| `/readyz` | Readiness probe | 200 with `status: ready`, `storageMode` and `dbConnected`; 503 with `status: database_unavailable` when a configured database does not answer, or `status: shutting_down` during a stop |
+| `/api/v1/health` | Status page, scripts | Version, environment, storage status and the id and state of the latest run |
+| `/api/v1/version` (also `/version`) | Inventory | Release, API contract, build commit and time, site id |
+
+`/readyz` only pings the database, so it can be called every few seconds. Without
+`DATABASE_URL` the server runs on local files and `/readyz` answers 200 with
+`storageMode: file-fallback`.
+
+## Metrics endpoint
+
+`/metrics` and `/api/v1/metrics` serve the same Prometheus text exposition. Whether they need a
+credential depends on `METRICS_AUTH_REQUIRED`, which is why the operations table shows no scope
+for them:
+
+| `METRICS_AUTH_REQUIRED` | `NODE_ENV=production` | Other environments |
+| --- | --- | --- |
+| unset | Credential required | Open |
+| `true` | Credential required | Credential required |
+| `false` | Open | Open |
+
+When required, the scraper sends one of these credentials (as `Authorization: Bearer`, the usual
+Prometheus setting, or as `X-API-Key`), otherwise it gets 401:
+
+- a machine key or environment key of any scope (`edge`, `read` or `admin`);
+- a console session;
+- a personal API token with the `read` or `admin` scope.
+
+Set `METRICS_AUTH_REQUIRED=false` in production only when nothing but the scraper can reach the
+endpoint.
+
+## Metrics
+
+Every metric carries the `site_id` label, from `PLANT_SITE_ID`. Notes on reading them:
+
+- `telemetry_plant_oee_availability_pct` and `telemetry_plant_fault_windows_total` are computed
+  at each scrape from the feature windows of the latest run snapshot, not from the database.
+  Availability is the share of window time not spent in `FAULT`, as in the
+  [daily KPI view](dataset-schema.md#bi-views).
+- The `route` label of `telemetry_http_requests_total` is the request path with ids replaced by
+  `:id`; the number of route series is bounded, and paths beyond the bound are counted under
+  `/other`. `status_class` is `2xx`, `4xx`, `5xx` and so on.
+- `telemetry_http_request_duration_ms` is one histogram for all routes together (buckets in the
+  `le` label).
+- Counters start from zero at every restart of the server; use `rate()` or `increase()`.
 
 <!-- BEGIN GENERATED: metrics -->
 

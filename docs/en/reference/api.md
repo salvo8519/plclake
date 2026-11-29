@@ -1,94 +1,109 @@
-# API Reference & Scalar OpenAPI 3.1
+# API reference
 
-The OpenAPI 3.1 specification describes every operation of the API (<!-- BEGIN GENERATED: api-operation-count -->60<!-- END GENERATED --> operations), in English and Italian.
+Every operation of the PLCLake HTTP API, from the OpenAPI 3.1 document
+(<!-- BEGIN GENERATED: api-operation-count -->60<!-- END GENERATED --> operations), with the
+credential each one needs. For worked examples see [Extraction](../data/extraction.md) and
+[API keys and users](../guides/api-keys-and-users.md).
 
-- **Preferred Authentication**: `X-API-Key: pat_live_...` (`ApiKeyHeaderAuth`, managed via **Administration → API Tokens** or minted for 1 hour via the live Scalar **API Key / Test Auth** button).
-- **Live Interactive Reference**: `http://<host>:3000/api/v1/docs?lang=en`
-- **OpenAPI 3.1 JSON (EN)**: [Download `openapi.en.json`](../api/openapi.en.json)
-- **Fullscreen Editorial Scalar Viewer (EN)**: [Open Scalar Fullscreen](../api/scalar.html?lang=en){ target="_blank" }
+## The OpenAPI document
 
----
+| What | Where |
+| --- | --- |
+| Interactive reference of a running installation | `<base URL>/api/v1/docs?lang=en` (or `?lang=it`); `/docs` redirects there |
+| OpenAPI document of a running installation | `GET <base URL>/api/v1/openapi.json`, in the language of `?lang=`, the language cookie or `Accept-Language` |
+| Copies of this release | [openapi.en.json](../api/openapi.en.json), [openapi.it.json](../api/openapi.it.json), [full-screen viewer](../api/scalar.html?lang=en){ target="_blank" } |
 
-## How to Query & Extract Saved Data via REST API
+The interactive reference of a running installation can also issue a one-hour sandbox key with
+its **API Key / Test Auth** button, to try calls from the browser (see
+[sandbox keys](../guides/api-keys-and-users.md#sandbox-keys)).
 
-Yes — the REST API is both the **ingestion gateway** (Edge Gateways pushing PLC batches in) and the **query/extraction interface** (Power BI, ERP, Python notebooks, or scripts pulling KPIs, ML windows, raw log buffers, and audit records out). Every protected call sends your key in the `X-API-Key` header (or `Authorization: Bearer pat_live_...`).
+## Authentication
 
-### 1. Query Business Analytics KPIs (JSON or CSV)
+Send the credential in one of these headers; they are equivalent:
 
-Queries PostgreSQL view `vw_ba_controllo_gestione_daily` automatically when `DATABASE_URL` is configured (falling back to the active live snapshot in local dev):
-
-```bash
-# JSON query with domain, date range, and field projection
-curl -sS "http://localhost:3000/api/v1/ba/kpi?domain=manufacturing&fromDate=2026-01-01&toDate=2026-12-31&fields=dt,machine_id,availability_oee_pct,primary_metric_avg" \
-  -H "X-API-Key: pat_live_YOUR_READ_KEY"
-
-# CSV export ready for Power BI ("Get Data -> Web") or Excel
-curl -sS "http://localhost:3000/api/v1/ba/kpi?format=csv" \
-  -H "X-API-Key: pat_live_YOUR_READ_KEY" -o ba_kpi_export.csv
+```http
+X-API-Key: pat_live_...
+Authorization: Bearer pat_live_...
+X-Gateway-Token: gw_live_...
 ```
 
-### 2. Fetch Live Run Snapshots, ML Feature Windows, Full Log Buffer & Quarantine
+| Credential | Prefix | Issued in | Authorizes |
+| --- | --- | --- | --- |
+| Personal API token | `pat_live_` | Administration, API Tokens (or the sandbox button, for one hour) | Its scopes, capped by the owner's current role, and the capabilities of that role |
+| Machine key | `adm_live_`, `bi_live_`, `gw_live_` | Plant Connections | Its scope (`admin`, `read`, `edge`) only |
+| Environment key | Any value | `API_ADMIN_TOKEN`, `API_READ_TOKEN`, `EDGE_GATEWAY_TOKEN` | Its scope only, like a machine key |
+| Console session | `sess_` | `POST /api/v1/auth/login` | The scope and capabilities of the user's role |
 
-```bash
-# Latest run snapshot (includes features[], recentLogs[], quarantineRecords[], segments[])
-curl -sS "http://localhost:3000/api/v1/pipeline/runs/latest" \
-  -H "X-API-Key: pat_live_YOUR_READ_KEY"
+A credential with the `admin` scope satisfies every scope; `read` and `edge` satisfy only
+themselves. How scopes and role capabilities combine is described in
+[Credentials and scopes](credentials-and-scopes.md).
 
-# Specific run by ID or real-time Server-Sent Events (SSE) stream
-curl -sS "http://localhost:3000/api/v1/pipeline/runs/<runId>" \
-  -H "X-API-Key: pat_live_YOUR_READ_KEY"
-curl -N "http://localhost:3000/api/v1/pipeline/runs/<runId>/stream" \
-  -H "X-API-Key: pat_live_YOUR_READ_KEY"
-```
+Authentication is always enforced when `NODE_ENV=production`. Outside production it is
+enforced when `API_ENFORCE_AUTH=true` or when **Ingest API Token Enforcement** in Plant
+Connections is set to strict; otherwise requests without a credential are accepted. A
+credential that is sent but not valid is rejected in every mode.
 
-### 3. Push External PLC / Edge Telemetry Batches (Scope: `edge`)
+| Status | Meaning |
+| --- | --- |
+| 401 | No credential where one is required, or an unknown, expired or revoked credential (the message says which) |
+| 403 | Valid credential without the scope, or without the role capability, the operation needs |
+| 429 | Rate limit exceeded; `Retry-After` gives the seconds to wait |
 
-```bash
-curl -X POST "http://localhost:3000/api/v1/ingest/batch" \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: pat_live_YOUR_EDGE_KEY" \
-  -d '{
-    "events": [
-      {
-        "event_id": "evt-line01-0001",
-        "timestamp": "2026-06-15T10:15:00.000Z",
-        "machine_id": "M-01",
-        "line_id": "line-01",
-        "machine_type": "siemens-s7-1500",
-        "domain": "manufacturing",
-        "state": "RUNNING",
-        "level": "INFO",
-        "metrics": { "temp_c": 64.2, "cycle_ms": 945, "vibration_mm_s": 1.42 }
-      }
-    ]
-  }'
-```
+## Validation tiers
 
-### 4. Export Immutable Security & Operations Audit Logs
+Request bodies are validated in one of two tiers, chosen per request with the `X-Validation-Mode`
+header or the `?mode=` query parameter (the query wins when both are present):
 
-```bash
-curl -sS "http://localhost:3000/api/v1/audit?limit=100&format=csv" \
-  -H "X-API-Key: pat_live_YOUR_READ_KEY" -o audit_log.csv
-```
+| Tier | Selected by | Behaviour |
+| --- | --- | --- |
+| `permissive` | Default, or any value other than `strict` | Accepts camelCase alternatives (`machineId` for `machine_id`) and unknown extra fields |
+| `strict` | `X-Validation-Mode: strict` or `?mode=strict` | The body must match the strict schema of the OpenAPI document exactly; otherwise `400` with the list of problems |
 
-> **Direct BI / SQL Alternative**: For heavy historical analytics across millions of rows, connect Grafana, Power BI, or DuckDB directly to PostgreSQL (`ml_machine_features`, `vw_ba_controllo_gestione_daily`, `vw_ba_plant_cost_kpi`) or query compacted Parquet partitions on Garage S3. See [Hot/Cold Lakehouse Storage](../concepts/hot-cold-storage.md).
+For telemetry batches the difference is described in
+[The telemetry envelope](../concepts/telemetry-envelope.md#permissive-and-strict-validation).
+The tier used is returned in the `X-API-Validation-Tier` response header.
 
----
+## Response headers
+
+| Header | Content |
+| --- | --- |
+| `X-Request-Id` | Correlation id: yours if you sent a short `X-Request-Id`, otherwise a new one. It also appears in error bodies and logs |
+| `X-API-Validation-Tier` | `permissive` or `strict` |
+| `API-Version`, `X-API-Contract` | Release and API contract of the server |
+| `X-Auth-Scope` | Scope the request was authorized with |
+| `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` | On rate-limited operations: limit per client address and minute, calls left, reset time (Unix seconds) |
+
+## Deprecated /api alias
+
+Every operation is also reachable without the version, under `/api/...` instead of
+`/api/v1/...`. This alias is deprecated: its responses carry `Deprecation: true`, a `Sunset`
+header with the date after which it may be removed, and `X-API-Deprecated`. Use `/api/v1/` in
+new integrations and move existing ones before the sunset date.
+
+## Interactive reference
 
 <div class="pl-scalar-frame">
   <iframe
-    src="../../api/scalar.html?lang=en"
-    title="Industrial Telemetry OpenAPI 3.1 Scalar Reference (EN)"
+    src="../api/scalar.html?lang=en"
+    title="PLCLake OpenAPI reference (EN)"
     style="width: 100%; height: 100%; border: 0;"
     loading="lazy"
   ></iframe>
 </div>
 
+## Operations
+
+One row per operation. **Scope** is the API scope the credential needs (`none`: no credential).
+**Role capability** is the permission of the role matrix that a person's credential also needs;
+machine keys do not need it. **Rate limit** names the limiter shared by the operations in that
+group. `GET /api/v1/metrics` shows no scope because its protection depends on
+`METRICS_AUTH_REQUIRED` (see [Observability](observability.md)).
+
 <!-- BEGIN GENERATED: api-endpoints -->
 
 | Method | Path | Scope | Role capability | Rate limit | Summary |
 | --- | --- | --- | --- | --- | --- |
-| GET | `/api/v1/version` | none |  |  | Centralized platform release version, API contract & build metadata (also mounted at /version) |
+| GET | `/api/v1/version` | none |  |  | Release version, API contract & build metadata (also mounted at /version) |
 | GET | `/api/v1/health` | none |  |  | Service health & active run heartbeat |
 | GET | `/healthz` | none |  |  | Kubernetes / Docker liveness probe |
 | GET | `/readyz` | none |  |  | Kubernetes / Docker readiness probe |
@@ -98,22 +113,22 @@ curl -sS "http://localhost:3000/api/v1/audit?limit=100&format=csv" \
 | POST | `/api/v1/catalog/machines` | `admin` | `canWriteConfig` |  | Register or parameterize a PLC profile in the catalog (scope: admin) |
 | GET | `/api/v1/catalog/machines/{typeId}` | `read` |  |  | Retrieve a single PLC profile specification (scope: read) |
 | DELETE | `/api/v1/catalog/machines/{typeId}` | `admin` | `canWriteConfig` |  | Delete custom PLC profile or reset built-in preset (scope: admin) |
-| POST | `/api/v1/catalog/machines/{typeId}/preview-output` | `read` |  |  | Preview parameterized telemetry, ML window, and BA KPI output (scope: read) |
+| POST | `/api/v1/catalog/machines/{typeId}/preview-output` | `read` |  |  | Preview the telemetry envelope, feature window, and BA KPI output of a PLC profile (scope: read) |
 | POST | `/api/v1/ingest/batch` | `edge` |  | `ingest` | Ingest normalized Common Telemetry Envelope batches |
-| GET | `/api/v1/edge/config` | `edge` |  |  | Plug & Play Edge Collector auto-sync configuration |
+| GET | `/api/v1/edge/config` | `edge` |  |  | Edge gateway configuration sync (connections and settings) |
 | GET | `/api/v1/connections` | `read` |  |  | List configured PLC & industrial meter endpoints (scope: read) |
 | POST | `/api/v1/connections` | `admin` | `canWriteConfig` |  | Create or update a PLC/Meter endpoint (scope: admin) |
-| PUT | `/api/v1/connections/settings` | `admin` | `canWriteConfig` |  | Update corporate OT/IT deployment topology & auth policy (scope: admin) |
+| PUT | `/api/v1/connections/settings` | `admin` | `canWriteConfig` |  | Update plant OT/IT deployment topology & auth policy (scope: admin) |
 | POST | `/api/v1/connections/gateway-token/rotate` | `admin` | `canWriteConfig` | `key-rotate` | Issue or rotate Edge Gateway Bearer token (scope: admin) |
 | POST | `/api/v1/connections/api-keys/rotate` | `admin` | `canWriteConfig`, `canManageUsers` (admin keys only) | `key-rotate` | Issue or rotate scoped API key (`edge`, `read`, `admin`) (scope: admin) |
 | POST | `/api/v1/connections/{id}/probe` | `admin` | `canWriteConfig` | `probe` | Run SSRF-hardened TCP/HTTP reachability & RTT probe (scope: admin) |
 | POST | `/api/v1/connections/{id}/send-test-batch` | `admin` | `canWriteConfig` |  | Dispatch live test envelope through ingest pipeline (scope: admin) |
 | DELETE | `/api/v1/connections/{id}` | `admin` | `canWriteConfig` |  | Remove a configured PLC/Meter endpoint (scope: admin) |
 | GET | `/api/v1/connections/deploy-bundle` | `admin` | `canWriteConfig` |  | Generate On-Premise Docker Compose, Edge config & installer script (scope: admin) |
-| GET | `/api/v1/job/config` | `read` |  |  | Retrieve active Dataset Builder & Lakehouse job policy (scope: read) |
-| PUT | `/api/v1/job/config` | `admin` | `canWriteConfig` |  | Update & persist Dataset Builder and Tiering job policy (scope: admin) |
+| GET | `/api/v1/job/config` | `read` |  |  | Retrieve the active Dataset Builder & storage job policy (scope: read) |
+| PUT | `/api/v1/job/config` | `admin` | `canWriteConfig` |  | Update & persist the Dataset Builder and storage job policy (scope: admin) |
 | POST | `/api/v1/pipeline/runs` | `admin` | `canControlSimulation` | `run-create` | Start real-time multi-domain telemetry simulation stream (scope: admin) |
-| GET | `/api/v1/pipeline/runs/latest` | `read` |  |  | Fetch latest run snapshot (ML windows, logs, quarantine, tiering) (scope: read) |
+| GET | `/api/v1/pipeline/runs/latest` | `read` |  |  | Fetch latest run snapshot (feature windows, logs, quarantine, tiering) (scope: read) |
 | GET | `/api/v1/pipeline/runs/{id}` | `read` |  |  | Fetch a run snapshot by id (scope: read) |
 | GET | `/api/v1/pipeline/runs/{id}/stream` | `read` |  |  | Stream run snapshots as Server-Sent Events (scope: read) |
 | POST | `/api/v1/pipeline/runs/{id}/pause` | `admin` | `canControlSimulation` |  | Pause active simulation stream (scope: admin) |
@@ -140,9 +155,9 @@ curl -sS "http://localhost:3000/api/v1/audit?limit=100&format=csv" \
 | GET | `/api/v1/users` | `admin` | `canManageUsers` |  | List RBAC operator accounts (scope: admin) |
 | POST | `/api/v1/users` | `admin` | `canManageUsers` |  | Create a new RBAC user (admin / operator / viewer) (scope: admin) |
 | PATCH | `/api/v1/users/{id}` | `admin` | `canManageUsers` |  | Update the role, status, name or password of a user (scope: admin) |
-| GET | `/api/v1/audit/logs` | `read` |  |  | Query immutable Audit Log (JSON or CSV) (scope: read) |
-| GET | `/api/v1/roles/permissions` | `read` |  |  | Get configurable ERP Role Permissions Matrix (menu views & capabilities per role) (scope: read) |
-| PUT | `/api/v1/roles/permissions` | `admin` | `canManageUsers` |  | Update ERP Role Permissions Matrix for operator and viewer roles (admin stays locked to full access) (scope: admin) |
+| GET | `/api/v1/audit/logs` | `read` |  |  | Query the audit log (JSON or CSV) (scope: read) |
+| GET | `/api/v1/roles/permissions` | `read` |  |  | Get the configurable role permissions matrix (menu views & capabilities per role) (scope: read) |
+| PUT | `/api/v1/roles/permissions` | `admin` | `canManageUsers` |  | Update the role permissions matrix for operator and viewer roles (admin stays locked to full access) (scope: admin) |
 | GET | `/api/v1/tokens` | `admin` | `canManageUsers` |  | List managed API keys and usage telemetry (secrets never returned) (scope: admin) |
 | POST | `/api/v1/tokens` | `admin` | `canManageUsers` | `key-rotate` | Issue a new scoped X-API-Key (returned once, stored encrypted at rest) (scope: admin) |
 | POST | `/api/v1/tokens/sandbox` | none |  | `login` | Mint a short-lived 1-hour sandbox X-API-Key for Scalar or integration testing |

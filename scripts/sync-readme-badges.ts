@@ -1,7 +1,12 @@
 /**
- * Syncs code-derived badges, in the PLCLake palette (Midnight #0B1622, Brass #C88A1E; see
- * docs/en/project/brand.md), into README.md (EN) and README.it.md (IT) between
+ * Syncs code-derived badges, in the PLCLake palette (Midnight #0B1622, Steel #16324F, Brass
+ * #C88A1E; see docs/en/project/brand.md), into README.md (EN) and README.it.md (IT) between
  * <!-- BADGES:START --> and <!-- BADGES:END --> markers.
+ *
+ * Three rows, every badge a link: project status (CI, docs, release, licence), the stack the
+ * code actually runs on (versions read from the Dockerfiles, Compose and the OpenAPI document),
+ * and what PLCLake connects to. Badges link to the documentation page that explains them, in
+ * the language of the README.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,62 +22,35 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const BADGES_START = '<!-- BADGES:START -->';
 const BADGES_END = '<!-- BADGES:END -->';
 
-const NAVY = '0B1622';
-const NAVY_MID = '16324F';
-const GOLD = 'C88A1E';
-const EMERALD = '0F6B54';
+const MIDNIGHT = '0B1622';
+const STEEL = '16324F';
+const BRASS = 'C88A1E';
+
+const REPO_URL = 'https://github.com/salvo8519/plclake';
+const DOCS_URL = 'https://salvo8519.github.io/plclake/';
 
 export interface CodeMetrics {
   appVersion: string;
-  reactVersion: string;
-  typescriptVersion: string;
-  expressVersion: string;
-  i18nextVersion: string;
   openapiVersion: string;
   endpointCount: number;
-  i18nKeyCount: number;
-  bilingualDocPages: number;
+  nodeMajor: string;
+  pythonVersion: string;
+  postgresMajor: string;
   hasCiWorkflow: boolean;
   hasDocsWorkflow: boolean;
 }
 
-function cleanSemver(range?: string): string {
-  if (!range) return 'n/a';
-  return range.replace(/^[\^~>=<\s]+/, '');
+function readIfExists(rel: string): string {
+  const file = path.join(ROOT_DIR, rel);
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf-8') : '';
 }
 
-function countLeafStrings(obj: unknown): number {
-  if (typeof obj === 'string') return 1;
-  if (Array.isArray(obj)) return 1;
-  if (obj && typeof obj === 'object') {
-    return Object.values(obj).reduce((sum, val) => sum + countLeafStrings(val), 0);
-  }
-  return 0;
-}
-
-function walkMarkdownFiles(dir: string): string[] {
-  if (!fs.existsSync(dir)) return [];
-  const results: string[] = [];
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      results.push(...walkMarkdownFiles(full));
-    } else if (entry.isFile() && entry.name.endsWith('.md')) {
-      results.push(full);
-    }
-  }
-  return results;
+/** First capture of `pattern` in a repository file, or `fallback`. */
+function versionFrom(rel: string, pattern: RegExp, fallback: string): string {
+  return pattern.exec(readIfExists(rel))?.[1] ?? fallback;
 }
 
 export function collectCodeMetrics(): CodeMetrics {
-  const pkgPath = path.join(ROOT_DIR, 'package.json');
-  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8')) as {
-    version?: string;
-    dependencies?: Record<string, string>;
-    devDependencies?: Record<string, string>;
-  };
-
-  const deps = { ...(pkg.devDependencies ?? {}), ...(pkg.dependencies ?? {}) };
   const spec = generateOpenApiSpec(undefined, 'en') as {
     openapi?: string;
     paths?: Record<string, Record<string, unknown>>;
@@ -86,32 +64,19 @@ export function collectCodeMetrics(): CodeMetrics {
     }
   }
 
-  const enLocaleDir = path.join(ROOT_DIR, 'src/i18n/locales/en');
-  let i18nKeyCount = 0;
-  if (fs.existsSync(enLocaleDir)) {
-    for (const file of fs.readdirSync(enLocaleDir).filter((f) => f.endsWith('.json'))) {
-      const json = JSON.parse(fs.readFileSync(path.join(enLocaleDir, file), 'utf-8'));
-      i18nKeyCount += countLeafStrings(json);
-    }
-  }
-
-  // Pages published in both languages: every Italian page has an English source (check:docs).
-  const bilingualDocPages = walkMarkdownFiles(path.join(ROOT_DIR, 'docs/it')).length;
-  const hasCiWorkflow = fs.existsSync(path.join(ROOT_DIR, '.github/workflows/ci.yml'));
-  const hasDocsWorkflow = fs.existsSync(path.join(ROOT_DIR, '.github/workflows/docs.yml'));
-
   return {
     appVersion: APP_META.version,
-    reactVersion: cleanSemver(deps.react),
-    typescriptVersion: cleanSemver(deps.typescript),
-    expressVersion: cleanSemver(deps.express),
-    i18nextVersion: cleanSemver(deps.i18next),
     openapiVersion: spec.openapi ?? '3.1.0',
     endpointCount,
-    i18nKeyCount,
-    bilingualDocPages,
-    hasCiWorkflow,
-    hasDocsWorkflow,
+    nodeMajor: versionFrom('Dockerfile', /^FROM node:(\d+)/m, 'n/a'),
+    pythonVersion: versionFrom(
+      'project_repo/machine-logs-ml-pipeline/src/Dockerfile',
+      /^FROM python:(\d+\.\d+)/m,
+      'n/a'
+    ),
+    postgresMajor: versionFrom('deploy/onprem/docker-compose.yml', /image:\s*postgres:(\d+)/, 'n/a'),
+    hasCiWorkflow: fs.existsSync(path.join(ROOT_DIR, '.github/workflows/ci.yml')),
+    hasDocsWorkflow: fs.existsSync(path.join(ROOT_DIR, '.github/workflows/docs.yml')),
   };
 }
 
@@ -119,45 +84,67 @@ function encodeShieldSegment(value: string): string {
   return encodeURIComponent(value.replace(/-/g, '--').replace(/_/g, '__'));
 }
 
-function makeBadge(label: string, message: string, color: string): string {
+function shieldUrl(label: string, message: string, color: string): string {
   const pathPart = `${encodeShieldSegment(label)}-${encodeShieldSegment(message)}-${color}`;
-  const params = new URLSearchParams({
-    style: 'flat-square',
-    labelColor: NAVY,
-  });
+  const params = new URLSearchParams({ style: 'flat-square', labelColor: MIDNIGHT });
   return `https://img.shields.io/badge/${pathPart}?${params.toString()}`;
 }
 
-function makeBadgeImg(alt: string, label: string, message: string, color: string): string {
-  const url = makeBadge(label, message, color);
-  return `<img src="${url}" alt="${alt}" />`;
+function linkedBadge(href: string, alt: string, src: string): string {
+  return `<a href="${href}"><img src="${src}" alt="${alt}" /></a>`;
+}
+
+function shield(href: string, alt: string, label: string, message: string, color = STEEL): string {
+  return linkedBadge(href, alt, shieldUrl(label, message, color));
 }
 
 export function buildBadgesBlock(lang: SupportedLanguage, metrics: CodeMetrics = collectCodeMetrics()): string {
   const isIt = lang === 'it';
+  // Pages that exist in both languages; English-only project pages stay on the English site.
+  const docs = (page: string) => `${DOCS_URL}${isIt ? 'it/' : ''}${page}`;
 
-  const row1 = [
-    makeBadgeImg('Release', isIt ? 'Versione' : 'Release', `v${metrics.appVersion}`, GOLD),
-    makeBadgeImg('OpenAPI', 'OpenAPI', `${metrics.openapiVersion} · ${metrics.endpointCount} endpoints`, NAVY_MID),
-    makeBadgeImg('i18n', 'i18n', `EN | IT · ${metrics.i18nKeyCount} ${isIt ? 'chiavi' : 'keys'}`, GOLD),
-    makeBadgeImg('Docs', isIt ? 'Docs Zensical' : 'Zensical Docs', `${metrics.bilingualDocPages}×2 ${isIt ? 'pagine EN/IT' : 'EN/IT pages'}`, NAVY_MID),
-    makeBadgeImg('CI Gate', isIt ? 'Gate CI' : 'CI Gate', metrics.hasCiWorkflow && metrics.hasDocsWorkflow ? 'ESLint · Biome · Ruff · Vitest' : 'Local', EMERALD),
+  const status: string[] = [];
+  if (metrics.hasCiWorkflow) {
+    status.push(
+      linkedBadge(`${REPO_URL}/actions/workflows/ci.yml`, 'CI', `${REPO_URL}/actions/workflows/ci.yml/badge.svg`)
+    );
+  }
+  if (metrics.hasDocsWorkflow) {
+    status.push(linkedBadge(docs(''), 'Docs', `${REPO_URL}/actions/workflows/docs.yml/badge.svg`));
+  }
+  status.push(
+    shield(`${DOCS_URL}project/release-notes/`, 'Release', isIt ? 'versione' : 'release', `v${metrics.appVersion}`, BRASS),
+    shield('LICENSE', 'License', isIt ? 'licenza' : 'license', 'Apache-2.0', BRASS)
+  );
+
+  const stack = [
+    shield(docs('getting-started/installation/'), 'Node.js', 'Node.js', metrics.nodeMajor),
+    shield(docs('guides/edge-gateway/'), 'Python', 'edge gateway', `Python ${metrics.pythonVersion}`),
+    shield(docs('concepts/hot-cold-storage/'), 'PostgreSQL', 'PostgreSQL', metrics.postgresMajor),
+    shield(
+      docs('reference/api/'),
+      'OpenAPI',
+      'OpenAPI',
+      `${metrics.openapiVersion} · ${metrics.endpointCount} ${isIt ? 'operazioni' : 'operations'}`
+    ),
+    shield(docs('guides/deploy-on-premise/'), 'Deploy', 'deploy', 'Docker Compose · Helm'),
   ];
 
-  const row2 = [
-    makeBadgeImg('React', 'React', metrics.reactVersion, NAVY_MID),
-    makeBadgeImg('TypeScript', 'TypeScript', metrics.typescriptVersion, NAVY_MID),
-    makeBadgeImg('Express', 'Express', metrics.expressVersion, NAVY_MID),
-    makeBadgeImg('i18next', 'i18next', metrics.i18nextVersion, GOLD),
-    makeBadgeImg('Security', isIt ? 'Sicurezza' : 'Security', 'RBAC · AES-256-GCM · scrypt', EMERALD),
+  const scope = [
+    shield(docs('reference/plc-types/'), 'Protocols', isIt ? 'protocolli' : 'protocols', 'OPC UA · Modbus TCP · MQTT · HTTP'),
+    shield(docs('data/bi-grafana-power-bi/'), 'BI', 'BI', 'Grafana · Power BI'),
+    shield(docs(''), 'Docs EN IT', 'docs', 'English · Italiano'),
   ];
 
+  const row = (badges: string[]) => badges.map((b) => `  ${b}`);
   return [
     BADGES_START,
     '<p align="center">',
-    ...row1.map((b) => `  ${b}`),
+    ...row(status),
     '  <br />',
-    ...row2.map((b) => `  ${b}`),
+    ...row(stack),
+    '  <br />',
+    ...row(scope),
     '</p>',
     BADGES_END,
   ].join('\n');
@@ -224,7 +211,7 @@ function main() {
   }
 
   console.log(
-    `[sync:badges] Metrics -> ${APP_META.name} v${metrics.appVersion}, ${metrics.endpointCount} OpenAPI endpoints, ${metrics.i18nKeyCount} i18n keys, ${metrics.bilingualDocPages}×2 docs pages.`
+    `[sync:badges] Metrics -> ${APP_META.name} v${metrics.appVersion}, ${metrics.endpointCount} OpenAPI operations, Node.js ${metrics.nodeMajor}, Python ${metrics.pythonVersion}, PostgreSQL ${metrics.postgresMajor}.`
   );
 }
 

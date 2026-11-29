@@ -1,7 +1,236 @@
 ---
 source: guides/operations.md
-source_hash: 2f0b6a7e1617
+source_hash: ff7bfd30610b
 ---
-# Gestire, salvare e aggiornare
+# Gestione operativa
 
-<!-- content: owner TBD -->
+La conduzione quotidiana di un'installazione PLCLake: controlli di salute, log, monitoraggio,
+backup e ripristino, rotazione delle password e aggiornamenti. I comandi presuppongono lo
+[stack on-premise](deploy-on-premise.md) e si eseguono in `deploy/onprem`; le differenze per
+le altre installazioni sono indicate.
+
+## Controlli di salute
+
+| Endpoint | Autenticazione | Risposta |
+| --- | --- | --- |
+| `/healthz` | Nessuna | 200 finché il processo è attivo; non controlla il database. Usato per la liveness |
+| `/readyz` | Nessuna | 200 con `storageMode` (`postgres`) quando è pronto; 503 con `database_unavailable` quando il database non risponde, oppure `shutting_down` durante l'arresto |
+| `/api/v1/health` | Nessuna | Versione, ambiente, modalità di archiviazione, connessione al database e stato dell'ultima run |
+| `/api/v1/version` | Nessuna | Versione, commit e ora della build, identificativo del sito |
+
+Gli healthcheck di Compose e la probe di readiness di Kubernetes usano `/readyz`; Caddy smette
+di inoltrare richieste all'app finché fallisce.
+
+## Log
+
+La piattaforma scrive un oggetto JSON per riga sullo standard output, con `timestamp`,
+`level`, `category`, `msg` e campi di contesto; segreti e token vengono oscurati. Le richieste
+delle probe di salute non vengono registrate. `LOG_LEVEL` sceglie il livello minimo: `debug`,
+`info` (predefinito), `warn`, `error`.
+
+```bash
+docker compose logs -f --tail 200 plclake        # l'app
+docker compose logs pg-backup                    # esecuzioni dei backup
+docker compose logs proxy                        # Caddy, certificati
+```
+
+I log dei container vengono ruotati (5 file da 20 MB per container). Gli eventi di sicurezza
+hanno un campo `event`, per esempio `token.auth_denied`, `token.scope_denied`,
+`auth.login_throttled`, `token.issued`, `token.rotated`, `token.revoked`. La vista **Registro
+Audit** e `GET /api/v1/audit/logs` conservano le azioni di utenti e chiavi.
+
+Su Kubernetes usa `kubectl logs deployment/plclake`. I log dell'edge gateway sono descritti in
+[Edge gateway](edge-gateway.md#log).
+
+## Monitoraggio
+
+`/metrics` (anche `/api/v1/metrics`) espone le metriche Prometheus. In produzione richiede una
+credenziale inviata come `Authorization: Bearer`: una chiave macchina o una chiave d'ambiente
+di qualsiasi scope, una sessione della console, o un token API personale con lo scope `read` o
+`admin`. Altrimenti risponde 401. `METRICS_AUTH_REQUIRED=false` disattiva il controllo; fallo
+solo quando nessuno tranne il sistema di raccolta può raggiungere l'endpoint.
+
+I nomi delle metriche sono generati in [Osservabilità](../reference/observability.md). Alcune
+condizioni utili per gli allarmi:
+
+| Condizione | PromQL |
+| --- | --- |
+| Database scollegato | `telemetry_db_connected == 0` |
+| Nessun dato dall'impianto da 15 minuti | `increase(telemetry_events_ingested_total[15m]) == 0` |
+| Letture finite in quarantena | `increase(telemetry_events_quarantined_total[15m]) > 0` |
+| Errori del server | `sum(rate(telemetry_http_requests_total{status_class="5xx"}[5m])) > 0` |
+| Invii di allarmi falliti | `increase(telemetry_alerts_dispatched_total{status="failed"}[1h]) > 0` |
+
+Tieni d'occhio anche lo stato di salute del container `pg-backup` (più sotto) e i log degli
+edge gateway: un gateway che non raggiunge la piattaforma conserva le letture nel suo spool, e
+dal lato piattaforma l'arretrato si nota solo dai dati mancanti.
+
+Sullo stack on-premise Prometheus e Grafana inclusi sono opzionali, vedi
+[Installazione on-premise](deploy-on-premise.md#osservabilita). Su Kubernetes usa il
+[ServiceMonitor](deploy-kubernetes.md#metriche-e-servicemonitor).
+
+## Backup
+
+Il servizio `pg-backup` esegue il dump del database ogni `BACKUP_INTERVAL_SEC` (un giorno per
+impostazione predefinita) nel volume `plclake_backups`, come `plclake_<ora UTC>.dump`. Ogni
+dump viene scritto in un file temporaneo, controllato con `pg_restore --list` e solo allora
+rinominato. I dump più vecchi di `BACKUP_RETENTION_DAYS` vengono cancellati solo dopo
+un'esecuzione riuscita, e i `BACKUP_KEEP_MIN` più recenti restano sempre. Quando l'ultimo dump
+riuscito è più vecchio di due intervalli più un'ora, il container diventa `unhealthy` in
+`docker compose ps`.
+
+Il database da solo non basta a ripartire: i segreti cifrati che contiene hanno bisogno della
+chiave in `.env`. `backup.sh` scrive tutto in una sola cartella:
+
+```bash
+./backup.sh                 # in ./backups/plclake-<ora UTC>
+./backup.sh /mnt/nas/plclake
+```
+
+| File | Contenuto |
+| --- | --- |
+| `plclake.dump` | Un dump del database nuovo e verificato |
+| `state.tgz` | Il volume di stato dell'app (`/app/.state`) |
+| `caddy-data.tgz` | I dati di Caddy: certificati, chiavi, la CA interna |
+| `env` | Una copia di `.env`, con `SECRETS_ENCRYPTION_KEY` e tutte le password |
+| `SHA256SUMS` | Checksum, verificati da `restore.sh` |
+
+Copia la cartella fuori dal server: il volume dei dump sta sullo stesso disco del database.
+Tieni una copia di `SECRETS_ENCRYPTION_KEY` offline, separata dai backup. Le dashboard di
+Grafana derivano da file in `deploy/onprem`; lo storico di Prometheus non viene salvato.
+
+Su Kubernetes fai il backup del database con gli strumenti del tuo servizio PostgreSQL e
+conserva il Secret, compresa `SECRETS_ENCRYPTION_KEY`. Sullo stack di valutazione non viene
+salvato nulla.
+
+## Ripristino
+
+`restore.sh` ripristina una cartella di backup, o un singolo dump, nello stack in funzione. Il
+database viene ripristinato in un'unica transazione, con l'app ferma nel frattempo.
+
+```bash
+./restore.sh backups/plclake-<ora>                              # solo il database
+./restore.sh backups/plclake-<ora> --with-state --with-caddy    # anche stato e dati di Caddy
+docker cp plclake-pg-backup:/backups/plclake_<ora>.dump . && ./restore.sh plclake_<ora>.dump
+```
+
+Lo script chiede di digitare `restore`; nelle automazioni aggiungi `--yes`. Controlla checksum
+e formato del dump prima di modificare qualsiasi cosa.
+
+Per ripristinare su un nuovo host: copia `deploy/onprem` e la cartella di backup, esegui
+`cp <backup>/env .env`, `docker compose up -d`, poi
+`./restore.sh <backup> --with-state --with-caddy`. Ogni tanto ripristina un backup su un host di
+prova: un backup mai ripristinato non è verificato.
+
+## Ruotare la password del database
+
+PostgreSQL mantiene la password con cui è stato creato: cambia prima il ruolo, poi `.env`.
+
+```bash
+NEW=$(openssl rand -hex 24)
+docker compose exec -T postgres psql -U "${POSTGRES_USER:-plclake}" -d postgres \
+  -v pw="$NEW" -v u="${POSTGRES_USER:-plclake}" <<'SQL'
+ALTER ROLE :"u" WITH PASSWORD :'pw';
+SQL
+# Inserisci $NEW in POSTGRES_PASSWORD in .env, poi ricrea i servizi che la usano:
+docker compose up -d
+```
+
+Se hai cambiato `POSTGRES_USER` in `.env`, esportalo nella shell prima di eseguire il comando.
+
+## Aggiornamento
+
+Leggi prima le [note di rilascio](https://salvo8519.github.io/plclake/project/release-notes/)
+(in inglese) della versione di destinazione. L'app migra lo schema del database all'avvio;
+tornare a un'immagine precedente dopo un cambio di schema richiede il backup fatto prima
+dell'aggiornamento.
+
+### Stack on-premise
+
+```bash
+./backup.sh
+# in .env imposta PLCLAKE_IMAGE sulla nuova versione, poi:
+docker compose pull plclake
+docker compose up -d plclake
+curl -fsS http://localhost/api/v1/version
+```
+
+L'app gira in un solo container, quindi l'aggiornamento comporta un breve fermo (un riavvio più
+l'healthcheck). Per tornare indietro rimetti il `PLCLAKE_IMAGE` precedente ed esegui
+`docker compose up -d plclake`; dopo un cambio di schema ripristina anche il backup. Quando la
+nuova versione cambia i file Compose, sostituisci `deploy/onprem` con la nuova versione e
+conserva il tuo `.env` e `secrets/`.
+
+### Altre installazioni
+
+- Kubernetes: vedi
+  [Installazione su Kubernetes](deploy-kubernetes.md#aggiornare-tornare-indietro-ruotare-i-segreti).
+- Stack di valutazione: `git pull` e `docker compose up -d --build`. Conserva i volumi ma non ha
+  backup né un percorso di aggiornamento supportato.
+- Edge gateway: ricostruisci o carica la nuova immagine ed esegui
+  `docker compose -f docker-compose.onprem.yml up -d` su ogni host di gateway. Lo spool viene
+  conservato.
+
+### Aggiornamento dalla 1.0 alla 1.1
+
+La versione 1.1 richiede `SECRETS_ENCRYPTION_KEY` e `POSTGRES_PASSWORD`, e su un'installazione
+esistente entrambe nascondono una trappola:
+
+- una nuova chiave di cifratura rende illeggibili tutte le chiavi API salvate, la password SMTP
+  e il segreto del webhook. Se la 1.0 girava senza la variabile, ha generato
+  `/app/.state/.master.key`, e quel valore deve diventare `SECRETS_ENCRYPTION_KEY`;
+- PostgreSQL applica `POSTGRES_PASSWORD` solo quando crea il volume, quindi un valore nuovo in
+  `.env` impedisce all'app di accedere al proprio database (lo stack di valutazione 1.0 usava
+  `mlops_local_dev` senza dirlo). Non eseguire mai `docker compose down -v` per rimediare:
+  cancella i dati.
+
+`upgrade-1.0-to-1.1.sh` gestisce entrambi i casi. Eseguilo con i container della 1.0 ancora
+presenti, dopo aver compilato `.env` e prima di avviare la 1.1:
+
+```bash
+./upgrade-1.0-to-1.1.sh              # solo controllo: stampa che cosa ha trovato e che cosa farebbe
+./upgrade-1.0-to-1.1.sh --apply      # se serve porta .master.key in .env, esegue il dump del
+                                     # database (pre-1.1-<ora>.dump), imposta la password del
+                                     # ruolo a POSTGRES_PASSWORD di .env, avvia lo stack
+```
+
+Per lo stack di valutazione eseguilo dalla radice del repository passando la cartella dello
+stack: `deploy/onprem/upgrade-1.0-to-1.1.sh . --apply`.
+
+### Modifiche successive alla 1.1.0 che richiedono attenzione
+
+La versione corrente cambia comportamenti che un aggiornamento può notare:
+
+- I permessi dei ruoli sono applicati dal server. Con la matrice predefinita un operatore non
+  può più modificare connessioni, catalogo o configurazione dei job, né gestire utenti e token
+  attraverso l'API. Rivedi prima **Ruoli e Permessi**.
+- I token API personali seguono il ruolo attuale del loro proprietario.
+- `/metrics` richiede una credenziale in produzione. On-premise: metti un token di lettura in
+  `secrets/metrics_token`; Helm: aggiungi `API_READ_TOKEN` al Secret.
+- SMTP con STARTTLS verifica il certificato del server di posta; per un server interno con
+  certificato autofirmato imposta `SMTP_TLS_REJECT_UNAUTHORIZED=false`.
+- `TRUST_PROXY_AUTH_HEADERS=true` richiede `TRUST_PROXY_AUTH_SECRET`.
+- Le password nuove o modificate devono avere almeno 12 caratteri; quelle esistenti continuano
+  a funzionare.
+- On-premise: Prometheus e Grafana si sono spostati in `docker-compose.observability.yml`,
+  attivato con `COMPOSE_FILE` in `.env` (il profilo `observability` non esiste più) e
+  `GRAFANA_DB_PASSWORD`.
+- Helm: `serviceMonitor.*` si è spostato in `metrics.serviceMonitor.*`, i valori sconosciuti
+  vengono rifiutati e una CA privata del database si monta con `db.caSecret`.
+- Stack di valutazione: la console è legata a `127.0.0.1` (`PLCLAKE_APP_BIND_ADDR` la apre) e
+  ogni impostazione di `.env` ora arriva all'app.
+- Edge gateway: le connessioni OPC UA `x509-cert` richiedono `EDGE_OPCUA_SERVER_CERT_PATH`; le
+  credenziali OPC UA o MQTT mancanti producono un errore invece di ripiegare sull'accesso
+  anonimo; gli unit id Modbus devono essere fra 0 e 255.
+- Immagini: il tag `latest` non viene più pubblicato; usa il tag di versione.
+
+## Controlli periodici
+
+| Controllo | Come |
+| --- | --- |
+| I backup vengono eseguiti | `docker compose ps pg-backup` mostra `healthy`; `docker compose logs pg-backup` mostra `pg-backup: OK` |
+| I backup lasciano il server | La cartella scritta da `backup.sh` arriva all'archivio esterno |
+| I token non stanno per scadere | **Token API** elenca le chiavi in scadenza; rinnova quelle usate da gateway, Prometheus e strumenti di BI |
+| I gateway consegnano | Il contatore **Acquisiti** di ogni connessione cresce; il log del gateway mostra `remaining_spool` vicino a 0 |
+| Certificati | Caddy rinnova da solo i suoi certificati; controlla `docker compose logs proxy` dopo un cambiamento di rete |
+| Spazio su disco | La crescita del volume del database e lo spazio libero della destinazione dei backup |

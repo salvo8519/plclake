@@ -1,6 +1,43 @@
 # Credentials and scopes
 
-<!-- content: owner TBD -->
+What each role and each credential may do, and which operations need which scope and role
+capability. For issuing and rotating credentials see
+[API keys and users](../guides/api-keys-and-users.md); for the reasoning, the
+[security model](../concepts/security-model.md).
+
+## How a request is authorized
+
+Every operation needs one API scope: `read`, `edge` or `admin` (or none). A credential with the
+`admin` scope satisfies every scope; `read` and `edge` satisfy only themselves. Many `admin`
+operations also name a role capability, checked as follows:
+
+| Credential | Scope | Role capability |
+| --- | --- | --- |
+| Console session (`sess_`) or user signed in through the identity proxy | The API scope of the user's role | Must be granted to the user's role |
+| Personal API token (`pat_live_`) | The scopes chosen at creation, without `admin` when the owner's current role does not have it | Must be granted to the owner's current role |
+| Machine key (`adm_live_`, `bi_live_`, `gw_live_`) or environment key | Its single scope | Not checked |
+
+Personal API tokens therefore never carry more than their owner holds now: when an
+administrator demotes a user, the user's tokens lose the `admin` scope and the old capabilities
+at the next call.
+
+Some operations check more than the table below shows:
+
+- Creating or changing users, editing the role matrix and issuing, rotating or revoking personal
+  API tokens also require the `admin` role when a person calls (session, identity proxy or
+  personal API token), even when the matrix grants `canManageUsers` to operators. Listing users and tokens needs only
+  `canManageUsers`.
+- Rotating the `admin` machine key (`POST /api/v1/connections/api-keys/rotate` with
+  `scope: admin`) also needs `canManageUsers`, shown as "admin keys only" in the
+  [operations table](api.md#operations).
+- Machine keys skip every role check. The `admin` machine key and `API_ADMIN_TOKEN` can manage
+  users, tokens and the role matrix: give them only to automation that needs this.
+
+## Roles
+
+Default permissions of the three roles. Administrators can change the capabilities and console
+views of `operator` and `viewer` in **Roles & Permissions**; `admin` always keeps full access.
+The API scope of a role cannot be changed.
 
 <!-- BEGIN GENERATED: role-policy -->
 
@@ -15,6 +52,12 @@
 | Editable by administrators | no | yes | yes |
 
 <!-- END GENERATED -->
+
+## Operations by scope and capability
+
+Operations grouped by the scope and role capability they need. Operations under `none` need no
+credential; `GET /api/v1/metrics` is among them, but needs one in production (see
+[Observability](observability.md#metrics-endpoint)).
 
 <!-- BEGIN GENERATED: scope-operations -->
 

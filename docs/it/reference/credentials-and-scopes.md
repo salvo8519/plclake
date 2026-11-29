@@ -1,10 +1,48 @@
 ---
 source: reference/credentials-and-scopes.md
-source_hash: 54e5c5849b64
+source_hash: 1d48be4e8627
 ---
 # Credenziali e scope
 
-<!-- content: owner TBD -->
+Che cosa può fare ogni ruolo e ogni credenziale, e quali operazioni richiedono quale scope e quale
+capacità del ruolo. Per emettere e ruotare le credenziali vedi
+[Chiavi API e utenti](../guides/api-keys-and-users.md); per le motivazioni, il
+[modello di sicurezza](../concepts/security-model.md).
+
+## Come viene autorizzata una richiesta
+
+Ogni operazione richiede uno scope API: `read`, `edge` o `admin` (oppure nessuno). Una
+credenziale con scope `admin` soddisfa qualsiasi scope; `read` ed `edge` soddisfano solo se
+stessi. Molte operazioni `admin` indicano anche una capacità del ruolo, verificata così:
+
+| Credenziale | Scope | Capacità del ruolo |
+| --- | --- | --- |
+| Sessione della console (`sess_`) o utente autenticato tramite il proxy di identità | Lo scope API del ruolo dell'utente | Deve essere concessa al ruolo dell'utente |
+| Token API personale (`pat_live_`) | Gli scope scelti alla creazione, senza `admin` se il ruolo attuale del proprietario non lo ha | Deve essere concessa al ruolo attuale del proprietario |
+| Chiave macchina (`adm_live_`, `bi_live_`, `gw_live_`) o chiave d'ambiente | Il suo unico scope | Non verificata |
+
+Un token API personale quindi non ha mai più di quanto il suo proprietario abbia in quel
+momento: quando un amministratore declassa un utente, i token dell'utente perdono lo scope
+`admin` e le capacità del vecchio ruolo dalla chiamata successiva.
+
+Alcune operazioni verificano più di quanto mostri la tabella più sotto:
+
+- Creare o modificare utenti, modificare la matrice dei ruoli ed emettere, ruotare o revocare
+  token API personali richiedono anche il ruolo `admin` quando chiama una persona (sessione,
+  proxy di identità o token API personale), anche se la matrice concede `canManageUsers` agli
+  operatori. Per elencare utenti e token basta `canManageUsers`.
+- Ruotare la chiave macchina `admin` (`POST /api/v1/connections/api-keys/rotate` con
+  `scope: admin`) richiede anche `canManageUsers`, indicata come "solo chiavi admin" nella
+  [tabella delle operazioni](api.md#operazioni).
+- Le chiavi macchina saltano ogni verifica sul ruolo. La chiave macchina `admin` e
+  `API_ADMIN_TOKEN` possono gestire utenti, token e matrice dei ruoli: assegnale solo alle
+  automazioni che ne hanno bisogno.
+
+## Ruoli
+
+Permessi predefiniti dei tre ruoli. Gli amministratori possono cambiare le capacità e le viste
+della console di `operator` e `viewer` in **Ruoli e Permessi**; `admin` mantiene sempre l'accesso
+completo. Lo scope API di un ruolo non si può cambiare.
 
 <!-- BEGIN GENERATED: role-policy -->
 
@@ -20,9 +58,15 @@ source_hash: 54e5c5849b64
 
 <!-- END GENERATED -->
 
+## Operazioni per scope e capacità
+
+Operazioni raggruppate per lo scope e la capacità del ruolo che richiedono. Le operazioni sotto
+`nessuno` non richiedono credenziali; tra queste c'è `GET /api/v1/metrics`, che però in
+produzione ne richiede una (vedi [Osservabilità](observability.md#endpoint-delle-metriche)).
+
 <!-- BEGIN GENERATED: scope-operations -->
 
-| Scope | Permesso del ruolo | Operazioni |
+| Scope | Capacità del ruolo | Operazioni |
 | --- | --- | --- |
 | nessuno |  | `GET /api/v1/version`<br>`GET /api/v1/health`<br>`GET /healthz`<br>`GET /readyz`<br>`GET /api/v1/metrics`<br>`GET /api/v1/auth/whoami`<br>`POST /api/v1/auth/logout`<br>`GET /api/v1/auth/me`<br>`POST /api/v1/auth/login`<br>`POST /api/v1/tokens/sandbox` |
 | `edge` |  | `POST /api/v1/ingest/batch`<br>`GET /api/v1/edge/config` |

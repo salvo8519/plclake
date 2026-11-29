@@ -1,4 +1,4 @@
-<!-- i18n source: DISCLAIMER.md source_hash: d2836b561761 -->
+<!-- i18n source: DISCLAIMER.md source_hash: 3e32ede063fd -->
 # Avvertenze
 
 Queste avvertenze integrano la
@@ -16,6 +16,16 @@ industriali, li cataloga e li rende disponibili a dashboard, report e dataset.
 - Non è un sistema di sicurezza: nessuna funzione di sicurezza può dipendere da PLCLake, dai
   suoi alert o dalla tempestività dei suoi dati.
 - Non è certificato secondo la IEC 62443 né secondo altre norme di sicurezza industriale.
+- Non è un contatore fiscale o di fatturazione: le quantità di energia e di gas che calcola
+  sono stime ricavate da letture aggregate.
+
+## Completezza dei dati
+
+Alcune letture possono mancare dai dati che PLCLake rende disponibili: le letture che non
+superano la validazione vanno in quarantena, quelle che arrivano dopo che la loro finestra
+temporale è stata scritta vengono contate ma non aggregate, e quelle in attesa nel buffer
+dell'edge gateway vengono eliminate, a partire dalle più vecchie, quando il buffer è pieno.
+Prima di trarre conclusioni dai dati, controllare i contatori e la quarantena.
 
 ## Responsabilità di chi lo gestisce
 

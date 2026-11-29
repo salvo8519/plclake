@@ -1,64 +1,189 @@
 ---
 source: concepts/security-model.md
-source_hash: dbe4c40abd67
+source_hash: d73d05cde05e
 ---
-# Sicurezza API, Auth Multi-Scope, Chiavi API Gestite & Hardening
+# Modello di sicurezza
 
-Tutte le API del Control Plane (`/api/v1/*`) applicano autenticazione **Multi-Scope** a privilegi minimi (`admin`, `read`, `edge`) tramite **Chiavi API Gestite (`X-API-Key`)**, sessioni operatore revocabili e chiavi di servizio legacy.
+Come PLCLake decide chi può fare cosa, come protegge le credenziali e le connessioni in uscita
+e cosa si rifiuta di fare in produzione. Le tabelle complete di ruoli, scope e operazioni sono
+in [credenziali e scope](../reference/credentials-and-scopes.md); come creare utenti e chiavi è
+spiegato in [chiavi API e utenti](../guides/api-keys-and-users.md).
 
----
+## Chi chiama la piattaforma
 
-## 1. Chiavi API Gestite (`pat_live_...`) — Standard Consigliato per Integrazioni
+Ogni richiesta a `/api/v1` arriva da uno di quattro tipi di chiamante. La piattaforma prima
+identifica il chiamante, poi verifica cosa gli è consentito.
 
-Amministratori e system integrator emettono, ruotano e revocano chiavi API dedicate direttamente da **Amministrazione → Token API** (`POST /api/v1/tokens`, `POST /api/v1/tokens/:tokenId/rotate`, `DELETE /api/v1/tokens/:tokenId`).
+| Chiamante | Credenziale | Agisce come |
+| --- | --- | --- |
+| Persona nella console | Token di sessione `sess_...`, dopo il login, valido 12 ore, tenuto in memoria dal browser e dal server | L'utente con il suo ruolo attuale |
+| Persona tramite un proxy di single sign-on | Header di identità inviati da un proxy di autenticazione, accettati solo insieme al segreto condiviso del proxy | L'utente con quell'e-mail, oppure un nuovo viewer |
+| Integrazione intestata a una persona | Chiave API personale `pat_live_...` con uno o più scope | Il titolare, entro gli scope della chiave e il ruolo attuale del titolare |
+| Integrazione macchina | Chiave macchina: `adm_live_...` (admin), `bi_live_...` (read), `gw_live_...` (edge), creata nella console o impostata nell'ambiente | Solo il suo scope |
 
-- **Header**: `X-API-Key: pat_live_<random>` (accettata anche tramite `Authorization: Bearer pat_live_...` per client standardizzati su Bearer).
-- **Visualizzazione Singola in Chiaro**: Il segreto grezzo viene mostrato **una sola volta** in fase di creazione o rotazione e non viene mai salvato in chiaro.
-- **Archiviazione Crittografica a Riposo**: Le chiavi sono sottoposte a hash **SHA-256** e cifrate con **AES-256-GCM** (`enc:v1:<iv>:<tag>:<ciphertext>`) tramite `SECRETS_ENCRYPTION_KEY` (oppure chiave master `0600` in `.state/.master.key`). La verifica avviene a tempo costante con `crypto.timingSafeEqual`.
-- **Tracciamento Audit Automatico (`SecretManagement` → `AuditLogSystem`)**: Ogni evento del ciclo di vita del token (`token.created`, `token.rotated`, `token.revoked`, inclusa la revoca a cascata alla disabilitazione dell'utente proprietario) viene propagato sul bus eventi interno verso l'Audit Log Immutabile e i log strutturati JSON senza mai registrare segreti in chiaro.
-- **Test Interattivo in Scalar**: Apri `/api/v1/docs?lang=it` e premi **Chiave API / Test** per staccare una chiave temporanea `pat_live_...` valida 1 ora (oppure autenticarti con account impianto in modalità strict) e incollarla in `ApiKeyHeaderAuth`.
+Le chiavi API si inviano come `X-API-Key` oppure come `Authorization: Bearer`. La piattaforma
+non usa cookie per l'autenticazione, quindi richieste partite da altre pagine web non possono
+sfruttare il login di un utente.
 
----
+## Scope e capacità dei ruoli
 
-## 2. Tipologie di Credenziali e Matrice Scope
+L'autorizzazione ha due livelli, ed entrambi vengono verificati dal server a ogni richiesta.
 
-| Prefisso Credenziale | Header / Origine | Scope | Endpoint Autorizzati |
-| :--- | :--- | :--- | :--- |
-| `pat_live_...` | `X-API-Key` (Gestite in **Token API**) | Configurabili (`read`, `edge`, `admin`) | Endpoint a privilegi minimi coerenti con gli scope assegnati, incluso `/metrics` (`read`/`admin`) |
-| `sess_...` | `Authorization: Bearer` / `X-API-Key` (Login) | Derivato dal ruolo RBAC (`admin`, `operator`, `viewer`) | Sessione Console mantenuta esclusivamente in memoria JS (mai in `localStorage` / `sessionStorage`) |
-| `adm_live_...` | `API_ADMIN_TOKEN` (Chiave servizio) | **`admin`** | Accesso completo (scrittura, rotazione chiavi, probe, RBAC, governance token) |
-| `bi_live_...` | `API_READ_TOKEN` (Chiave servizio) | **`read`** | Sola lettura analytics, catalogo, run, `/metrics` e ispezione audit |
-| `gw_live_...` | `EDGE_GATEWAY_TOKEN` (Chiave servizio) | **`edge`** | `POST /ingest/batch`, `GET /edge/config` |
+Gli **scope** stabiliscono il tipo di operazione:
 
----
+- `read`: consultare dati, configurazione, catalogo, alert e registro di audit;
+- `edge`: inviare letture e scaricare l'elenco delle connessioni, nient'altro;
+- `admin`: modificare.
 
-## 3. Controlli di Hardening Defense-in-Depth
+Le **capacità dei ruoli** stabiliscono quali modifiche può fare una persona. Ogni operazione
+admin richiede una capacità della matrice dei ruoli: `canWriteConfig` (connessioni, catalogo,
+configurazione del job, chiavi dei gateway), `canManageAlerts` (canali e regole di alert,
+presa in carico, diagnostica della posta), `canManageUsers` (utenti, ruoli, chiavi API
+personali) oppure `canControlSimulation` (esecuzioni della simulazione).
 
-- **RBAC & Ciclo di Vita Account**: Password sottoposte ad hash `scrypt` con salt per utente. Le sezioni **Utenti** e **Ruoli e Permessi** separate governano 10 viste di menu e 4 capacità operative. Disabilitare un utente revoca istantaneamente sia le sessioni browser attive sia tutti i token `pat_live_...` associati.
-- **Protezione Rete in Uscita & Redirect**: Tutti i probe verso endpoint PLC, relay SMTP, diagnostica Mailpit e webhook validano l'host di destinazione bloccando metadata cloud (`169.254.0.0/16`, `metadata.google.internal`, `fd00:ec2::/32`), intervalli link-local/non specificati, indirizzi IPv6 mappati IPv4 (`::ffff:...`), loopback IPv6 espansi/tra parentesi quadre e codifiche numeriche/ottali/esadecimali IPv4. I nomi host vengono **risolti e ogni indirizzo restituito viene verificato**; la connessione viene poi **vincolata all'indirizzo validato** (nessuna seconda risoluzione DNS, chiudendo il DNS rebinding), mentre TLS verifica comunque il certificato sul nome host configurato. Tutte le chiamate HTTP in uscita impongono `redirect: 'error'`.
-- **Hardening Trasporto & CORS**: I relay SMTP verificano il certificato TLS per impostazione predefinita, sia con TLS implicito (porta 465) sia con STARTTLS (porta 587); impostare `SMTP_TLS_REJECT_UNAUTHORIZED=false` solo per un relay interno con certificato autofirmato. Le rotte autenticate `/api/*` non emettono mai wildcard `Access-Control-Allow-Origin: *` e richiedono origini esplicite in `CORS_ORIGIN`.
-- **Rate Limiting & Sanitizzazione CSV**: Rate limiter sliding-window proteggono login, rotazione chiavi/token, probe, avvio run e ingest batch. Tutti gli export CSV neutralizzano i prefissi formula (`=`, `+`, `-`, `@`).
-- **Header di Sicurezza**: In produzione ogni risposta API include `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`; la console usa una policy basata su `'self'` (Google Fonts consentito, frame consentiti per la casella Mailpit configurata). `Strict-Transport-Security` viene inviato solo su TLS (`TRUST_PROXY` rispetta `X-Forwarded-Proto` dietro un ingress). Il riferimento API Scalar è escluso perché carica le risorse da una CDN.
-- **Gestione degli Errori**: Gli errori imprevisti non arrivano mai al client con dettagli interni: gli handler rispondono con un messaggio generico e un `requestId`, l'errore completo viene registrato lato server, e gli handler asincroni che falliscono vengono inoltrati a un gestore centrale JSON invece di terminare il processo.
-- **Credenziali del Gateway Edge**: I contatori HTTP REST dichiarano TLS in modo esplicito (`useTls`, su qualsiasi porta). Il gateway non invia mai il token bearer del contatore su HTTP in chiaro, salvo `EDGE_HTTP_METER_ALLOW_PLAINTEXT_TOKEN=true`, e il suo file di ambiente non contiene credenziali del database. I batch rifiutati in modo definitivo dall'API (HTTP 400/422) finiscono in una tabella dead-letter invece di bloccare lo spool.
+Ogni ruolo corrisponde a uno scope: `admin` e `operator` ad `admin`, `viewer` a `read`. Gli
+amministratori hanno tutte le capacità e la loro politica non può essere ridotta. Per
+impostazione predefinita gli operatori possono eseguire la simulazione e gestire gli alert ma
+non modificare configurazione o utenti, e i viewer possono solo consultare. La matrice
+completa, con le operazioni dietro ogni scope e capacità, è in
+[credenziali e scope](../reference/credentials-and-scopes.md).
 
----
+Gli amministratori possono modificare capacità e viste della console di operatori e viewer in
+**Ruoli e Permessi**. La modifica vale per le API oltre che per la console: un operatore senza
+`canWriteConfig` non può modificare una connessione nemmeno tramite le API. Alcune regole
+chiudono le vie di escalation più evidenti:
 
-## 4. Baseline Fail-Closed in Produzione
+- un token API personale non porta mai più di quanto il titolare possiede in quel momento:
+  se il titolare viene declassato, la chiave perde subito lo scope admin e le capacità del
+  ruolo precedente; se il titolare viene disattivato, chiave e sessioni vengono revocate;
+- la rotazione della chiave macchina admin richiede `canManageUsers` oltre a `canWriteConfig`,
+  perché quella chiave può gestire gli utenti;
+- l'ultimo amministratore attivo non può essere declassato né disattivato;
+- una chiave richiesta per un titolare sconosciuto viene rifiutata, non assegnata a un
+  amministratore.
 
-Con `NODE_ENV=production` il server rifiuta le configurazioni insicure invece di ripiegare su valori di comodo:
+Le chiavi macchina non sono legate a una persona né a un ruolo: valgono solo per il loro scope.
+Date a ogni integrazione la chiave più ristretta che le serve: `edge` per i gateway, `read` per
+gli strumenti di BI.
 
-| Regola | Comportamento |
-| :--- | :--- |
-| Autenticazione API | Sempre attiva. `API_ENFORCE_AUTH=false` e l'opzione "LAN Interna Fiducia" della console non hanno effetto (l'opzione viene mostrata bloccata). |
-| `AUTH_ADMIN_PASSWORD` | Obbligatoria, almeno 12 caratteri; senza di essa il server non si avvia. |
-| `SECRETS_ENCRYPTION_KEY` | Obbligatoria (64 caratteri esadecimali, `openssl rand -hex 32`). Una chiave per container renderebbe illeggibili i token cifrati dopo un riavvio o tra repliche diverse. |
-| Account demo | Mai creati. Fuori dalla produzione sono facoltativi (`AUTH_SEED_DEMO_USERS=true`). |
-| PostgreSQL | Se `DATABASE_URL` è impostato ma il database non è raggiungibile, il server riprova con backoff e poi si arresta, invece di lavorare in silenzio su file locali. `/readyz` restituisce `503` finché il database non è disponibile. |
-| Stack Compose | `POSTGRES_PASSWORD` (e `GRAFANA_ADMIN_PASSWORD` dove gira Grafana) sono obbligatorie. I servizi interni sono pubblicati su `127.0.0.1`, salvo che `PLCLAKE_BIND_ADDR` li apra in modo esplicito. |
+## Credenziali a riposo
 
-Fuori dalla produzione nessuna password è scritta nel codice: le password mancanti degli account predefiniti vengono generate al primo avvio e scritte una sola volta in `.state/initial-credentials.txt` (permessi `0600`).
+| Segreto | Come viene conservato |
+| --- | --- |
+| Password degli utenti | Hash `scrypt` con salt; almeno 12 caratteri |
+| Chiavi API create nella console | Hash SHA-256 per la verifica, copia cifrata (AES-256-GCM); la chiave in chiaro viene mostrata una sola volta |
+| Password SMTP, segreto di firma dei webhook | Cifrati con AES-256-GCM |
+| Chiavi impostate nell'ambiente (`API_ADMIN_TOKEN`, `API_READ_TOKEN`, `EDGE_GATEWAY_TOKEN`) | Tenute nell'ambiente del container e confrontate in tempo costante; proteggete il file `.env` di conseguenza |
 
-Dietro un reverse proxy o un ingress, impostare `TRUST_PROXY` (numero di hop o subnet fidate) perché rate limit e voci di audit vedano i veri IP dei client; è disattivato per impostazione predefinita, così i client diretti non possono falsificare `X-Forwarded-For`.
+La chiave di cifratura è `SECRETS_ENCRYPTION_KEY` (64 caratteri esadecimali, generati con
+`openssl rand -hex 32`; qualsiasi altro valore viene trasformato in chiave per derivazione).
+Perderla o cambiarla rende illeggibili le chiavi e i segreti cifrati: conservatela insieme ai
+backup.
 
-> **Nota sulla scalabilità**: sessioni e contatori dei rate limit sono mantenuti nella memoria del processo, quindi il chart Helm esegue una sola replica. Uno store condiviso per i deployment multi-replica è tracciato nella [issue #4](https://github.com/salvo8519/plclake/issues/4).
+Le chiavi API hanno una scadenza facoltativa e si ruotano o revocano dalla console; nessun
+meccanismo le ruota in automatico. Il login è limitato a 20 tentativi al minuto per indirizzo
+client, e i login falliti su uno stesso account vengono rallentati con un ritardo crescente;
+non c'è un blocco permanente.
+
+## La produzione fallisce in modo sicuro
+
+Con `NODE_ENV=production`, impostato da ogni installazione di questo repository, la
+piattaforma rifiuta le impostazioni non sicure invece di ripiegare su valori predefiniti di
+comodo.
+
+| Regola | Comportamento in produzione |
+| --- | --- |
+| Autenticazione | Sempre obbligatoria sulle API. `API_ENFORCE_AUTH=false` e l'opzione della console per una LAN fidata senza autenticazione non hanno effetto; l'opzione appare bloccata. |
+| Password dell'amministratore | Serve `AUTH_ADMIN_PASSWORD` di almeno 12 caratteri; senza, la piattaforma non si avvia. Viene applicata solo quando l'elenco utenti è vuoto. |
+| Chiave di cifratura | `SECRETS_ENCRYPTION_KEY` è obbligatoria. |
+| Account demo | Mai creati. |
+| Header di single sign-on | `TRUST_PROXY_AUTH_HEADERS=true` richiede `TRUST_PROXY_AUTH_SECRET` (almeno 32 caratteri); altrimenti la piattaforma non si avvia. |
+| `/metrics` | Richiede una credenziale (una sessione, una chiave macchina di qualsiasi scope o una chiave personale con scope `read` o `admin`), salvo che `METRICS_AUTH_REQUIRED=false` sia impostata esplicitamente. |
+| Database | Se `DATABASE_URL` è impostata e il database non è raggiungibile, la piattaforma ritenta e poi si arresta; non ripiega mai sui file locali. Vale anche fuori produzione. |
+
+Fuori produzione l'autenticazione è disattivata salvo `API_ENFORCE_AUTH=true` o la modalità
+rigorosa della console, e le password mancanti vengono generate al primo avvio e scritte una
+sola volta in `.state/initial-credentials.txt`. Lo stack di valutazione gira in modalità
+produzione ma lascia aperto `/metrics`, perché per impostazione predefinita pubblica la
+piattaforma solo su `127.0.0.1`.
+
+## Dietro un reverse proxy
+
+- `TRUST_PROXY` indica alla piattaforma quanti proxy, o quali sottoreti, la precedono, così
+  che i limiti di frequenza e il registro di audit vedano l'indirizzo reale del client. È
+  disattivato per impostazione predefinita, così un client diretto non può falsificare
+  `X-Forwarded-For`; lo stack on-premise lo imposta a un passaggio per il proprio proxy.
+- Single sign-on: con `TRUST_PROXY_AUTH_HEADERS=true` la piattaforma accetta l'e-mail
+  dell'utente in `X-Auth-Request-Email` o `X-Forwarded-Email`, ma solo nelle richieste che
+  portano anche il segreto condiviso in `X-PLCLake-Proxy-Secret`. Il proxy di autenticazione
+  deve aggiungere il segreto e rimuovere questi header dalle richieste in arrivo. Un'e-mail
+  nota riceve il ruolo di quell'utente; un'e-mail sconosciuta viene trattata come viewer.
+
+## Risposte HTTP
+
+- In produzione ogni risposta porta una Content Security Policy (`default-src 'none'` per le
+  API, una politica `'self'` per la console); `Strict-Transport-Security` viene inviato solo
+  su TLS.
+- Le chiamate cross-origin sono consentite solo dalle origini elencate in `CORS_ORIGIN`; sulle
+  API non ci sono caratteri jolly.
+- Gli errori imprevisti restituiscono un messaggio generico con un request id; i dettagli
+  restano nel log del server, dove le credenziali sono oscurate.
+- Gli export CSV neutralizzano le celle che un foglio di calcolo eseguirebbe come formule.
+
+## Connessioni in uscita
+
+La piattaforma apre connessioni in uscita per le verifiche degli endpoint, SMTP, i webhook e
+la diagnostica della posta. Ogni destinazione passa per un'unica politica:
+
+- gli indirizzi dei servizi di metadati cloud sono bloccati (`169.254.0.0/16`,
+  `metadata.google.internal`, `fd00:ec2::/32`), insieme agli indirizzi non specificati e alle
+  forme codificate o IPv4-mapped degli stessi;
+- gli indirizzi di loopback sono bloccati salvo `ALLOW_LOOPBACK_PROBE=true`; le uniche
+  eccezioni sono il relay SMTP configurato e la casella di posta di test;
+- i nomi host vengono risolti, ogni indirizzo viene controllato e la connessione si apre
+  verso l'indirizzo controllato, così una seconda risposta DNS non può deviarla; TLS verifica
+  comunque il certificato rispetto al nome host;
+- i redirect HTTP vengono rifiutati.
+
+Le reti private sono consentite di proposito: PLC e contatori stanno lì. SMTP verifica il
+certificato del server sia con TLS implicito sia con STARTTLS; impostate
+`SMTP_TLS_REJECT_UNAUTHORIZED=false` solo per un relay interno con certificato autofirmato. I
+webhook di alert sono firmati con HMAC-SHA256 nell'header `X-Telemetry-Signature` quando è
+impostato un segreto.
+
+## Edge gateway
+
+- Il gateway si autentica con una chiave con scope `edge` e non possiede credenziali del
+  database.
+- Il token bearer di un contatore HTTP non viene mai inviato in HTTP senza TLS, salvo
+  `EDGE_HTTP_METER_ALLOW_PLAINTEXT_TOKEN=true` impostata per una rete isolata; le credenziali
+  vengono rimosse nei redirect verso un altro host, e un redirect da HTTPS a HTTP con un token
+  viene rifiutato.
+- OPC UA con certificati vincola il certificato del server (`EDGE_OPCUA_SERVER_CERT_PATH`); una
+  modalità di autenticazione dichiarata senza le relative credenziali fallisce invece di
+  ripiegare sull'accesso anonimo. Lo stesso vale per le credenziali MQTT.
+
+## Registro di audit
+
+Ogni modifica fatta tramite le API (`POST`, `PUT`, `PATCH`, `DELETE`) viene registrata con il
+chiamante, il suo ruolo, l'esito e il request id, compresi i tentativi negati e i login falliti
+con l'e-mail tentata. Le letture inviate all'endpoint di acquisizione non vengono registrate, e
+nemmeno le richieste anonime rifiutate perché non autenticate o dirette a route inesistenti. Il
+registro è la tabella `audit_log` in PostgreSQL; senza database, un file locale conserva le
+ultime 2.000 voci. Si esporta in CSV dalla console o con `GET /api/v1/audit/logs`. Gli
+amministratori del database possono modificare la tabella: il registro documenta l'attività,
+non è a prova di manomissione.
+
+## Limiti
+
+- Sessioni e contatori dei limiti di frequenza sono tenuti nella memoria di un solo processo:
+  un riavvio disconnette tutti, e la piattaforma gira in una sola replica
+  ([ADR 0007](https://salvo8519.github.io/plclake/project/adr/0007-single-replica-in-memory-sessions/)).
+- L'elenco di utenti e chiavi API richiede `canManageUsers`, ma il registro di audit è
+  leggibile con lo scope `read`, chiavi BI comprese.
+- PLCLake non è certificato secondo la IEC 62443 né secondo altre norme di sicurezza.
+  Segmentazione della rete, certificati TLS e protezione dell'host restano a carico di chi
+  gestisce l'impianto; vedi le [avvertenze](../disclaimer.md).
+
+Le vulnerabilità si segnalano in privato, come descritto nella
+[politica di sicurezza](https://github.com/salvo8519/plclake/blob/main/SECURITY.md).

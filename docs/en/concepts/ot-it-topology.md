@@ -1,24 +1,78 @@
-# OT/IT Topology & Plug-and-Play Edge Gateway
+# OT/IT topology
 
-The platform is engineered to comply with industrial network security policies (Purdue model / IEC 62443) without requiring any inbound firewall ports to be opened toward the plant PLC VLAN from external networks.
+Where the edge gateway runs, which network flows PLCLake needs and which protocols it
+speaks. Read this page before you agree a network design with the plant OT and IT teams.
 
----
+## Who talks to whom
 
-## Supported Deployment Topologies
+PLCLake keeps the machines and the platform apart. Only the edge gateway opens connections to
+PLCs and meters; the platform never polls a machine. The gateway then sends readings to the
+platform over one outbound HTTP(S) connection, so the platform never needs a connection into
+the machine network.
 
-| Topology | Where the Software Runs | Required Firewall Ports | Offline Resilience |
-| :--- | :--- | :--- | :--- |
-| **On-Premise Direct LAN** | Entirely on a corporate server, VM, or industrial IPC on the local network | Zero ports exposed to the Internet; OT LAN → Collector only (`4840`, `502`, `8883`) | Maximum (100% local) |
-| **Edge Gateway Push** | Collector on plant IPC/Raspberry/VM; DB/BI on central control plane | **Zero inbound ports** toward the plant; outbound `443/tcp` only | **SQLite WAL Spool** up to 4 GB (~28M events) |
-| **Site-to-Site VPN** | Central server routed to remote PLC subnets | VPN tunnel ACLs restricted to allowed PLC IPs/ports | Local spool on collector |
+| Flow | From | To | Port | Needed for |
+| --- | --- | --- | --- | --- |
+| Polling | Edge gateway | PLCs and meters | OPC UA `4840`, Modbus TCP `502`, MQTT broker `1883` or `8883`, HTTP meters on their port | Reading the machines |
+| Readings and configuration | Edge gateway | Platform | `443` behind the on-premise TLS proxy (`80` if TLS is off; `3000` on the evaluation stack) | `POST /api/v1/ingest/batch`, `GET /api/v1/edge/config` |
+| Console, API, BI | Users and BI tools | Platform | `443` (or `80`) | Console, REST API, CSV export |
+| Probe (optional) | Platform | PLCs and meters | the port of the connection | The **Probe** button of a connection |
 
----
+The probe is the only flow from the platform towards a machine: a TCP connection (an HTTP
+request for HTTP meters) that checks the endpoint is reachable from the server. Where the
+server cannot reach the machine network, which is the purpose of the edge gateway topology, a
+failed probe is expected and says nothing about the gateway.
 
-## Industrial Protocols & Tag Mapping
+## Deployment topologies
 
-The Edge Collector (`src/edge_gateway/collector.py`) normalizes four protocol families into the **Common Telemetry Envelope v2**:
+The console records, per site and per connection, one of three topologies. The choice
+documents where the gateway runs; the gateway behaves the same in all three.
 
-- **OPC-UA (`opcua`, port `4840`)**: Siemens S7-1500, Rockwell ControlLogix, Beckhoff, B&R (`asyncua`).
-- **Modbus TCP (`modbus-tcp`, port `502`)**: gas flow meters, compressors, power analyzers (`pymodbus`, `HR:40001` notation with `scale_factor`).
-- **MQTT Sparkplug B (`mqtt-sparkplug`, port `8883`)**: OT brokers with asynchronous subscriptions (`paho-mqtt`).
-- **HTTP/REST Smart Meter (`http-rest-meter`, port `8080/443`)**: smart metering endpoints exposing JSON payloads. HTTPS is selected explicitly per connection (**Use HTTPS (TLS)**, any port such as `8443`); a meter bearer token is never sent over plain HTTP.
+| Topology | Where the gateway runs | Network between gateway and platform | Typical use |
+| --- | --- | --- | --- |
+| On-premise LAN (`on-premise-lan`) | On the plant network, often on the same server as the platform | Local network | Single plant, platform installed in the plant |
+| Site-to-site VPN (`site-to-site-vpn`) | Next to the platform, reaching remote PLC subnets through a VPN | VPN tunnel, with access lists limited to the PLC addresses and ports | Central server, plants already connected by VPN |
+| Edge gateway push (`edge-gateway-push`) | On a host inside the plant network | Outbound HTTPS from the plant only | Platform in a data centre or in the cloud, no inbound access to the plant |
+
+In every topology the gateway buffers readings in its local spool while the platform cannot
+be reached. The spool holds 1024 MB by default (256 MB or 4096 MB can be chosen in the
+console). When it is full the oldest readings are evicted to make room, and each eviction is
+logged; size the spool for the longest outage you need to cover. The number of readings that
+fit depends on the number of channels per reading.
+
+## Placing the gateway
+
+- Put the gateway where it can reach the PLCs and nothing more: in industrial networks this is
+  usually the operations zone, or a DMZ between the control network and the corporate
+  network.
+- Allow only the flows of the table above. The gateway needs no database access and no
+  inbound connection; the install kit generated by the console runs it with host networking,
+  so the host firewall is the boundary.
+- The gateway authenticates to the platform with an API key of scope `edge`, which can only
+  send readings and read the connection list. See [API keys and users](../guides/api-keys-and-users.md).
+
+PLCLake is not certified to IEC 62443 or to any other industrial security standard; network
+segmentation and its approval stay with the plant (see the [disclaimer](../disclaimer.md)).
+
+## Protocols
+
+What the gateway speaks today, as implemented in its drivers:
+
+| Protocol | Connection type | Transport | Authentication | Addressing |
+| --- | --- | --- | --- | --- |
+| OPC UA | `opcua` | TCP, usually `4840` | anonymous, user name and password, X.509 certificate (`Basic256Sha256`, sign and encrypt) with the server certificate pinned | Node ids such as `ns=3;s=Temperature`, polled |
+| Modbus TCP | `modbus-tcp` | TCP `502` | none (the protocol has none) | Coils, discrete inputs, holding and input registers; Modicon `40001` and `30001` addressing; `uint16`, `int16`, `uint32`, `int32`, `float32`, `float32_le`; unit id 0 to 255 |
+| MQTT | `mqtt-sparkplug` | TCP `1883`, or `8883` with TLS | user name and password, CA certificate | Topic subscription; JSON payloads read by dot paths, including JSON metric arrays in the Sparkplug style |
+| HTTP meters | `http-rest-meter` | HTTP or HTTPS, any port | bearer token, never sent over plain HTTP unless explicitly allowed | JSON fields read by dot paths, polled with GET |
+
+Limits to know before commissioning:
+
+- Siemens and Rockwell controllers are reached through their OPC UA server. S7 protocol
+  (ISO-on-TCP) and EtherNet/IP are not spoken natively: a controller without an OPC UA server
+  needs one, or a protocol gateway.
+- MQTT payloads must be JSON. Binary Sparkplug B (protobuf) messages are not decoded; they are
+  counted and logged as dropped.
+- Modbus RTU (serial), PROFINET, BACnet and vendor CNC protocols are not supported.
+
+How to configure each protocol, tag mapping included, is in
+[plant connections](../guides/plant-connections.md); the catalog types and enumerations are
+in [PLC types](../reference/plc-types.md).
