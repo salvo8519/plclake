@@ -1,19 +1,28 @@
 # PLCLake Reverse Proxy (Caddy 2)
-# - For public/DNS hostname with automatic Let's Encrypt TLS:
+# - Public/DNS hostname with automatic Let's Encrypt TLS (needs inbound ACME reachability):
 #     PLCLAKE_SITE_ADDRESS=plclake.company.com
-# - For internal plant LAN with Caddy internal CA HTTPS:
-#     PLCLAKE_SITE_ADDRESS=https://plclake.plant.local  (add `tls internal` below)
-# - For plain HTTP behind an existing corporate L7 load balancer / firewall:
+# - Internal plant LAN with Caddy's internal CA: PLCLAKE_SITE_ADDRESS=https://plclake.plant.local
+#   and uncomment `tls internal` below; browsers, Power BI gateways and edge collectors must then
+#   trust Caddy's root CA (docker compose cp proxy:/data/caddy/pki/authorities/local/root.crt .).
+# - Plain HTTP behind an existing corporate L7 load balancer / firewall (default):
 #     PLCLAKE_SITE_ADDRESS=:80
+#   Caddy then does not listen on 443 at all (the published 443 port refuses connections).
 
 {$PLCLAKE_SITE_ADDRESS::80} {
+	# tls internal
+
 	encode zstd gzip
 
 	header {
-		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Frame-Options "SAMEORIGIN"
 		-Server
 	}
+
+	# HSTS only on responses actually served over TLS: sending it on the plain-HTTP site is
+	# ignored by browsers at best and misleading at worst. No includeSubDomains by default, so
+	# unrelated HTTP-only intranet hosts on the same corporate domain keep working.
+	@https protocol https
+	header @https Strict-Transport-Security "max-age=31536000"
 
 	reverse_proxy plclake:3000 {
 		# Keep Server-Sent Events (SSE) live simulation streams unbuffered

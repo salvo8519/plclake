@@ -1,0 +1,3 @@
+# Local artefacts of backup.sh and upgrade-1.0-to-1.1.sh: contain the database and secrets.
+backups/
+pre-1.1-*.dump
