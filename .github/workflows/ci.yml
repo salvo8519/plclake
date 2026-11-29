@@ -5,9 +5,13 @@ on:
     branches: ["main"]
   pull_request:
     branches: ["main"]
+  # Called by release.yml so that no image is built or deployed without these checks passing.
+  workflow_call:
 
 concurrency:
-  group: "ci-${{ github.ref }}"
+  # github.workflow is the caller's name when called from release.yml: the release's CI run and the
+  # push-triggered CI run on the same ref must not cancel each other.
+  group: "ci-${{ github.workflow }}-${{ github.ref }}"
   cancel-in-progress: true
 
 # Least privilege: CI only reads the repository.
