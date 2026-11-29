@@ -1,0 +1,64 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import request from 'supertest';
+import { describe, expect, it } from 'vitest';
+import { createApp } from '../server.ts';
+import { findEnvelopeLimitViolation } from '../src/simulationRunner.ts';
+
+describe('Ingestion limits applied in every validation tier', () => {
+  const now = Date.parse('2026-11-29T12:00:00Z');
+
+  it('flags oversized fields and future timestamps', () => {
+    const ok = { machine_id: 'm-1', line_id: 'l-1', error_code: 'E42' };
+    expect(findEnvelopeLimitViolation(ok, { temp_c: 20 }, now, now)).toBeNull();
+    expect(findEnvelopeLimitViolation(ok, { temp_c: 20 }, now + 10 * 60_000, now)).toBe('timestamp_in_future');
+    expect(findEnvelopeLimitViolation({ ...ok, error_code: 'x'.repeat(65) }, null, now, now)).toBe('oversized_error_code');
+    expect(findEnvelopeLimitViolation({ ...ok, machine_id: 'm'.repeat(65) }, null, now, now)).toBe('oversized_machine_id');
+    const manyMetrics = Object.fromEntries(Array.from({ length: 65 }, (_, i) => [`k${i}`, i]));
+    expect(findEnvelopeLimitViolation(ok, manyMetrics, now, now)).toBe('too_many_metrics');
+  });
+
+  it('keeps accepting valid events after a batch stamped far in the future', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'plclake-ingest-limits-'));
+    const created = await createApp({ rootDir: tmpDir, mountFrontend: false });
+    const { app } = created;
+    try {
+      const admin = (await request(app).post('/api/v1/connections/api-keys/rotate').send({ scope: 'admin' })).body
+        .token as string;
+      const edge = (
+        await request(app)
+          .post('/api/v1/connections/api-keys/rotate')
+          .set('Authorization', `Bearer ${admin}`)
+          .send({ scope: 'edge' })
+      ).body.token as string;
+      const event = (i: number, timestamp: string, prefix: string) => ({
+        event_id: `${prefix}-${i}`,
+        timestamp,
+        machine_id: `${prefix}-m${i}`,
+        line_id: 'line-01',
+        machine_type: 'plc-controller',
+        state: 'RUNNING',
+        metrics: { temp_c: 40, cycle_ms: 900 },
+      });
+      const future = await request(app)
+        .post('/api/v1/ingest/batch')
+        .set('Authorization', `Bearer ${edge}`)
+        .send({ events: Array.from({ length: 50 }, (_, i) => event(i, '2099-01-01T00:00:00Z', 'future')) });
+      expect(future.status).toBe(202);
+      expect(future.body.accepted ?? 0).toBe(0);
+
+      const nowIso = new Date().toISOString();
+      const valid = await request(app)
+        .post('/api/v1/ingest/batch')
+        .set('Authorization', `Bearer ${edge}`)
+        .send({ events: Array.from({ length: 50 }, (_, i) => event(i, nowIso, 'valid')) });
+      expect(valid.status).toBe(202);
+      expect(valid.body.accepted).toBe(50);
+    } finally {
+      created.runManager.stopAllRuns();
+      await created.drainPendingWrites();
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+});

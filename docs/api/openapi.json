@@ -972,7 +972,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "maxLength": 64
           },
           "metrics": {
             "type": "object",

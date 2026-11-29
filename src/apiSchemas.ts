@@ -573,12 +573,15 @@ export const TelemetryEnvelopeStrictSchema = z
     domain: z.enum(DOMAINS).optional(),
     state: z.enum(['IDLE', 'RUNNING', 'DEGRADED', 'FAULT', 'MAINTENANCE']),
     level: z.enum(['INFO', 'WARN', 'ERROR']).optional(),
-    error_code: z.string().nullable().optional(),
+    error_code: z.string().max(64).nullable().optional(),
     metrics: z
       .object({
         temp_c: z.number().min(-50).max(250),
       })
-      .catchall(z.number()),
+      .catchall(z.number())
+      .refine((m) => Object.keys(m).length <= 64 && Object.keys(m).every((k) => k.length <= 64), {
+        message: 'At most 64 metrics per event, keys up to 64 characters.',
+      }),
   })
   .strict()
   .openapi('TelemetryEnvelopeStrict');
