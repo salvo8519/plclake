@@ -404,6 +404,7 @@ export class SimulationRunManager {
     accepted: number;
     deduplicated: number;
     quarantined: number;
+    lateDropped: number;
   } {
     let run = this.latestRunId ? this.runs.get(this.latestRunId) : undefined;
     if (!run) {
@@ -425,6 +426,7 @@ export class SimulationRunManager {
     let accepted = 0;
     let deduplicated = 0;
     let quarantined = 0;
+    const lateDroppedBefore = run.lateEventsDropped;
 
     for (const rawItem of rawEvents) {
       const rawLine = typeof rawItem === 'string' ? rawItem : JSON.stringify(rawItem);
@@ -604,6 +606,9 @@ export class SimulationRunManager {
       accepted,
       deduplicated,
       quarantined,
+      // Accepted events whose aggregation window had already been evicted from memory: they are
+      // counted but do not reach a feature row, so the client is told instead of a silent 202.
+      lateDropped: run.lateEventsDropped - lateDroppedBefore,
     };
   }
 

@@ -55,6 +55,7 @@ describe('Ingestion limits applied in every validation tier', () => {
         .send({ events: Array.from({ length: 50 }, (_, i) => event(i, nowIso, 'valid')) });
       expect(valid.status).toBe(202);
       expect(valid.body.accepted).toBe(50);
+      expect(valid.body.lateDropped).toBe(0);
     } finally {
       created.runManager.stopAllRuns();
       await created.drainPendingWrites();

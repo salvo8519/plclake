@@ -609,6 +609,13 @@ export const IngestBatchResponseSchema = z
     accepted: z.number().int(),
     deduplicated: z.number().int(),
     quarantined: z.number().int(),
+    lateDropped: z
+      .number()
+      .int()
+      .openapi({
+        description:
+          'Accepted events whose aggregation window had already been evicted from memory: counted, but not part of any feature row.',
+      }),
   })
   .openapi('IngestBatchResponse');
 
