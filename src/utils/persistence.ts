@@ -66,14 +66,17 @@ export async function flushPendingWrites(): Promise<void> {
 }
 
 const FORMULA_PREFIX_REGEX = /^[=+\-@\t\r]/;
+const NUMERIC_TEXT_REGEX = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 
 /**
  * RFC 4180 CSV cell serializer with Excel / Power BI formula-injection neutralization.
  */
 export function sanitizeCsvCell(value: unknown): string {
   if (value === null || value === undefined) return '""';
+  // Finite numbers are data, never formulas: a leading '-' must stay numeric for Power BI/Excel.
+  if (typeof value === 'number' && Number.isFinite(value)) return `"${String(value)}"`;
   let text = typeof value === 'object' ? JSON.stringify(value) : String(value);
-  if (FORMULA_PREFIX_REGEX.test(text)) {
+  if (FORMULA_PREFIX_REGEX.test(text) && !NUMERIC_TEXT_REGEX.test(text)) {
     text = `'${text}`;
   }
   const escaped = text.replace(/"/g, '""');

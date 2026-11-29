@@ -173,6 +173,14 @@ export function registerApiBaseRoutes(apiRouter: Router, ctx: HttpContext): void
       const before = resolveActor(req);
       res.on('finish', () => {
         const { actor, actorRole } = before.actor === 'console-anonymous' ? resolveActor(req) : before;
+        // Anonymous requests rejected as unauthenticated or aimed at unknown routes are noise an
+        // attacker can generate at will: recording them would let anyone rotate real entries out
+        // of the bounded local audit trail. Failed logins are still recorded (status 401 with an
+        // attempted email), as are every authenticated request and every denial of a known caller.
+        const anonymousNoise =
+          actor === 'console-anonymous' &&
+          (res.statusCode === 404 || (res.statusCode === 401 && req.path !== '/auth/login'));
+        if (anonymousNoise) return;
         const attemptedEmail =
           req.path === '/auth/login' && typeof req.body?.email === 'string'
             ? req.body.email.trim().toLowerCase().slice(0, 254)

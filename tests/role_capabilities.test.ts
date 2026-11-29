@@ -224,4 +224,16 @@ describe('Server-side enforcement of role capabilities', () => {
       });
     expect(strictOk.status).toBe(200);
   });
+
+  it('does not let anonymous noise rotate real entries out of the audit trail', async () => {
+    for (let i = 0; i < 30; i += 1) {
+      await request(app).post('/api/v1/no-such-route').send({});
+    }
+    await drainPendingWrites();
+    const res = await request(app)
+      .get('/api/v1/audit/logs?limit=500')
+      .set({ Authorization: `Bearer ${adminToken}` });
+    const entries = (res.body.logs ?? res.body.entries ?? res.body) as Array<{ action: string }>;
+    expect(entries.some((e) => e.action === 'POST /no-such-route')).toBe(false);
+  });
 });

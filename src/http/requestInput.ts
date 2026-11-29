@@ -10,8 +10,12 @@ import type { PlcConnection } from '../types/pipeline.ts';
  * plus normalization of permissive (snake_case / camelCase) payloads.
  */
 
+const REQUEST_ID_REGEX = /^[A-Za-z0-9._:-]{1,128}$/;
+
 export function getRequestContext(req: Request, res: Response) {
-  const requestId = req.header('x-request-id') || crypto.randomUUID();
+  // Client-supplied correlation ids are echoed and logged: accept only short, plain tokens.
+  const supplied = req.header('x-request-id');
+  const requestId = supplied && REQUEST_ID_REGEX.test(supplied) ? supplied : crypto.randomUUID();
   const tier = resolveValidationTier(req.header('x-validation-mode'), req.query.mode);
   res.setHeader('X-Request-Id', requestId);
   res.setHeader('X-API-Validation-Tier', tier);
@@ -88,7 +92,13 @@ export const resolveRequestLanguage = (req: Request): SupportedLanguage => {
   if (queryLang) return normalizeLanguage(queryLang);
   const cookieHeader = req.headers.cookie ?? '';
   const cookieMatch = cookieHeader.match(new RegExp(`(?:^|;\\s*)${LANGUAGE_COOKIE_NAME}=([^;]+)`));
-  if (cookieMatch) return normalizeLanguage(decodeURIComponent(cookieMatch[1]));
+  if (cookieMatch) {
+    try {
+      return normalizeLanguage(decodeURIComponent(cookieMatch[1]));
+    } catch {
+      // Malformed percent-encoding in a client cookie: ignore it instead of failing the request.
+    }
+  }
   const acceptLang = req.headers['accept-language'];
   if (typeof acceptLang === 'string' && acceptLang.trim()) {
     return normalizeLanguage(acceptLang);
