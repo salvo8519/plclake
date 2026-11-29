@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import os
 import re
 import socket
@@ -29,10 +30,51 @@ import struct
 import threading
 import urllib.request
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 from edge_gateway import safe_http
 from edge_gateway.logs import log_event
+
+# Reserved readings key: when a driver knows when the values were measured (OPC UA
+# SourceTimestamp, a payload "timestamp" field, MQTT arrival time) it stores an aware UTC
+# datetime here, and the collector stamps the event with it instead of the poll time.
+SOURCE_TIMESTAMP_KEY = "@source_timestamp"
+
+# Epoch values below this (2000-01-01) are counters or uninitialised clocks, not timestamps.
+_MIN_PLAUSIBLE_EPOCH_SEC = 946_684_800
+
+
+def parse_source_timestamp(value: Any) -> datetime | None:
+    """Parse a device timestamp into aware UTC, or None when absent/ambiguous.
+
+    Accepts datetimes (naive ones are UTC, as OPC UA DateTime is by definition), epoch numbers
+    in seconds or milliseconds, and ISO 8601 strings *with* an offset. A string without offset
+    is ignored: its time zone is unknown (meters often report plant local time).
+    """
+    if isinstance(value, datetime):
+        return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        seconds = float(value)
+        if not math.isfinite(seconds):
+            return None
+        if seconds > 1e11:  # epoch milliseconds (Sparkplug convention)
+            seconds /= 1000.0
+        if seconds < _MIN_PLAUSIBLE_EPOCH_SEC:
+            return None
+        try:
+            return datetime.fromtimestamp(seconds, tz=UTC)
+        except (OverflowError, OSError, ValueError):
+            return None
+    if isinstance(value, str):
+        try:
+            parsed = datetime.fromisoformat(value.strip())
+        except ValueError:
+            return None
+        return parsed.astimezone(UTC) if parsed.tzinfo is not None else None
+    return None
 
 
 @dataclass(frozen=True)
@@ -358,18 +400,57 @@ def poll_opcua(
     # The asyncua sync client owns a background thread + event loop from construction on;
     # only disconnect() stops it, so every path after this line must reach the finally.
     try:
-        _configure_opcua_auth(client, auth_mode, url)
-        client.connect()
-        return {b.source_tag: client.get_node(b.source_tag).get_value() for b in tag_bindings}
+        pinned_cert = _configure_opcua_auth(client, auth_mode, url)
+        try:
+            client.connect()
+        except Exception as exc:
+            if pinned_cert:
+                # With a pinned certificate the channel is encrypted to that key: a server
+                # holding another key cannot answer, which surfaces as a timeout/decrypt error.
+                raise RuntimeError(
+                    f"OPC UA {url}: secure connect failed with the pinned server certificate "
+                    f"{pinned_cert} (server certificate mismatch, or server unreachable): "
+                    f"{type(exc).__name__}: {exc}"
+                ) from exc
+            raise
+        readings: dict[str, Any] = {}
+        newest: datetime | None = None
+        for binding in tag_bindings:
+            data_value = client.get_node(binding.source_tag).get_data_value()
+            variant = getattr(data_value, "Value", None)
+            readings[binding.source_tag] = getattr(variant, "Value", None)
+            measured = parse_source_timestamp(
+                getattr(data_value, "SourceTimestamp", None)
+                or getattr(data_value, "ServerTimestamp", None)
+            )
+            if measured is not None and (newest is None or measured > newest):
+                newest = measured
+        if newest is not None:
+            readings[SOURCE_TIMESTAMP_KEY] = newest
+        return readings
     finally:
         with contextlib.suppress(Exception):
             client.disconnect()
 
 
-def _configure_opcua_auth(client: Any, auth_mode: str, url: str) -> None:
-    """Apply the declared auth mode or fail closed: never fall back to anonymous/no security."""
+_UNPINNED_WARNED: set[str] = set()
+
+
+def _configure_opcua_auth(client: Any, auth_mode: str, url: str) -> str | None:
+    """Apply the declared auth mode or fail closed: never fall back to anonymous/no security.
+
+    Returns the pinned server certificate path when one is used.
+
+    ``x509-cert`` opens a Basic256Sha256/SignAndEncrypt channel and pins the server
+    certificate from ``EDGE_OPCUA_SERVER_CERT_PATH``: the channel is encrypted to that key and
+    asyncua rejects a session whose certificate differs, so a man in the middle cannot pose as
+    the PLC. Without the pin the client would trust whatever certificate the endpoint listing
+    returns; that is refused unless ``EDGE_OPCUA_ALLOW_UNPINNED_SERVER_CERT=true``.
+    ``anonymous`` and ``username-password`` use SecurityPolicy None: no secure channel, so the
+    server identity cannot be verified in those modes.
+    """
     if auth_mode == "anonymous":
-        return
+        return None
     if auth_mode == "username-password":
         user = os.getenv("EDGE_OPCUA_USERNAME", "").strip()
         if not user:
@@ -378,7 +459,7 @@ def _configure_opcua_auth(client: Any, auth_mode: str, url: str) -> None:
             )
         client.set_user(user)
         client.set_password(os.getenv("EDGE_OPCUA_PASSWORD", "").strip())
-        return
+        return None
     if auth_mode == "x509-cert":
         cert_path = os.getenv("EDGE_OPCUA_CERT_PATH", "").strip()
         key_path = os.getenv("EDGE_OPCUA_KEY_PATH", "").strip()
@@ -387,8 +468,32 @@ def _configure_opcua_auth(client: Any, auth_mode: str, url: str) -> None:
                 f"OPC UA {url}: auth_mode x509-cert requires EDGE_OPCUA_CERT_PATH and "
                 "EDGE_OPCUA_KEY_PATH"
             )
-        client.set_security_string(f"Basic256Sha256,SignAndEncrypt,{cert_path},{key_path}")
-        return
+        server_cert = os.getenv("EDGE_OPCUA_SERVER_CERT_PATH", "").strip()
+        security = f"Basic256Sha256,SignAndEncrypt,{cert_path},{key_path}"
+        if server_cert:
+            if not os.path.isfile(server_cert):
+                raise ValueError(
+                    f"OPC UA {url}: EDGE_OPCUA_SERVER_CERT_PATH {server_cert!r} is not a file"
+                )
+            client.set_security_string(f"{security},{server_cert}")
+            return server_cert
+        allow_unpinned = (
+            os.getenv("EDGE_OPCUA_ALLOW_UNPINNED_SERVER_CERT", "").strip().lower() == "true"
+        )
+        if not allow_unpinned:
+            raise ValueError(
+                f"OPC UA {url}: auth_mode x509-cert requires EDGE_OPCUA_SERVER_CERT_PATH (the "
+                "trusted server certificate) or EDGE_OPCUA_ALLOW_UNPINNED_SERVER_CERT=true"
+            )
+        if url not in _UNPINNED_WARNED:
+            _UNPINNED_WARNED.add(url)
+            log_event(
+                "WARN",
+                "OPC UA server certificate is not pinned: the server identity is not verified",
+                url=url,
+            )
+        client.set_security_string(security)
+        return None
     raise ValueError(f"OPC UA {url}: unsupported auth_mode {auth_mode!r}")
 
 
@@ -444,6 +549,9 @@ def poll_http_rest_meter(
         if temp_val is not None:
             readings["temp_c"] = temp_val
 
+    measured = parse_source_timestamp(payload.get("timestamp"))
+    if readings and measured is not None:
+        readings[SOURCE_TIMESTAMP_KEY] = measured
     return readings
 
 
@@ -466,9 +574,17 @@ class MqttSubscriptionBuffer:
         self._dropped_by_conn: dict[str, int] = {}
 
     def ingest_payload(
-        self, conn_id: str, payload: dict[str, Any], tag_bindings: list[Any]
+        self,
+        conn_id: str,
+        payload: dict[str, Any],
+        tag_bindings: list[Any],
+        received_at: datetime | None = None,
     ) -> dict[str, Any]:
-        """Normalize an incoming MQTT JSON payload into tag-keyed readings."""
+        """Normalize an incoming MQTT JSON payload into tag-keyed readings.
+
+        The sample is stamped with the payload ``timestamp`` field when present, otherwise
+        with the message arrival time (``received_at``), never with the later poll time.
+        """
         readings: dict[str, Any] = {}
         for binding in tag_bindings:
             val = extract_nested_value(payload, binding.source_tag)
@@ -476,6 +592,9 @@ class MqttSubscriptionBuffer:
                 readings[binding.source_tag] = val
         if not readings and isinstance(payload.get("metrics"), dict):
             readings = dict(payload["metrics"])
+        measured = parse_source_timestamp(payload.get("timestamp")) or received_at
+        if readings and measured is not None:
+            readings[SOURCE_TIMESTAMP_KEY] = measured
         with self._lock:
             self._latest_by_conn[conn_id] = readings
         return readings
@@ -577,7 +696,16 @@ class MqttSubscriptionBuffer:
                 if not isinstance(payload, dict):
                     self._record_drop(conn_id, str(msg.topic), "JSON payload is not an object")
                     return
-                self.ingest_payload(conn_id, payload, bindings)
+                if getattr(msg, "retain", False) and (
+                    parse_source_timestamp(payload.get("timestamp")) is None
+                ):
+                    # A retained message is the broker's last stored value, of unknown age:
+                    # publishing it as a fresh reading would fake current data.
+                    self._record_drop(
+                        conn_id, str(msg.topic), "retained message without timestamp (age unknown)"
+                    )
+                    return
+                self.ingest_payload(conn_id, payload, bindings, received_at=datetime.now(UTC))
 
             client.on_connect = on_connect
             client.on_message = on_message
