@@ -1237,7 +1237,7 @@ export class SimulationRunManager {
             ? 'S3 Cold / WORM Archive'
             : run.config.coldStorageEndpoint === 'nas-cold-archive'
             ? 'NAS / NFS Cold Archive'
-            : 'Garage S3 Cold Lakehouse',
+            : 'Garage S3 Cold Archive',
         coldRetentionDays: run.config.coldRetentionDays ?? 1095,
         lakehouseFormat: run.config.lakehouseFormat ?? 'duckdb-parquet-compacted',
         compactionSchedule: run.config.compactionSchedule ?? 'daily-01utc',

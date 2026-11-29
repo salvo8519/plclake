@@ -1380,7 +1380,7 @@ export function WorkbenchSection({
           </div>
         )}
 
-        {/* Tab 2: ML Feature Mart */}
+        {/* Tab 2: Feature windows */}
         {activeTab === 'features' && (
           <div>
             <div ref={tableScrollRef} className="erp-table-scroll max-h-[580px] overflow-y-auto">

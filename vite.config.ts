@@ -61,10 +61,9 @@ export default defineConfig(() => {
     server: {
       // Allow Cloud Run / reverse-proxy preview hosts in Vite 8 dev mode
       allowedHosts: true as const,
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modify—file watching is disabled to prevent flickering during agent edits.
+      // DISABLE_HMR=true turns off hot reload and file watching (useful when files are edited
+      // by tools in bulk, to avoid reload storms and wasted CPU).
       hmr: process.env.DISABLE_HMR !== 'true',
-      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
   };

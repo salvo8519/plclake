@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "PLCLake — API Telemetria Industriale & Edge Gateway",
+    "title": "API PLCLake — Connettore dati industriali",
     "version": "1.1.0",
-    "description": "API REST e di ingestione Edge di produzione per telemetria industriale multi-dominio (PLC/CNC Manufacturing, Gas Metering, Power Generation).\n\n### Autenticazione Multi-Scope (X-API-Key & Bearer — Testabile in Scalar)\nPassa una chiave API gestita (`pat_live_...`) o una chiave gateway tramite **`X-API-Key: <token>`** (consigliato) oppure **`Authorization: Bearer <token>`**:\n- **Chiavi API Gestite (`pat_live_...`):** Emesse da **Amministrazione → Token API** o tramite il pulsante **Chiave API / Test** nella barra superiore. Con scope granulari (`read`, `edge`, `admin`), memorizzate cifrate at rest (AES-256-GCM su digest SHA-256), con scadenza TTL, rotazione atomica e tracciamento completo nell'Audit Log.\n- **Chiavi Legacy / Gateway:** `adm_live_...` (`admin`), `bi_live_...` (`read`), `gw_live_...` (`edge`).\n- Verifica subito qualsiasi credenziale con **`GET /api/v1/auth/whoami`**.\n\n### Versioning & Policy di Deprecazione RFC\n- **Namespace Versionato (`/api/v1/*`):** Contratto stabile corrente con intestazioni `API-Version` (la versione del rilascio), `X-API-Contract: common-telemetry-envelope-v2`, `X-Request-Id` e `X-API-Validation-Tier`.\n- **Alias Legacy (`/api/*`):** Mirror retrocompatibile con header standard RFC 9745/8594 (`Deprecation: true`, `Sunset: Wed, 31 Dec 2026 23:59:59 GMT`, `Link: </api/v1/docs>; rel=\"deprecation\"`).\n\n### Architettura di Validazione Two-Tier\nOgni endpoint di scrittura supporta due livelli di validazione tramite header **`X-Validation-Mode`** (o parametro query `?mode=`):\n- **`permissive` (Tier 1 — Predefinito):** Converte tipi scalari compatibili, applica default industriali sicuri e isola i record malformati nella Quarantine Sink SHA-256 senza interrompere l'ingestione.\n- **`strict` (Tier 2 — Avanzato):** Applica contratti Zod `.strict()` rigorosi restituendo `400 Bad Request` con diagnostica puntuale campo per campo (`{ tier, requestId, issues[] }`)."
+    "description": "API REST di PLCLake, il connettore open source che raccoglie e cataloga i dati di PLC e contatori industriali (PLC/CNC di produzione, misura gas, generazione di energia). Riceve i batch dall'edge gateway, gestisce il catalogo PLC e le connessioni d'impianto, e fornisce feed KPI, alert, utenti e registro di audit.\n\n### Autenticazione Multi-Scope (X-API-Key & Bearer — Testabile in Scalar)\nPassa una chiave API gestita (`pat_live_...`) o una chiave gateway tramite **`X-API-Key: <token>`** (consigliato) oppure **`Authorization: Bearer <token>`**:\n- **Chiavi API Gestite (`pat_live_...`):** Emesse da **Amministrazione, Token API** o tramite il pulsante **Chiave API / Test** nella barra superiore. Con scope granulari (`read`, `edge`, `admin`), memorizzate cifrate at rest (AES-256-GCM su digest SHA-256), con scadenza TTL, rotazione manuale atomica e contatori d'uso per chiave; le operazioni di scrittura sono registrate nel registro di audit.\n- **Chiavi Legacy / Gateway:** `adm_live_...` (`admin`), `bi_live_...` (`read`), `gw_live_...` (`edge`).\n- Verifica subito qualsiasi credenziale con **`GET /api/v1/auth/whoami`**.\n\n### Versioning & Policy di Deprecazione RFC\n- **Namespace Versionato (`/api/v1/*`):** Contratto stabile corrente con intestazioni `API-Version` (la versione del rilascio), `X-API-Contract: common-telemetry-envelope-v2`, `X-Request-Id` e `X-API-Validation-Tier`.\n- **Alias Legacy (`/api/*`):** Mirror retrocompatibile con header standard RFC 9745/8594 (`Deprecation: true`, `Sunset: Wed, 31 Dec 2026 23:59:59 GMT`, `Link: </api/v1/docs>; rel=\"deprecation\"`).\n\n### Architettura di Validazione Two-Tier\nOgni endpoint di scrittura supporta due livelli di validazione tramite header **`X-Validation-Mode`** (o parametro query `?mode=`):\n- **`permissive` (Tier 1 — Predefinito):** Converte tipi scalari compatibili, applica default industriali sicuri e isola i record malformati nella Quarantine Sink SHA-256 senza interrompere l'ingestione.\n- **`strict` (Tier 2 — Avanzato):** Applica contratti Zod `.strict()` rigorosi restituendo `400 Bad Request` con diagnostica puntuale campo per campo (`{ tier, requestId, issues[] }`)."
   },
   "tags": [
     {
@@ -16,7 +16,7 @@
     },
     {
       "name": "Ingestione & Edge Gateway",
-      "description": "Configurazione auto-sync Plug & Play per Edge Collector e ingestione batch telemetrica."
+      "description": "Sincronizzazione della configurazione dell'edge gateway e ingestione batch della telemetria."
     },
     {
       "name": "Connessioni Impianto",
@@ -24,7 +24,7 @@
     },
     {
       "name": "Job Pipeline & ML",
-      "description": "Policy del Dataset Builder, tiering Lakehouse Hot/Cold e flussi di simulazione real-time."
+      "description": "Policy del job (finestre di aggregazione, soglie di qualità, impostazioni di archiviazione hot/cold), simulazioni e snapshot delle esecuzioni con le finestre di feature per i dataset di analisi e machine learning."
     },
     {
       "name": "Business Analytics (Grafana & Power BI)",
@@ -36,7 +36,7 @@
     },
     {
       "name": "Utenti, RBAC & Registro Audit",
-      "description": "Autenticazione operatori, matrice permessi RBAC e registro audit immutabile."
+      "description": "Autenticazione operatori, matrice permessi RBAC e registro di audit."
     }
   ],
   "servers": [
@@ -3047,11 +3047,11 @@
         "tags": [
           "Sistema & Diagnostica"
         ],
-        "summary": "Versione release centralizzata della piattaforma, contratto API e metadati di build (anche su /version)",
-        "description": "Returns the single-source-of-truth platform version from config/app.json alongside optional CI/Docker build SHA and timestamp metadata.",
+        "summary": "Versione del rilascio, contratto API e metadati di build (anche su /version)",
+        "description": "Returns the release version from config/app.json, with the build SHA and build time of the container image when they are set.",
         "responses": {
           "200": {
-            "description": "Platform version & deployment metadata",
+            "description": "Release version & deployment metadata",
             "content": {
               "application/json": {
                 "schema": {
@@ -3275,7 +3275,7 @@
           "Catalogo PLC & Contratto Output"
         ],
         "summary": "Registra o parametrizza un profilo PLC nel catalogo (scope: admin)",
-        "description": "Creates or updates a PLC / meter specification and its output field contract. Persisted atomically in `.state/plc-catalog.json` and immediately available in Live Simulation, Plant Connections, Edge Auto-Sync, and BA KPI endpoints.",
+        "description": "Creates or updates a PLC / meter specification and its output field contract. Persisted in PostgreSQL when it is active, otherwise in `.state/plc-catalog.json`, and immediately available in Live Simulation, Plant Connections, edge configuration sync, and the BA KPI endpoint.",
         "security": [
           {
             "GatewayBearerAuth": []
@@ -3480,8 +3480,8 @@
         "tags": [
           "Catalogo PLC & Contratto Output"
         ],
-        "summary": "Anteprima parametrizzata di telemetria, finestra ML e KPI BA (scope: read)",
-        "description": "Generates a sample Common Telemetry Envelope, parameterized ML Feature row (honoring `fields[]`), and BA KPI row based on the chosen PLC catalog definition.",
+        "summary": "Anteprima di envelope telemetrico, finestra di feature e KPI BA di un profilo PLC (scope: read)",
+        "description": "Generates a sample Common Telemetry Envelope, parameterized feature window row (honoring `fields[]`), and BA KPI row based on the chosen PLC catalog definition.",
         "security": [
           {
             "GatewayBearerAuth": []
@@ -3588,7 +3588,7 @@
         },
         "responses": {
           "202": {
-            "description": "Batch processed into active ML/BA pipeline",
+            "description": "Batch processed; in permissive mode malformed events are quarantined",
             "content": {
               "application/json": {
                 "schema": {
@@ -3635,7 +3635,7 @@
         "tags": [
           "Ingestione & Edge Gateway"
         ],
-        "summary": "Configurazione auto-sync Plug & Play per Edge Collector",
+        "summary": "Sincronizzazione della configurazione dell'edge gateway (connessioni e impostazioni)",
         "description": "Polled every 30s by Python `edge_gateway.collector` (`--config-url`) to hot-reload new PLC endpoints configured in the Web Console without restarting containers.",
         "security": [
           {
@@ -3788,7 +3788,7 @@
         "tags": [
           "Connessioni Impianto"
         ],
-        "summary": "Aggiorna la topologia OT/IT aziendale e la policy di autenticazione (scope: admin)",
+        "summary": "Aggiorna la topologia OT/IT d'impianto e la policy di autenticazione (scope: admin)",
         "security": [
           {
             "GatewayBearerAuth": []
@@ -4025,7 +4025,7 @@
         ],
         "responses": {
           "202": {
-            "description": "Test envelope ingested into active ML/BA run",
+            "description": "Test envelope ingested into the active run",
             "content": {
               "application/json": {
                 "schema": {
@@ -4134,7 +4134,7 @@
         "tags": [
           "Job Pipeline & ML"
         ],
-        "summary": "Recupera la policy attiva di Dataset Builder & Lakehouse (scope: read)",
+        "summary": "Recupera la policy attiva di Dataset Builder e archiviazione (scope: read)",
         "security": [
           {
             "GatewayBearerAuth": []
@@ -4163,7 +4163,7 @@
         "tags": [
           "Job Pipeline & ML"
         ],
-        "summary": "Aggiorna e salva la policy di Dataset Builder e Tiering (scope: admin)",
+        "summary": "Aggiorna e salva la policy di Dataset Builder e archiviazione (scope: admin)",
         "security": [
           {
             "GatewayBearerAuth": []
@@ -4299,7 +4299,7 @@
         "tags": [
           "Job Pipeline & ML"
         ],
-        "summary": "Recupera l'ultimo snapshot di esecuzione (finestre ML, log, quarantena, tiering) (scope: read)",
+        "summary": "Recupera l'ultimo snapshot di esecuzione (finestre di feature, log, quarantena, tiering) (scope: read)",
         "security": [
           {
             "GatewayBearerAuth": []
@@ -4683,7 +4683,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Daily KPI rollup ready for Power BI / Grafana / Controllo di Gestione",
+            "description": "Daily KPI rollup for Power BI and Grafana",
             "content": {
               "application/json": {
                 "schema": {
@@ -5839,7 +5839,7 @@
         "tags": [
           "Utenti, RBAC & Registro Audit"
         ],
-        "summary": "Interroga il Registro Audit immutabile (JSON o CSV) (scope: read)",
+        "summary": "Interroga il registro di audit (JSON o CSV) (scope: read)",
         "security": [
           {
             "GatewayBearerAuth": []
@@ -5925,7 +5925,7 @@
         "tags": [
           "Utenti, RBAC & Registro Audit"
         ],
-        "summary": "Ottiene la Matrice Permessi Ruoli ERP configurabile (viste menu e capacità) (scope: read)",
+        "summary": "Ottiene la matrice dei permessi dei ruoli configurabile (viste di menu e capacità per ruolo) (scope: read)",
         "security": [
           {
             "GatewayBearerAuth": []
@@ -5955,7 +5955,7 @@
         "tags": [
           "Utenti, RBAC & Registro Audit"
         ],
-        "summary": "Aggiorna la Matrice Permessi Ruoli ERP per operator e viewer (admin resta bloccato su accesso completo) (scope: admin)",
+        "summary": "Aggiorna la matrice dei permessi per i ruoli operator e viewer (admin resta bloccato su accesso completo) (scope: admin)",
         "security": [
           {
             "GatewayBearerAuth": []

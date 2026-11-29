@@ -7,13 +7,13 @@
     "languageLabel": "Lingua"
   },
   "info": {
-    "title": "PLCLake — API Telemetria Industriale & Edge Gateway",
+    "title": "API PLCLake — Connettore dati industriali",
     "description": [
-      "API REST e di ingestione Edge di produzione per telemetria industriale multi-dominio (PLC/CNC Manufacturing, Gas Metering, Power Generation).",
+      "API REST di PLCLake, il connettore open source che raccoglie e cataloga i dati di PLC e contatori industriali (PLC/CNC di produzione, misura gas, generazione di energia). Riceve i batch dall'edge gateway, gestisce il catalogo PLC e le connessioni d'impianto, e fornisce feed KPI, alert, utenti e registro di audit.",
       "",
       "### Autenticazione Multi-Scope (X-API-Key & Bearer — Testabile in Scalar)",
       "Passa una chiave API gestita (`pat_live_...`) o una chiave gateway tramite **`X-API-Key: <token>`** (consigliato) oppure **`Authorization: Bearer <token>`**:",
-      "- **Chiavi API Gestite (`pat_live_...`):** Emesse da **Amministrazione → Token API** o tramite il pulsante **Chiave API / Test** nella barra superiore. Con scope granulari (`read`, `edge`, `admin`), memorizzate cifrate at rest (AES-256-GCM su digest SHA-256), con scadenza TTL, rotazione atomica e tracciamento completo nell'Audit Log.",
+      "- **Chiavi API Gestite (`pat_live_...`):** Emesse da **Amministrazione, Token API** o tramite il pulsante **Chiave API / Test** nella barra superiore. Con scope granulari (`read`, `edge`, `admin`), memorizzate cifrate at rest (AES-256-GCM su digest SHA-256), con scadenza TTL, rotazione manuale atomica e contatori d'uso per chiave; le operazioni di scrittura sono registrate nel registro di audit.",
       "- **Chiavi Legacy / Gateway:** `adm_live_...` (`admin`), `bi_live_...` (`read`), `gw_live_...` (`edge`).",
       "- Verifica subito qualsiasi credenziale con **`GET /api/v1/auth/whoami`**.",
       "",
@@ -45,7 +45,7 @@
     },
     "Ingestion & Edge Gateway": {
       "name": "Ingestione & Edge Gateway",
-      "description": "Configurazione auto-sync Plug & Play per Edge Collector e ingestione batch telemetrica."
+      "description": "Sincronizzazione della configurazione dell'edge gateway e ingestione batch della telemetria."
     },
     "Plant Connections": {
       "name": "Connessioni Impianto",
@@ -53,7 +53,7 @@
     },
     "Pipeline Job & ML": {
       "name": "Job Pipeline & ML",
-      "description": "Policy del Dataset Builder, tiering Lakehouse Hot/Cold e flussi di simulazione real-time."
+      "description": "Policy del job (finestre di aggregazione, soglie di qualità, impostazioni di archiviazione hot/cold), simulazioni e snapshot delle esecuzioni con le finestre di feature per i dataset di analisi e machine learning."
     },
     "Business Analytics (Grafana & Power BI)": {
       "name": "Business Analytics (Grafana & Power BI)",
@@ -65,11 +65,11 @@
     },
     "Users, RBAC & Audit Log": {
       "name": "Utenti, RBAC & Registro Audit",
-      "description": "Autenticazione operatori, matrice permessi RBAC e registro audit immutabile."
+      "description": "Autenticazione operatori, matrice permessi RBAC e registro di audit."
     }
   },
   "operations": {
-    "GET /api/v1/version": "Versione release centralizzata della piattaforma, contratto API e metadati di build (anche su /version)",
+    "GET /api/v1/version": "Versione del rilascio, contratto API e metadati di build (anche su /version)",
     "GET /api/v1/health": "Stato di salute del servizio e heartbeat del run attivo",
     "GET /healthz": "Probe di liveness per Kubernetes / Docker",
     "GET /readyz": "Probe di readiness per Kubernetes / Docker",
@@ -79,22 +79,22 @@
     "GET /api/v1/catalog/machines/{typeId}": "Recupera la specifica di un singolo profilo PLC (scope: read)",
     "POST /api/v1/catalog/machines": "Registra o parametrizza un profilo PLC nel catalogo (scope: admin)",
     "DELETE /api/v1/catalog/machines/{typeId}": "Elimina un profilo PLC custom o ripristina un preset di fabbrica (scope: admin)",
-    "POST /api/v1/catalog/machines/{typeId}/preview-output": "Anteprima parametrizzata di telemetria, finestra ML e KPI BA (scope: read)",
+    "POST /api/v1/catalog/machines/{typeId}/preview-output": "Anteprima di envelope telemetrico, finestra di feature e KPI BA di un profilo PLC (scope: read)",
     "POST /api/v1/ingest/batch": "Acquisisce batch normalizzati Common Telemetry Envelope",
-    "GET /api/v1/edge/config": "Configurazione auto-sync Plug & Play per Edge Collector",
+    "GET /api/v1/edge/config": "Sincronizzazione della configurazione dell'edge gateway (connessioni e impostazioni)",
     "GET /api/v1/connections": "Elenca gli endpoint PLC e contatori industriali configurati (scope: read)",
     "POST /api/v1/connections": "Crea o aggiorna un endpoint PLC/contatore (scope: admin)",
-    "PUT /api/v1/connections/settings": "Aggiorna la topologia OT/IT aziendale e la policy di autenticazione (scope: admin)",
+    "PUT /api/v1/connections/settings": "Aggiorna la topologia OT/IT d'impianto e la policy di autenticazione (scope: admin)",
     "POST /api/v1/connections/gateway-token/rotate": "Emette o ruota il token Bearer dell'Edge Gateway (scope: admin)",
     "POST /api/v1/connections/api-keys/rotate": "Emette o ruota una chiave API scoped (`edge`, `read`, `admin`) (scope: admin)",
     "POST /api/v1/connections/{id}/probe": "Esegue probe TCP/HTTP anti-SSRF di raggiungibilità e latenza RTT (scope: admin)",
     "POST /api/v1/connections/{id}/send-test-batch": "Invia un envelope di test live nella pipeline di ingestione (scope: admin)",
     "DELETE /api/v1/connections/{id}": "Rimuove un endpoint PLC/contatore configurato (scope: admin)",
     "GET /api/v1/connections/deploy-bundle": "Genera Docker Compose On-Premise, config Edge e script di installazione (scope: admin)",
-    "GET /api/v1/job/config": "Recupera la policy attiva di Dataset Builder & Lakehouse (scope: read)",
-    "PUT /api/v1/job/config": "Aggiorna e salva la policy di Dataset Builder e Tiering (scope: admin)",
+    "GET /api/v1/job/config": "Recupera la policy attiva di Dataset Builder e archiviazione (scope: read)",
+    "PUT /api/v1/job/config": "Aggiorna e salva la policy di Dataset Builder e archiviazione (scope: admin)",
     "POST /api/v1/pipeline/runs": "Avvia flusso di simulazione telemetrica multi-dominio in tempo reale (scope: admin)",
-    "GET /api/v1/pipeline/runs/latest": "Recupera l'ultimo snapshot di esecuzione (finestre ML, log, quarantena, tiering) (scope: read)",
+    "GET /api/v1/pipeline/runs/latest": "Recupera l'ultimo snapshot di esecuzione (finestre di feature, log, quarantena, tiering) (scope: read)",
     "POST /api/v1/pipeline/runs/{id}/pause": "Mette in pausa il flusso di simulazione attivo (scope: admin)",
     "POST /api/v1/pipeline/runs/{id}/resume": "Riprende un flusso di simulazione in pausa (scope: admin)",
     "POST /api/v1/pipeline/runs/{id}/stop": "Arresta un flusso di simulazione attivo o in pausa (scope: admin)",
@@ -112,9 +112,9 @@
     "POST /api/v1/auth/login": "Autentica operatore con email e password per emettere un token di sessione revocabile",
     "GET /api/v1/users": "Elenca gli account operatori RBAC (scope: admin)",
     "POST /api/v1/users": "Crea un nuovo utente RBAC (admin / operator / viewer) (scope: admin)",
-    "GET /api/v1/audit/logs": "Interroga il Registro Audit immutabile (JSON o CSV) (scope: read)",
-    "GET /api/v1/roles/permissions": "Ottiene la Matrice Permessi Ruoli ERP configurabile (viste menu e capacità) (scope: read)",
-    "PUT /api/v1/roles/permissions": "Aggiorna la Matrice Permessi Ruoli ERP per operator e viewer (admin resta bloccato su accesso completo) (scope: admin)",
+    "GET /api/v1/audit/logs": "Interroga il registro di audit (JSON o CSV) (scope: read)",
+    "GET /api/v1/roles/permissions": "Ottiene la matrice dei permessi dei ruoli configurabile (viste di menu e capacità per ruolo) (scope: read)",
+    "PUT /api/v1/roles/permissions": "Aggiorna la matrice dei permessi per i ruoli operator e viewer (admin resta bloccato su accesso completo) (scope: admin)",
     "GET /api/v1/tokens": "Elenca le chiavi API gestite e la telemetria d'uso (segreti mai restituiti) (scope: admin)",
     "POST /api/v1/tokens": "Emette una nuova X-API-Key scoped (mostrata una sola volta, cifrata at rest) (scope: admin)",
     "POST /api/v1/tokens/sandbox": "Genera una X-API-Key sandbox da 1 ora per test su Scalar o integrazioni",

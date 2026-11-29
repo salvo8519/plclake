@@ -137,7 +137,7 @@
       },
       "audit": {
         "label": "Registro Audit",
-        "summary": "Tracciamento immutabile di accessi, configurazioni ed eventi operativi"
+        "summary": "Tracciamento di accessi, configurazioni ed eventi operativi"
       }
     },
     "capabilities": {
@@ -165,7 +165,7 @@
     }
   },
   "audit": {
-    "title": "Registro Immutabile di Audit Sicurezza e Operazioni",
+    "title": "Registro di audit di sicurezza e operazioni",
     "subtitle": "Traccia ogni evento di autenticazione, modifica RBAC, variazione catalogo PLC, rotazione chiavi e presa in carico allerte.",
     "refresh": "Aggiorna",
     "exportCsv": "Esporta CSV",
@@ -199,7 +199,7 @@
   },
   "tokens": {
     "title": "Gestione Chiavi e Token API",
-    "subtitle": "Emetti, ruota e revoca credenziali X-API-Key scoped per integrazioni ERP, BI, SCADA ed Edge. Le chiavi in chiaro sono mostrate una sola volta e salvate cifrate at rest (AES-256-GCM su SHA-256).",
+    "subtitle": "Emetti, ruota e revoca credenziali X-API-Key con scope per strumenti BI, script ed edge gateway. Le chiavi in chiaro sono mostrate una sola volta e salvate cifrate at rest (AES-256-GCM su SHA-256). La rotazione è manuale.",
     "mintSandbox": "Genera Chiave Test 1h",
     "mintingSandbox": "Generazione...",
     "issueKey": "Emetti Chiave API",
@@ -263,7 +263,7 @@
       "read": "read",
       "edge": "edge",
       "admin": "admin",
-      "readDesc": "Lettura KPI, catalogo PLC, snapshot live e feed audit (BI / Grafana / ERP)",
+      "readDesc": "Lettura KPI, catalogo PLC, snapshot live e feed audit (strumenti BI / Grafana / script)",
       "edgeDesc": "Invio batch telemetrici e sync config collector OT (Edge Gateway / Bridge PLC)",
       "adminDesc": "Scrittura amministrativa completa: catalogo, connessioni, allerte, utenti e gestione chiavi"
     },

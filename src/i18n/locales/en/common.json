@@ -2,7 +2,7 @@
   "app": {
     "brandName": "PLCLake",
     "brandFull": "PLCLake Console",
-    "brandTagline": "Industrial Operations & Edge Gateway Platform",
+    "brandTagline": "Industrial data connector",
     "initializing": "Initializing PLCLake Console...",
     "loadingModule": "Loading module...",
     "startupError": "Application Startup Error",
@@ -84,7 +84,7 @@
   "auth": {
     "returnToConsole": "Return to Console",
     "operatorSignIn": "Operator Sign In",
-    "operatorSignInDesc": "Authenticate with your plant account. Session tokens are revocable and every write action is recorded in the Immutable Audit Log.",
+    "operatorSignInDesc": "Authenticate with your plant account. Session tokens are revocable and every write action is recorded in the audit log.",
     "workEmail": "Work Email",
     "password": "Password",
     "showPassword": "Show password",

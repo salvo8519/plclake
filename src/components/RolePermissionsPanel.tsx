@@ -89,7 +89,7 @@ export const VIEW_CATALOG: Array<{
     id: 'audit',
     group: 'Administration',
     label: 'Audit Log',
-    summary: 'Immutable access, configuration & operational event trail',
+    summary: 'Access, configuration & operational event trail',
   },
 ];
 

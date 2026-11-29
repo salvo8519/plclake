@@ -78,14 +78,14 @@
       "quarantined": "In Quarantena",
       "outOfOrder": "Fuori Ordine",
       "logSegments": "Segmenti Log",
-      "mlWindows": "Finestre ML",
+      "mlWindows": "Finestre di feature",
       "anomalousWin": "Finestre Anomale",
       "highWatermark": "High Watermark"
     },
     "tabsAriaLabel": "Viste telemetria operativa",
     "tabs": {
       "liveLogs": "Buffer Log Completo",
-      "features": "ML Feature Mart",
+      "features": "Finestre di feature",
       "quarantine": "Coda Quarantena",
       "segments": "Segmenti Ruotati"
     },
@@ -105,7 +105,7 @@
       "statusNominal": "Nominali",
       "showingWindows": "{{shown}} di {{total}} finestre",
       "exportCsvCols": "Esporta CSV ({{count}} col.)",
-      "quarantineHint": "Payload malformati o non validi isolati dalle finestre ML",
+      "quarantineHint": "Payload malformati o non validi isolati dalle finestre di feature",
       "quarantineCount": "{{count}} record in quarantena",
       "segmentsHint": "Segmenti JSONL ruotati ogni {{lines}} righe",
       "segmentsCount": "{{count}} file ruotati"
@@ -153,10 +153,10 @@
       "copiedJson": "Copiato",
       "downloadJson": "Scarica .json",
       "lineageHeading": "Persistenza Dati ed Estrazione REST",
-      "lineageBody": "Le righe telemetriche vengono aggregate in finestre ML salvate su PostgreSQL (tabella ml_machine_features e vista vw_ba_controllo_gestione_daily) in produzione o nel fallback locale .state/ in sviluppo, e archiviate in Parquet ZSTD su Garage S3. Estraibili via GET /api/v1/ba/kpi, GET /api/v1/pipeline/runs/latest o GET /api/v1/pipeline/runs/:id con header X-API-Key."
+      "lineageBody": "Le righe telemetriche vengono aggregate in finestre di feature (dataset per analisi e machine learning) salvate su PostgreSQL (tabella ml_machine_features e vista vw_ba_controllo_gestione_daily) in produzione o nel fallback locale .state/ in sviluppo, e archiviate in Parquet ZSTD su Garage S3. Estraibili via GET /api/v1/ba/kpi, GET /api/v1/pipeline/runs/latest o GET /api/v1/pipeline/runs/:id con header X-API-Key."
     },
     "featuresTable": {
-      "empty": "Nessuna finestra ML corrisponde al filtro attivo.",
+      "empty": "Nessuna finestra di feature corrisponde al filtro attivo.",
       "anomalousYes": "1 (Anomala)",
       "anomalousNo": "0 (Nominale)",
       "leadOpen": "APERTA",
@@ -207,12 +207,12 @@
     },
     "drawer": {
       "title": "Mix PLC Simulazione e Colonne Output",
-      "subtitle": "Combina specifici profili PLC dal catalogo e scegli quali colonne visualizzare nel Feature Mart e nell'esportazione CSV.",
+      "subtitle": "Combina specifici profili PLC dal catalogo e scegli quali colonne visualizzare nella tabella delle finestre di feature e nell'esportazione CSV.",
       "openFullCatalog": "Apri Catalogo PLC Completo",
       "customMixHeading": "Mix PLC Personalizzato ({{count}} selezionati)",
       "clearMix": "Azzera mix (usa menu a tendina)",
       "customMixHint": "Seleziona due o più PLC per simulare una linea eterogenea personalizzata. Lascia tutto deselezionato per usare il preset del menu.",
-      "visibleColsHeading": "Colonne Visibili Feature Mart e CSV ({{visible}} / {{total}})",
+      "visibleColsHeading": "Colonne visibili finestre di feature e CSV ({{visible}} / {{total}})",
       "selectAll": "Seleziona Tutto",
       "resetDefault": "Ripristina Predefinite"
     },
@@ -275,7 +275,7 @@
   },
   "connections": {
     "title": "Connessioni Impianto OT/IT ed Edge Gateway",
-    "subtitle": "Gestisci endpoint PLC/contatori di stabilimento, chiavi API con scope (admin / read / edge), sonde SSRF-hardened e bundle di deploy On-Premise.",
+    "subtitle": "Gestisci endpoint PLC/contatori di stabilimento, chiavi API con scope (admin / read / edge), sonde con protezione anti-SSRF e il bundle di deploy on-premise generato.",
     "loading": "Caricamento topologia connessioni impianto e registro gateway...",
     "apiDocsScalar": "Docs API (Scalar)",
     "openApiJson": "OpenAPI 3.1 JSON",
@@ -296,10 +296,10 @@
       "authTrustedLan": "LAN Interna Fiducia (Nessun Bearer Richiesto)",
       "authStrict": "Bearer Token Obbligatorio (VPN / DMZ)",
       "authLockedByEnvironment": "Imposto dall'ambiente del server (produzione o API_ENFORCE_AUTH=true): ogni richiesta API richiede un token.",
-      "spoolBuffer": "Buffer Spool SQLite Offline",
-      "spool256": "256 MB (~1,8M eventi in buffer)",
-      "spool1024": "1.024 MB (~7M eventi in buffer)",
-      "spool4096": "4.096 MB (~28M eventi in buffer)"
+      "spoolBuffer": "Dimensione spool SQLite offline (eventi più vecchi scartati quando è pieno)",
+      "spool256": "256 MB",
+      "spool1024": "1.024 MB (predefinito)",
+      "spool4096": "4.096 MB"
     },
     "keys": {
       "rotateEdge": "Ruota Chiave Edge (gw)",
@@ -321,7 +321,7 @@
     "registry": {
       "heading": "Endpoint PLC e Contatori Industriali Configurati ({{count}})",
       "headingFiltered": "Endpoint PLC e Contatori Industriali Configurati ({{shown}} di {{total}})",
-      "subtitle": "\"Sonda Socket\" esegue un controllo TCP reale da questo server; \"Invia Batch Test\" verifica l'ingestione end-to-end nelle finestre ML.",
+      "subtitle": "\"Sonda Socket\" esegue un controllo TCP reale da questo server; \"Invia Batch Test\" verifica l'ingestione end-to-end nelle finestre di feature.",
       "filterStatusLabel": "Filtro Stato",
       "filterStatusAria": "Filtra le connessioni macchina per stato",
       "filterAll": "Tutti gli Stati ({{count}})",
@@ -355,7 +355,7 @@
       "probeUnreachableBanner": "{{host}}:{{port}} irraggiungibile ({{code}}): {{message}}",
       "probeRequestFailed": "Richiesta sonda fallita",
       "probeError": "Errore sonda",
-      "batchDispatchedBanner": "Busta di test inviata per {{machineId}} -> accettati={{accepted}} nella run {{runId}}.",
+      "batchDispatchedBanner": "Busta di test inviata per {{machineId}}: accettati={{accepted}} nella run {{runId}}.",
       "batchFailedStatus": "Invio batch fallito ({{status}})",
       "batchFailedError": "Invio batch di test fallito",
       "saveConnectionError": "Impossibile salvare la connessione PLC/contatore.",
@@ -410,7 +410,7 @@
       "grafanaTablesLabel": "Tabelle / Viste:",
       "grafanaDashboardsLabel": "Dashboard:",
       "powerBiTitle": "Power BI DirectQuery e Feed Web API",
-      "powerBiDesc": "Opzione A: connettore PostgreSQL (host:5432, DB machine_logs, vista vw_ba_plant_cost_kpi). Opzione B: Power BI \"Recupera dati → Web\" con filtri PLC parametrizzabili:",
+      "powerBiDesc": "Opzione A: connettore PostgreSQL (host:5432, DB machine_logs, vista vw_ba_plant_cost_kpi). Opzione B: Power BI \"Recupera dati, Web\" con filtri PLC parametrizzabili:",
       "copyUrl": "Copia URL"
     },
     "protocols": {

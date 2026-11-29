@@ -52,9 +52,9 @@ export function SmtpDiagnosticsPanel({
 
   // Test email composer state
   const [testRecipient, setTestRecipient] = useState(smtpConfig.recipients.join(', '));
-  const [testSubject, setTestSubject] = useState('[Industrial Telemetry] SMTP Diagnostic Test');
+  const [testSubject, setTestSubject] = useState('[PLCLake] SMTP diagnostic test');
   const [testBody, setTestBody] = useState(
-    'Diagnostic verification email from Industrial Telemetry Platform.\nVerify delivery, sender identity, and Mailpit capture.'
+    'Diagnostic verification email from PLCLake.\nVerify delivery, sender identity, and Mailpit capture.'
   );
   const [isSending, setIsSending] = useState(false);
   const [lastSendResult, setLastSendResult] = useState<SmtpDiagnosticSendResult | null>(null);

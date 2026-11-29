@@ -887,11 +887,11 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
     method: 'get',
     path: '/api/v1/version',
     tags: ['System & Diagnostics'],
-    summary: 'Centralized platform release version, API contract & build metadata (also mounted at /version)',
-    description: 'Returns the single-source-of-truth platform version from config/app.json alongside optional CI/Docker build SHA and timestamp metadata.',
+    summary: 'Release version, API contract & build metadata (also mounted at /version)',
+    description: 'Returns the release version from config/app.json, with the build SHA and build time of the container image when they are set.',
     responses: {
       200: {
-        description: 'Platform version & deployment metadata',
+        description: 'Release version & deployment metadata',
         content: { 'application/json': { schema: VersionResponseSchema } },
       },
     },
@@ -1006,7 +1006,7 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
     tags: ['PLC Catalog & Output Contract'],
     summary: 'Register or parameterize a PLC profile in the catalog (scope: admin)',
     description:
-      'Creates or updates a PLC / meter specification and its output field contract. Persisted atomically in `.state/plc-catalog.json` and immediately available in Live Simulation, Plant Connections, Edge Auto-Sync, and BA KPI endpoints.',
+      'Creates or updates a PLC / meter specification and its output field contract. Persisted in PostgreSQL when it is active, otherwise in `.state/plc-catalog.json`, and immediately available in Live Simulation, Plant Connections, edge configuration sync, and the BA KPI endpoint.',
     security: allAuthSecurity,
     request: {
       headers: validationModeHeader,
@@ -1054,9 +1054,9 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
     method: 'post',
     path: '/api/v1/catalog/machines/{typeId}/preview-output',
     tags: ['PLC Catalog & Output Contract'],
-    summary: 'Preview parameterized telemetry, ML window, and BA KPI output (scope: read)',
+    summary: 'Preview the telemetry envelope, feature window, and BA KPI output of a PLC profile (scope: read)',
     description:
-      'Generates a sample Common Telemetry Envelope, parameterized ML Feature row (honoring `fields[]`), and BA KPI row based on the chosen PLC catalog definition.',
+      'Generates a sample Common Telemetry Envelope, parameterized feature window row (honoring `fields[]`), and BA KPI row based on the chosen PLC catalog definition.',
     security: allAuthSecurity,
     request: {
       params: z.object({ typeId: z.string() }),
@@ -1096,7 +1096,7 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
     },
     responses: {
       202: {
-        description: 'Batch processed into active ML/BA pipeline',
+        description: 'Batch processed; in permissive mode malformed events are quarantined',
         content: { 'application/json': { schema: IngestBatchResponseSchema } },
       },
       400: { description: 'Validation error', content: { 'application/json': { schema: ApiErrorSchema } } },
@@ -1109,7 +1109,7 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
     method: 'get',
     path: '/api/v1/edge/config',
     tags: ['Ingestion & Edge Gateway'],
-    summary: 'Plug & Play Edge Collector auto-sync configuration',
+    summary: 'Edge gateway configuration sync (connections and settings)',
     description:
       'Polled every 30s by Python `edge_gateway.collector` (`--config-url`) to hot-reload new PLC endpoints configured in the Web Console without restarting containers.',
     security: [{ GatewayBearerAuth: [] }, { GatewayHeaderAuth: [] }],
@@ -1171,7 +1171,7 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
     method: 'put',
     path: '/api/v1/connections/settings',
     tags: ['Plant Connections'],
-    summary: 'Update corporate OT/IT deployment topology & auth policy (scope: admin)',
+    summary: 'Update plant OT/IT deployment topology & auth policy (scope: admin)',
     security: allAuthSecurity,
     request: {
       headers: validationModeHeader,
@@ -1255,7 +1255,7 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
     request: { params: z.object({ id: z.string() }) },
     responses: {
       202: {
-        description: 'Test envelope ingested into active ML/BA run',
+        description: 'Test envelope ingested into the active run',
         content: { 'application/json': { schema: ConnectionTestBatchResponseSchema } },
       },
       404: { description: 'Connection not found', content: { 'application/json': { schema: ApiErrorSchema } } },
@@ -1297,7 +1297,7 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
     method: 'get',
     path: '/api/v1/job/config',
     tags: ['Pipeline Job & ML'],
-    summary: 'Retrieve active Dataset Builder & Lakehouse job policy (scope: read)',
+    summary: 'Retrieve the active Dataset Builder & storage job policy (scope: read)',
     security: allAuthSecurity,
     responses: {
       200: {
@@ -1311,7 +1311,7 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
     method: 'put',
     path: '/api/v1/job/config',
     tags: ['Pipeline Job & ML'],
-    summary: 'Update & persist Dataset Builder and Tiering job policy (scope: admin)',
+    summary: 'Update & persist the Dataset Builder and storage job policy (scope: admin)',
     security: allAuthSecurity,
     request: {
       headers: validationModeHeader,
@@ -1355,7 +1355,7 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
     method: 'get',
     path: '/api/v1/pipeline/runs/latest',
     tags: ['Pipeline Job & ML'],
-    summary: 'Fetch latest run snapshot (ML windows, logs, quarantine, tiering) (scope: read)',
+    summary: 'Fetch latest run snapshot (feature windows, logs, quarantine, tiering) (scope: read)',
     security: allAuthSecurity,
     responses: {
       200: {
@@ -1464,7 +1464,7 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
     },
     responses: {
       200: {
-        description: 'Daily KPI rollup ready for Power BI / Grafana / Controllo di Gestione',
+        description: 'Daily KPI rollup for Power BI and Grafana',
         content: {
           'application/json': { schema: BaKpiResponseSchema },
           'text/csv': { schema: z.string() },
@@ -1834,7 +1834,7 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
     method: 'get',
     path: '/api/v1/audit/logs',
     tags: ['Users, RBAC & Audit Log'],
-    summary: 'Query immutable Audit Log (JSON or CSV) (scope: read)',
+    summary: 'Query the audit log (JSON or CSV) (scope: read)',
     security: allAuthSecurity,
     request: {
       query: z.object({
@@ -1854,7 +1854,7 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
     method: 'get',
     path: '/api/v1/roles/permissions',
     tags: ['Users, RBAC & Audit Log'],
-    summary: 'Get configurable ERP Role Permissions Matrix (menu views & capabilities per role) (scope: read)',
+    summary: 'Get the configurable role permissions matrix (menu views & capabilities per role) (scope: read)',
     security: allAuthSecurity,
     responses: {
       200: { description: 'Role permissions matrix', content: { 'application/json': { schema: z.record(z.string(), z.unknown()) } } },
@@ -1865,7 +1865,7 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
     method: 'put',
     path: '/api/v1/roles/permissions',
     tags: ['Users, RBAC & Audit Log'],
-    summary: 'Update ERP Role Permissions Matrix for operator and viewer roles (admin stays locked to full access) (scope: admin)',
+    summary: 'Update the role permissions matrix for operator and viewer roles (admin stays locked to full access) (scope: admin)',
     security: allAuthSecurity,
     request: {
       body: {

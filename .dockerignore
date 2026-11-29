@@ -22,7 +22,6 @@ secrets
 .github
 .gitlab-ci.yml
 .husky
-.aistudio
 workspace
 .eslintcache
 .cache
