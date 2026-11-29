@@ -46,14 +46,20 @@ COPY --from=builder --chown=node:node /app/dist ./dist
 COPY --from=builder --chown=node:node /app/dist-server ./dist-server
 COPY --from=builder --chown=node:node /app/src/i18n/locales ./src/i18n/locales
 
-# Writable persistent state directory for atomic .state/*.json fallback & master key
+# Writable persistent state directory for atomic .state/*.json fallback & master key.
+# This is the only path the app writes to (plus /tmp): the image runs with a read-only root
+# filesystem in Kubernetes, with /app/.state and /tmp mounted as volumes.
 RUN mkdir -p /app/.state && chown -R node:node /app/.state
 
-USER node
+# Numeric UID:GID of the `node` user, so Kubernetes `runAsNonRoot` can verify the user without
+# resolving names in the image.
+USER 1000:1000
 
 EXPOSE 3000
 
-HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
+# The server listens only after the PostgreSQL bootstrap (up to ~60 s of retries), so failures in
+# the first 90 s do not mark the container unhealthy.
+HEALTHCHECK --interval=15s --timeout=5s --start-period=90s --retries=3 \
   CMD wget -qO- http://127.0.0.1:3000/readyz >/dev/null 2>&1 || exit 1
 
 CMD ["node", "dist-server/server.mjs"]
