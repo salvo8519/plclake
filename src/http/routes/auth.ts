@@ -109,8 +109,18 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
     const { requestId, tier } = getRequestContext(req, res);
     const email = typeof req.body?.email === 'string' ? req.body.email : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
-    const result = await authAuditManager.authenticateLogin(email, password);
-    if (!result) {
+    const outcome = await authAuditManager.authenticateLoginThrottled(email, password);
+    if (outcome.status === 'throttled') {
+      res.setHeader('Retry-After', String(outcome.retryAfterSec));
+      res.status(429).json({
+        error: 'Too many failed attempts for this account; retry later.',
+        retryAfterSec: outcome.retryAfterSec,
+        tier,
+        requestId,
+      });
+      return;
+    }
+    if (outcome.status === 'invalid') {
       res.status(401).json({
         error: 'Invalid email or password.',
         tier,
@@ -118,6 +128,7 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
       });
       return;
     }
+    const { result } = outcome;
     res.json({
       ...result,
       permissions: authAuditManager.getPermissionsForRole(result.user.role),
@@ -336,9 +347,21 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
     let targetOwnerEmail: string | null = null;
     let targetRole: 'admin' | 'operator' | 'viewer' = 'viewer';
     let issuerActor = actor;
+    let issuerRole: 'admin' | 'operator' | 'viewer' | null = null;
 
     if (email && password) {
-      const loginRes = await authAuditManager.authenticateLogin(email, password);
+      const loginOutcome = await authAuditManager.authenticateLoginThrottled(email, password);
+      if (loginOutcome.status === 'throttled') {
+        res.setHeader('Retry-After', String(loginOutcome.retryAfterSec));
+        res.status(429).json({
+          error: 'Too many failed attempts for this account; retry later.',
+          retryAfterSec: loginOutcome.retryAfterSec,
+          tier,
+          requestId,
+        });
+        return;
+      }
+      const loginRes = loginOutcome.status === 'ok' ? loginOutcome.result : null;
       if (!loginRes) {
         logger.warn('security', 'Sandbox API key issuance denied (invalid credentials)', {
           event: 'token.sandbox_denied',
@@ -362,11 +385,11 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
         req.body?.role === 'admin' || req.body?.role === 'operator' || req.body?.role === 'viewer'
           ? req.body.role
           : 'operator';
-      const matchingUser =
-        authAuditManager.listUsers().find((u) => u.active && u.role === requestedRole) ??
-        authAuditManager.listUsers().find((u) => u.id === sessionUser.id);
-      targetOwnerEmail = matchingUser?.email ?? sessionUser.email;
-      targetRole = matchingUser?.role ?? sessionUser.role;
+      // The key belongs to the administrator who asks for it (truthful audit trail); the requested
+      // role only narrows its scopes, so an "operator" sandbox key cannot reach admin routes.
+      targetOwnerEmail = sessionUser.email;
+      targetRole = requestedRole;
+      issuerRole = sessionUser.role;
     } else if (!connectionManager.isAuthEnforced()) {
       // Local dev convenience when API_ENFORCE_AUTH is false: issue bounded 1h sandbox key for requested built-in role
       const requestedRole =
@@ -405,7 +428,7 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
       scopes: roleScopes,
       ownerEmail: targetOwnerEmail,
       createdBy: issuerActor,
-      actorRole: targetRole,
+      actorRole: issuerRole ?? targetRole,
       requestId,
       ttlHours: 1,
       isSandbox: true,

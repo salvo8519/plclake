@@ -18,6 +18,7 @@ import {
 } from './config/runtimeEnv.ts';
 import { MIN_USER_PASSWORD_LENGTH } from './config/passwordPolicy.ts';
 import { logger } from './logger.ts';
+import { LoginThrottle } from './loginThrottle.ts';
 import { atomicWriteJson } from './utils/persistence.ts';
 import {
   buildTokenLifecycleEvent,
@@ -663,6 +664,42 @@ export class AuthAuditManager {
     }
 
     return toPublicUser(target);
+  }
+
+  private readonly loginThrottle = new LoginThrottle();
+
+  /**
+   * Login with per-account throttling: after repeated failures for one email, further attempts
+   * (from any address) are refused with a retry delay before the password is even checked.
+   */
+  async authenticateLoginThrottled(
+    emailInput: string,
+    password: string
+  ): Promise<
+    | { status: 'ok'; result: { token: string; user: UserAccountPublic; expiresAt: string } }
+    | { status: 'invalid' }
+    | { status: 'throttled'; retryAfterSec: number }
+  > {
+    const retryAfterSec = this.loginThrottle.retryAfterSec(emailInput);
+    if (retryAfterSec > 0) {
+      logger.warn('security', 'Login attempt throttled for account', {
+        event: 'auth.login_throttled',
+        email: emailInput.trim().toLowerCase().slice(0, 254),
+        retryAfterSec,
+      });
+      return { status: 'throttled', retryAfterSec };
+    }
+    const result = await this.authenticateLogin(emailInput, password);
+    if (!result) {
+      this.loginThrottle.recordFailure(emailInput);
+      logger.warn('security', 'Login failed', {
+        event: 'auth.login_failed',
+        email: emailInput.trim().toLowerCase().slice(0, 254),
+      });
+      return { status: 'invalid' };
+    }
+    this.loginThrottle.recordSuccess(emailInput);
+    return { status: 'ok', result };
   }
 
   async authenticateLogin(

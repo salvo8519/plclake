@@ -236,4 +236,19 @@ describe('Server-side enforcement of role capabilities', () => {
     const entries = (res.body.logs ?? res.body.entries ?? res.body) as Array<{ action: string }>;
     expect(entries.some((e) => e.action === 'POST /no-such-route')).toBe(false);
   });
+
+  it('issues admin sandbox keys in the name of the admin, narrowed to the requested role', async () => {
+    const res = await request(app)
+      .post('/api/v1/tokens/sandbox')
+      .set({ Authorization: `Bearer ${adminToken}` })
+      .send({ role: 'operator' });
+    expect(res.status).toBe(201);
+    expect(res.body.record.ownerEmail).toBe('admin@plant.local');
+    expect(res.body.record.scopes).not.toContain('admin');
+    const denied = await request(app)
+      .put('/api/v1/job/config')
+      .set({ 'X-API-Key': res.body.token })
+      .send({});
+    expect(denied.status).toBe(403);
+  });
 });
