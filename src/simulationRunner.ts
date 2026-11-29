@@ -119,6 +119,17 @@ const MAX_EVENTS_PER_TICK = 4000;
 const MAX_WINDOW_BUCKETS = 5000;
 const WINDOW_BUCKET_EVICTION_TARGET = Math.floor(MAX_WINDOW_BUCKETS * 0.9);
 const MAX_DEDUP_KEYS = 50_000;
+/** Partition paths kept for display; older paths are forgotten (the snapshot shows the last 120). */
+const MAX_TRACKED_PARTITIONS = 2000;
+/** Bytes of a rejected payload kept in a quarantine record (the hash identifies the full payload). */
+const MAX_QUARANTINE_PAYLOAD_CHARS = 4096;
+/** Events stamped further in the future than this are rejected: clock skew beyond it is a fault. */
+const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
+/** Per-event limits applied in every validation tier. */
+const MAX_ID_LENGTH = 64;
+const MAX_ERROR_CODE_LENGTH = 64;
+const MAX_METRIC_KEYS = 64;
+const MAX_METRIC_KEY_LENGTH = 64;
 
 const DOMAIN_PROFILE_MODES = new Set<string>([
   'mixed',
@@ -126,6 +137,36 @@ const DOMAIN_PROFILE_MODES = new Set<string>([
   'gas-metering',
   'power-generation',
 ]);
+
+/**
+ * Limits applied to every ingested event whatever the validation tier: oversized identifiers,
+ * error codes or metric maps would grow live snapshots without bound, and timestamps far in the
+ * future would move the window-eviction watermark and make later valid events look late.
+ * Returns the quarantine reason, or null when the event is within limits.
+ */
+export function findEnvelopeLimitViolation(
+  obj: Record<string, unknown>,
+  metricsObj: Record<string, unknown> | null,
+  tsMs: number,
+  nowMs: number
+): string | null {
+  if (tsMs > nowMs + MAX_FUTURE_SKEW_MS) return 'timestamp_in_future';
+  for (const key of ['machine_id', 'line_id', 'site_id', 'event_id'] as const) {
+    const value = obj[key];
+    if (typeof value === 'string' && value.length > (key === 'event_id' ? 128 : MAX_ID_LENGTH)) {
+      return `oversized_${key}`;
+    }
+  }
+  if (typeof obj.error_code === 'string' && obj.error_code.length > MAX_ERROR_CODE_LENGTH) {
+    return 'oversized_error_code';
+  }
+  if (metricsObj) {
+    const keys = Object.keys(metricsObj);
+    if (keys.length > MAX_METRIC_KEYS) return 'too_many_metrics';
+    if (keys.some((k) => k.length > MAX_METRIC_KEY_LENGTH)) return 'oversized_metric_key';
+  }
+  return null;
+}
 
 export class SimulationRunManager {
   private runs = new Map<string, InternalRun>();
@@ -422,6 +463,14 @@ export class SimulationRunManager {
         continue;
       }
 
+      const limitViolation = findEnvelopeLimitViolation(obj, metricsObj, tsMs, Date.now());
+      if (limitViolation) {
+        this.recordQuarantine(run, 'http_ingest', limitViolation, rawLine, new Date().toISOString());
+        quarantined += 1;
+        run.totalCallsEmitted += 1;
+        continue;
+      }
+
       const rawTemp = metricsObj ? Number(metricsObj.temp_c) : Number(obj.temp_c);
       if (!Number.isFinite(rawTemp) || rawTemp < -50 || rawTemp > 250) {
         this.recordQuarantine(run, 'http_ingest', 'invalid_or_out_of_range_temp', rawLine, new Date().toISOString());
@@ -683,7 +732,10 @@ export class SimulationRunManager {
         quarantined_at: tsIso,
         source,
         error_reason: reason,
-        raw_payload: payload,
+        raw_payload:
+          payload.length > MAX_QUARANTINE_PAYLOAD_CHARS
+            ? `${payload.slice(0, MAX_QUARANTINE_PAYLOAD_CHARS)}... [truncated, ${payload.length} chars]`
+            : payload,
       });
       if (run.quarantineRecords.length > MAX_QUARANTINE_DISPLAY) {
         run.quarantineRecords.length = MAX_QUARANTINE_DISPLAY;
@@ -922,7 +974,14 @@ export class SimulationRunManager {
           : layout === 'dt/hour/machine_id'
           ? `dt=${dt}/hour=${hourPart}/machine_id=${evt.machine_id}/part-00000.parquet`
           : `dt=${dt}/machine_id=${evt.machine_id}/part-00000.parquet`;
-      run.partitionSet.add(partPath);
+      if (!run.partitionSet.has(partPath)) {
+        run.partitionSet.add(partPath);
+        if (run.partitionSet.size > MAX_TRACKED_PARTITIONS) {
+          // Sets iterate in insertion order: drop the oldest path.
+          const oldest = run.partitionSet.values().next().value;
+          if (oldest !== undefined) run.partitionSet.delete(oldest);
+        }
+      }
     }
 
     const isIgnoredError =
