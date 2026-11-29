@@ -298,12 +298,27 @@ export const OnPremDeployBundleSchema = z
   })
   .openapi('OnPremDeployBundle');
 
+// Network settings are copied into the generated on-prem install script and edge env file, so
+// every tier enforces single-line values from a restricted character set: a value must never be
+// able to inject a shell command or an extra environment variable.
+const SITE_NAME_REGEX = /^[\p{L}\p{N} ._()-]+$/u;
+const IPV4_CIDR_REGEX =
+  /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}\/(3[0-2]|[12]?\d)$/;
+const IPV6_CIDR_REGEX = /^[0-9a-fA-F:]{2,39}\/(12[0-8]|1[01]\d|[1-9]?\d)$/;
+const SAFE_URL_REGEX = /^https?:\/\/[A-Za-z0-9._~:/?#@!&+,;=%[\]-]+$/;
+const SiteNameField = z.string().min(2).max(80).regex(SITE_NAME_REGEX, 'Letters, digits, spaces and . _ ( ) - only');
+const PlantCidrField = z
+  .string()
+  .max(64)
+  .refine((v) => IPV4_CIDR_REGEX.test(v) || IPV6_CIDR_REGEX.test(v), 'Expected an IPv4 or IPv6 CIDR');
+const IngestUrlField = z.string().url().max(200).regex(SAFE_URL_REGEX, 'Expected a plain http(s) URL');
+
 export const NetworkSettingsStrictSchema = z
   .object({
     topologyMode: z.enum(TOPOLOGIES),
-    siteName: z.string().min(2).max(80),
-    plantVlanCidr: z.string().min(4).max(64),
-    ingestApiUrl: z.string().url().max(200),
+    siteName: SiteNameField,
+    plantVlanCidr: PlantCidrField,
+    ingestApiUrl: IngestUrlField,
     requireGatewayToken: z.boolean(),
     spoolMaxMb: z.union([z.literal(256), z.literal(1024), z.literal(4096)]),
   })
@@ -313,13 +328,12 @@ export const NetworkSettingsStrictSchema = z
 export const NetworkSettingsPermissiveSchema = z
   .object({
     topologyMode: z.enum(TOPOLOGIES).optional(),
-    siteName: z.string().max(80).optional(),
-    plantVlanCidr: z.string().max(64).optional(),
-    ingestApiUrl: z.string().max(200).optional(),
+    siteName: SiteNameField.optional(),
+    plantVlanCidr: PlantCidrField.optional(),
+    ingestApiUrl: IngestUrlField.optional(),
     requireGatewayToken: z.boolean().optional(),
     spoolMaxMb: z.coerce.number().optional(),
-  })
-  .passthrough();
+  });
 
 export const PlcExtraChannelSchema = z
   .object({
