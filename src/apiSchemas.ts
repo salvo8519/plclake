@@ -55,11 +55,11 @@ export function getOpenApiLocale(lang?: string | null): OpenApiLocaleBundle {
 
 export type ValidationTier = 'permissive' | 'strict';
 
-const PROTOCOLS = ['opcua', 'modbus-tcp', 'mqtt-sparkplug', 'http-rest-meter'] as const;
-const TOPOLOGIES = ['on-premise-lan', 'site-to-site-vpn', 'edge-gateway-push'] as const;
-const AUTH_MODES = ['anonymous', 'username-password', 'x509-cert', 'bearer-token'] as const;
-const DOMAINS = ['manufacturing', 'gas-metering', 'power-generation'] as const;
-const BA_FORMULAS = [
+export const PROTOCOLS = ['opcua', 'modbus-tcp', 'mqtt-sparkplug', 'http-rest-meter'] as const;
+export const TOPOLOGIES = ['on-premise-lan', 'site-to-site-vpn', 'edge-gateway-push'] as const;
+export const AUTH_MODES = ['anonymous', 'username-password', 'x509-cert', 'bearer-token'] as const;
+export const DOMAINS = ['manufacturing', 'gas-metering', 'power-generation'] as const;
+export const BA_FORMULAS = [
   'oee_cycle_count',
   'gas_nm3_integration',
   'energy_kwh_integration',
@@ -564,16 +564,16 @@ export const JobConfigResponseSchema = z
 
 export const TelemetryEnvelopeStrictSchema = z
   .object({
-    event_id: z.string().min(1).max(128).optional(),
-    timestamp: z.string().datetime({ offset: true }),
-    machine_id: z.string().min(1).max(64),
-    line_id: z.string().min(1).max(64),
-    machine_type: z.string().min(2).max(48).regex(SLUG_ID_REGEX),
-    site_id: z.string().min(1).max(64).optional(),
-    domain: z.enum(DOMAINS).optional(),
-    state: z.enum(['IDLE', 'RUNNING', 'DEGRADED', 'FAULT', 'MAINTENANCE']),
-    level: z.enum(['INFO', 'WARN', 'ERROR']).optional(),
-    error_code: z.string().max(64).nullable().optional(),
+    event_id: z.string().min(1).max(128).optional().openapi({ description: 'Identifier of the event, set by the sender.' }),
+    timestamp: z.string().datetime({ offset: true }).openapi({ description: 'Time of the reading, ISO 8601 with a UTC offset.' }),
+    machine_id: z.string().min(1).max(64).openapi({ description: 'Identifier of the machine.' }),
+    line_id: z.string().min(1).max(64).openapi({ description: 'Identifier of the production line.' }),
+    machine_type: z.string().min(2).max(48).regex(SLUG_ID_REGEX).openapi({ description: 'Type of the machine: a type id of the PLC catalog.' }),
+    site_id: z.string().min(1).max(64).optional().openapi({ description: 'Identifier of the plant site.' }),
+    domain: z.enum(DOMAINS).optional().openapi({ description: 'Industrial domain of the machine.' }),
+    state: z.enum(['IDLE', 'RUNNING', 'DEGRADED', 'FAULT', 'MAINTENANCE']).openapi({ description: 'State of the machine at the time of the reading.' }),
+    level: z.enum(['INFO', 'WARN', 'ERROR']).optional().openapi({ description: 'Severity of the event.' }),
+    error_code: z.string().max(64).nullable().optional().openapi({ description: 'Error code reported by the machine, if any.' }),
     metrics: z
       .object({
         temp_c: z.number().min(-50).max(250),
@@ -581,7 +581,8 @@ export const TelemetryEnvelopeStrictSchema = z
       .catchall(z.number())
       .refine((m) => Object.keys(m).length <= 64 && Object.keys(m).every((k) => k.length <= 64), {
         message: 'At most 64 metrics per event, keys up to 64 characters.',
-      }),
+      })
+      .openapi({ description: 'Numeric readings by channel name; temp_c (degrees Celsius) is required. At most 64 metrics, keys up to 64 characters.' }),
   })
   .strict()
   .openapi('TelemetryEnvelopeStrict');
@@ -1365,6 +1366,35 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
   });
 
   registry.registerPath({
+    method: 'get',
+    path: '/api/v1/pipeline/runs/{id}',
+    tags: ['Pipeline Job & ML'],
+    summary: 'Fetch a run snapshot by id (scope: read)',
+    security: allAuthSecurity,
+    request: { params: z.object({ id: z.string() }) },
+    responses: {
+      200: { description: 'Run snapshot', content: { 'application/json': { schema: LiveRunSnapshotSchema } } },
+      404: { description: 'Simulation run not found', content: { 'application/json': { schema: ApiErrorSchema } } },
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/pipeline/runs/{id}/stream',
+    tags: ['Pipeline Job & ML'],
+    summary: 'Stream run snapshots as Server-Sent Events (scope: read)',
+    description:
+      'Each event carries a full run snapshot as JSON in its `data` field; the stream ends when the run completes or stops. Comment lines keep the connection alive every 15 seconds.',
+    security: allAuthSecurity,
+    request: { params: z.object({ id: z.string() }) },
+    responses: {
+      200: { description: 'Server-Sent Events stream of run snapshots', content: { 'text/event-stream': { schema: z.string() } } },
+      404: { description: 'Simulation run not found', content: { 'application/json': { schema: ApiErrorSchema } } },
+      503: { description: 'Too many open live streams; retry later (Retry-After header)', content: { 'application/json': { schema: ApiErrorSchema } } },
+    },
+  });
+
+  registry.registerPath({
     method: 'post',
     path: '/api/v1/pipeline/runs/{id}/pause',
     tags: ['Pipeline Job & ML'],
@@ -1498,6 +1528,67 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
   });
 
   registry.registerPath({
+    method: 'delete',
+    path: '/api/v1/alerts/rules/{id}',
+    tags: ['Notifications & Alerts (SMTP / Mailpit & Webhook)'],
+    summary: 'Delete a telemetry threshold alert rule (scope: admin)',
+    security: allAuthSecurity,
+    request: { params: z.object({ id: z.string() }) },
+    responses: {
+      200: { description: 'Alert rule deleted', content: { 'application/json': { schema: z.record(z.string(), z.unknown()) } } },
+      404: { description: 'Alert rule not found', content: { 'application/json': { schema: ApiErrorSchema } } },
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/alerts/events/{id}/ack',
+    tags: ['Notifications & Alerts (SMTP / Mailpit & Webhook)'],
+    summary: 'Acknowledge an alert event with an optional note (scope: admin)',
+    security: allAuthSecurity,
+    request: {
+      params: z.object({ id: z.string() }),
+      body: { required: false, content: { 'application/json': { schema: z.object({ note: z.string().optional() }) } } },
+    },
+    responses: {
+      200: { description: 'Updated event and alert state', content: { 'application/json': { schema: z.record(z.string(), z.unknown()) } } },
+      404: { description: 'Alert event not found', content: { 'application/json': { schema: ApiErrorSchema } } },
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/alerts/events/{id}/unack',
+    tags: ['Notifications & Alerts (SMTP / Mailpit & Webhook)'],
+    summary: 'Reopen an acknowledged alert event with an optional reason (scope: admin)',
+    security: allAuthSecurity,
+    request: {
+      params: z.object({ id: z.string() }),
+      body: { required: false, content: { 'application/json': { schema: z.object({ reason: z.string().optional() }) } } },
+    },
+    responses: {
+      200: { description: 'Updated event and alert state', content: { 'application/json': { schema: z.record(z.string(), z.unknown()) } } },
+      404: { description: 'Alert event not found', content: { 'application/json': { schema: ApiErrorSchema } } },
+    },
+  });
+
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/v1/alerts/events/{id}/note',
+    tags: ['Notifications & Alerts (SMTP / Mailpit & Webhook)'],
+    summary: 'Update the operator note of an alert event (scope: admin)',
+    security: allAuthSecurity,
+    request: {
+      params: z.object({ id: z.string() }),
+      body: { required: true, content: { 'application/json': { schema: z.object({ note: z.string() }) } } },
+    },
+    responses: {
+      200: { description: 'Updated event and alert state', content: { 'application/json': { schema: z.record(z.string(), z.unknown()) } } },
+      404: { description: 'Alert event not found', content: { 'application/json': { schema: ApiErrorSchema } } },
+    },
+  });
+
+  registry.registerPath({
     method: 'post',
     path: '/api/v1/alerts/test-channel',
     tags: ['Notifications & Alerts (SMTP / Mailpit & Webhook)'],
@@ -1565,7 +1656,7 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
     method: 'get',
     path: '/api/v1/alerts/mailpit/status',
     tags: ['Notifications & Alerts (SMTP / Mailpit & Webhook)'],
-    summary: 'Query Mailpit API connection status, queue depth, and runtime stats (scope: read)',
+    summary: 'Query Mailpit API connection status, queue depth, and runtime stats (scope: admin)',
     security: allAuthSecurity,
     request: {
       query: z.object({
@@ -1582,7 +1673,7 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
     method: 'get',
     path: '/api/v1/alerts/mailpit/messages',
     tags: ['Notifications & Alerts (SMTP / Mailpit & Webhook)'],
-    summary: 'Query captured test emails from Mailpit REST API (scope: read)',
+    summary: 'Query captured test emails from Mailpit REST API (scope: admin)',
     security: allAuthSecurity,
     request: {
       query: z.object({
@@ -1601,7 +1692,7 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
     method: 'get',
     path: '/api/v1/alerts/mailpit/messages/{id}',
     tags: ['Notifications & Alerts (SMTP / Mailpit & Webhook)'],
-    summary: 'Inspect a single Mailpit message body, HTML, and headers (scope: read)',
+    summary: 'Inspect a single Mailpit message body, HTML, and headers (scope: admin)',
     security: allAuthSecurity,
     request: {
       params: z.object({ id: z.string() }),
@@ -1631,6 +1722,28 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
   // Users, RBAC & Audit Log
   registry.registerPath({
     method: 'post',
+    path: '/api/v1/auth/logout',
+    tags: ['Users, RBAC & Audit Log'],
+    summary: 'Revoke the current session token',
+    security: allAuthSecurity,
+    responses: {
+      200: { description: 'Whether a session was revoked', content: { 'application/json': { schema: z.object({ revoked: z.boolean() }) } } },
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/auth/me',
+    tags: ['Users, RBAC & Audit Log'],
+    summary: 'Current session user, auth enforcement flag and role permissions',
+    security: allAuthSecurity,
+    responses: {
+      200: { description: 'Session user (or null), whether authentication is enforced, and the permissions that apply', content: { 'application/json': { schema: z.record(z.string(), z.unknown()) } } },
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
     path: '/api/v1/auth/login',
     tags: ['Users, RBAC & Audit Log'],
     summary: 'Authenticate operator with email & password to issue revocable session token',
@@ -1654,7 +1767,7 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
     method: 'get',
     path: '/api/v1/users',
     tags: ['Users, RBAC & Audit Log'],
-    summary: 'List RBAC operator accounts (scope: read)',
+    summary: 'List RBAC operator accounts (scope: admin)',
     security: allAuthSecurity,
     responses: {
       200: { description: 'User list', content: { 'application/json': { schema: z.record(z.string(), z.unknown()) } } },
@@ -1684,6 +1797,36 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
     },
     responses: {
       201: { description: 'User created', content: { 'application/json': { schema: z.record(z.string(), z.unknown()) } } },
+    },
+  });
+
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/v1/users/{id}',
+    tags: ['Users, RBAC & Audit Log'],
+    summary: 'Update the role, status, name or password of a user (scope: admin)',
+    security: allAuthSecurity,
+    request: {
+      params: z.object({ id: z.string() }),
+      body: {
+        required: true,
+        content: {
+          'application/json': {
+            schema: z.object({
+              role: z.enum(['admin', 'operator', 'viewer']).optional(),
+              active: z.boolean().optional(),
+              fullName: z.string().optional(),
+              password: z.string().optional(),
+            }),
+          },
+        },
+      },
+    },
+    responses: {
+      200: { description: 'Updated user and user list', content: { 'application/json': { schema: z.record(z.string(), z.unknown()) } } },
+      400: { description: 'Invalid user update', content: { 'application/json': { schema: ApiErrorSchema } } },
+      403: { description: 'Only administrators can update user accounts', content: { 'application/json': { schema: ApiErrorSchema } } },
+      404: { description: 'User not found', content: { 'application/json': { schema: ApiErrorSchema } } },
     },
   });
 
@@ -1747,7 +1890,7 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
     method: 'get',
     path: '/api/v1/tokens',
     tags: ['Users, RBAC & Audit Log'],
-    summary: 'List managed API keys and usage telemetry (secrets never returned) (scope: read)',
+    summary: 'List managed API keys and usage telemetry (secrets never returned) (scope: admin)',
     description:
       'Returns metadata, scopes, expiration, last-used IP, and call counters for all issued `pat_live_...` API keys. Plaintext keys are never stored; only AES-256-GCM encrypted SHA-256 hashes persist at rest.',
     security: allAuthSecurity,

@@ -57,7 +57,7 @@ export interface StorageHealthStatus {
   lastError: string | null;
 }
 
-const BOOTSTRAP_DDL = `
+export const BOOTSTRAP_DDL = `
 CREATE TABLE IF NOT EXISTS control_plane_state (
   state_key TEXT PRIMARY KEY,
   payload_json JSONB NOT NULL,
