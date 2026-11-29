@@ -11,6 +11,10 @@ coverage
 .env
 .env.*
 !.env.example
+secrets
+*.pem
+*.key
+*.crt
 
 # VCS, IDE & tooling metadata
 .git
@@ -21,6 +25,10 @@ coverage
 .aistudio
 workspace
 .eslintcache
+.cache
+.claude
+.vscode
+.idea
 *.tsbuildinfo
 .DS_Store
 *.log
