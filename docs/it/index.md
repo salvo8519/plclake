@@ -1,30 +1,118 @@
 ---
+hide:
+  - navigation
+  - toc
 source: index.md
-source_hash: f03ba2541c15
+source_hash: ae543c9360ad
 ---
-# PLCLake — Industrial Telemetry & ML Lakehouse
+<div class="pl-hero" markdown>
 
-Piattaforma industriale **On-Premise / Hybrid Ready** per l'acquisizione telemetrica da PLC e contatori industriali (Manufacturing, Gas Metering, Power Generation), la trasformazione incrementale in Feature Mart per Machine Learning & Business Analytics e la pubblicazione verso **Grafana** e **Power BI**.
+![PLCLake](assets/brand/mark.svg){ width="96" }
 
----
+# PLCLake
 
-## Pilastri Progettuali
+<p class="pl-tagline">Raccogliere e catalogare i dati dei PLC.</p>
 
-| Pilastro | Scelta Tecnica | Beneficio per IT, OT e Controllo di Gestione |
-| :--- | :--- | :--- |
-| **Zero Over-Engineering** | Python + DuckDB + Parquet + PostgreSQL 16 + Garage S3 | Stack moderno, standard industriale, costi infrastrutturali minimi, zero cluster Kafka/Spark da mantenere in impianto. |
-| **Separazione Hot / Cold** | PostgreSQL partizionato per data (`dt`) + S3 Parquet ZSTD compattato | Query BI e Grafana istantanee sugli ultimi 90 giorni; storico pluriennale compresso 8–12x pronto per Big Data / Databricks / Fabric. |
-| **Catalogo PLC Dinamico** | Registro persistente `/api/v1/catalog/machines` con 8 preset + profili custom | Output parametrizzabile per famiglia di PLC (Siemens, Rockwell, CNC, Gas, Power) con canali extra e formule BA configurabili. |
-| **Plug & Play in Rete Aziendale** | Edge Collector con SQLite WAL Spool + Auto-Sync via HTTP | Zero perdita dati in caso di caduta VPN/WAN; aggiunta di nuovi PLC dalla Console Web senza riavviare container. |
-| **Governance API-First & Sicurezza** | <!-- BEGIN GENERATED: api-operation-count -->60<!-- END GENERATED --> operazioni OpenAPI 3.1 da Zod + `X-API-Key` gestite (`pat_live_...`) + Audit Subscriber + 10 viste RBAC | Contratti tipizzati, hash cifrati AES-256-GCM, tracciamento automatico `SecretManagement` → `AuditLogSystem`, viste Utenti e Ruoli separate e Scalar bilingue interattivo. |
+<p class="pl-promise">Dalle macchine del reparto alla console, a SQL, Grafana, Power BI e ai dataset.</p>
 
----
+PLCLake è un connettore open source per gli stabilimenti industriali. Un edge gateway legge
+PLC e contatori via OPC UA, Modbus TCP, MQTT e HTTP; la piattaforma valida ogni lettura, la
+cataloga per tipo di macchina, la aggrega in finestre temporali e la rende disponibile alle
+persone e agli strumenti che ne hanno bisogno.
 
-## Come Navigare Questa Documentazione
+[Installare PLCLake](getting-started/installation.md){ .md-button .md-button--primary }
+[Come funziona](concepts/architecture.md){ .md-button }
 
-1. **[Topologia OT/IT & Edge Gateway](concepts/ot-it-topology.md)** — Come connettersi ai PLC aziendali via LAN diretta, VPN Site-to-Site o Edge Push.
-2. **[Hot/Cold Lakehouse & Big Data](concepts/hot-cold-storage.md)** — Partizionamento, compattazione DuckDB, svecchiamento partizioni e compatibilità con ecosistemi Enterprise.
-3. **[Catalogo PLC & Output Parametrizzabile](data/catalog.md)** — Come registrare nuovi PLC, definire canali extra e selezionare i campi di output.
-4. **[Giorno 1: PLC -> Grafana & Power BI](data/bi-grafana-power-bi.md)** — Checklist operativa pronta all'uso per collegare dashboard Grafana e modelli Power BI.
-6. **[Auth Multi-Scope, API Key & Hardening](concepts/security-model.md)** — Chiavi `X-API-Key` gestite (`pat_live_...`), chiavi di servizio (`adm_live_`, `bi_live_`, `gw_live_`), crittografia AES-256-GCM / `scrypt`, eventi audit automatici e hardening di rete.
-7. **[API Reference & Scalar OpenAPI 3.1](reference/api.md)** — Specifica interattiva bilingue con rilascio chiavi sandbox 1h tracciate in audit.
+</div>
+
+!!! note "Stato"
+    Versione <!-- BEGIN GENERATED: version -->1.1.0<!-- END GENERATED -->, per uno
+    stabilimento su un server. La piattaforma gira in una sola replica; il supporto a più
+    repliche è il punto aperto della
+    [roadmap](https://salvo8519.github.io/plclake/project/roadmap/). PLCLake legge i dati e
+    non comanda mai una macchina: vedi le [avvertenze](disclaimer.md).
+
+<div class="grid cards pl-features" markdown>
+
+-   __Un solo gateway per la rete di stabilimento__
+
+    ---
+
+    L'edge gateway interroga dispositivi OPC UA, Modbus TCP, MQTT (JSON) e HTTP, conserva le
+    letture in un buffer locale quando la rete non è disponibile e le invia con un'unica
+    connessione in uscita. Nessuna porta in ingresso viene aperta verso le macchine.
+
+    [Topologia OT/IT](concepts/ot-it-topology.md)
+
+-   __Ogni lettura controllata__
+
+    ---
+
+    Le letture seguono un unico envelope. Quelle non valide vanno in quarantena con una
+    motivazione, e ogni invio riporta quante letture sono state accettate, deduplicate, messe
+    in quarantena o arrivate troppo tardi.
+
+    [L'envelope di telemetria](concepts/telemetry-envelope.md)
+
+-   __Un catalogo delle vostre macchine__
+
+    ---
+
+    Ogni tipo di macchina dichiara canali, unità di misura e soglie. Otto tipi sono
+    predefiniti; gli altri si aggiungono dalla console, senza codice.
+
+    [Catalogo PLC](data/catalog.md)
+
+-   __Dati pronti all'uso__
+
+    ---
+
+    Le letture diventano finestre di feature per macchina in PostgreSQL, con viste SQL
+    giornaliere e mensili, API REST con export CSV, dashboard Grafana di partenza e un
+    collegamento Power BI.
+
+    [Panoramica dei dati](data/overview.md)
+
+-   __Alert e console live__
+
+    ---
+
+    Gli operatori seguono le macchine in tempo reale e ricevono alert a soglia via e-mail o
+    webhook firmato. Accessi e modifiche di configurazione finiscono nel registro di audit.
+
+    [Esercizio](guides/operations.md)
+
+-   __Sicuro per impostazione in produzione__
+
+    ---
+
+    Ruoli applicati dal server, chiavi API con scope, segreti cifrati e una modalità di
+    produzione che non si avvia con impostazioni non sicure.
+
+    [Modello di sicurezza](concepts/security-model.md)
+
+</div>
+
+## A chi si rivolge
+
+| Chi siete | Cosa ottenete | Da dove partire |
+| --- | --- | --- |
+| Responsabile di produzione o IT | Un quadro chiaro di cosa raccoglie PLCLake, dove gira, quanto costa gestirlo e quali sono i suoi limiti | [Architettura](concepts/architecture.md), [archivio hot e cold](concepts/hot-cold-storage.md), [modello di sicurezza](concepts/security-model.md) |
+| Installatore o system integrator | Requisiti, installazione on-premise o su Kubernetes, configurazione dell'edge gateway, backup, aggiornamento e risoluzione dei problemi | [Installazione](getting-started/installation.md), [installazione on-premise](guides/deploy-on-premise.md), [edge gateway](guides/edge-gateway.md) |
+| Amministratore o operatore | Utenti e ruoli, connessioni di impianto, alert, catalogo e console live | [Avvio rapido](getting-started/quickstart.md), [chiavi API e utenti](guides/api-keys-and-users.md), [connessioni di impianto](guides/plant-connections.md) |
+| Analista o tecnico BI | Dove sono i dati, come estrarli, incrociarli con altre fonti e usarli in Grafana, Power BI o nei dataset | [Panoramica dei dati](data/overview.md), [estrazione](data/extraction.md), [Grafana e Power BI](data/bi-grafana-power-bi.md) |
+
+## Cosa si ottiene dal primo giorno
+
+- Una piattaforma funzionante con una simulazione integrata, per esplorare console, alert,
+  viste SQL e dashboard prima di collegare qualsiasi PLC.
+- Un percorso verso la prima macchina reale: registrare una connessione nella console,
+  scaricare il kit di installazione dell'edge gateway, avviarlo su un host della rete di
+  stabilimento (l'immagine del gateway si costruisce da questo repository) e vedere arrivare
+  le letture.
+- Dati leggibili dagli strumenti di BI: una tabella PostgreSQL, due viste SQL e un'API con
+  export CSV.
+
+PLCLake non fornisce il lavoro di progetto: la scelta degli indicatori, il modello dati dei
+report e le integrazioni con sistemi ERP o MES dipendono da ogni stabilimento e restano a chi
+lo conosce.

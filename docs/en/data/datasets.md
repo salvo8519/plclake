@@ -1,3 +1,109 @@
-# Export datasets for analytics and machine learning
+# Datasets
 
-<!-- content: owner TBD -->
+Feature windows exported as files, for analytics and machine learning: a CSV or Parquet export
+of the PostgreSQL table, or the Parquet partitions written by the optional dataset builder kit.
+For data scientists and analysts who work in Python, DuckDB or similar tools.
+
+## What a dataset row is
+
+One row per machine and window, with the columns of `ml_machine_features` described in the
+[dataset schema](../reference/dataset-schema.md): window statistics of the channels, fault and
+state counts, `is_anomalous_window` (the window itself) and `will_fail_next_window` (the
+anomaly flag of the same machine one to three windows later, set by **Anti-Leakage Lead
+Horizon** in Job Configuration). The label is empty for the last windows, whose future is not known yet: drop
+those rows before training.
+
+`dataset_version` is a label, not a schema version: the columns are the same for every value.
+Change it (**Dataset Schema Version** in Job Configuration) whenever you change the window
+length, the horizon or the thresholds, so that rows computed with different settings can be told
+apart. These settings are read when the server starts the run that receives the plant data, so
+they apply after the next restart of the server; rows already written keep their label.
+
+## Export from PostgreSQL
+
+The simplest dataset is a query on the feature table. With `psql` and the read-only role (see
+[Grafana and Power BI](bi-grafana-power-bi.md#a-read-only-role-for-bi)):
+
+```bash
+psql "host=<db host> dbname=plclake_telemetry user=plclake_bi_ro" \
+  -c "\copy (SELECT * FROM ml_machine_features WHERE dt >= '2026-11-01') TO 'features.csv' WITH (FORMAT csv, HEADER)"
+```
+
+To convert it to Parquet with DuckDB:
+
+```sql
+COPY (SELECT * FROM read_csv('features.csv')) TO 'features.parquet' (FORMAT parquet);
+```
+
+`custom_metrics_json` arrives as text; parse it in your tool if you need the extra channels.
+
+## The dataset builder kit
+
+`project_repo/machine-logs-ml-pipeline` contains an optional, separate kit for teams that want
+Parquet files and the raw readings:
+
+- its edge gateway writes every reading to local JSONL files (it does not push to the PLCLake
+  server);
+- the dataset builder reads them incrementally every 30 seconds, quarantines invalid lines,
+  computes the same windows (5 minutes, label horizon 1) and writes Parquet partitions;
+- it uploads the partitions to an S3-compatible bucket (Garage, `machine-ml-cold`) and writes the
+  rows to its own PostgreSQL database (`machine_logs`).
+
+Install it with `deploy/on-premise/install-onprem.sh` from the kit folder: the script generates
+the secrets into `deploy/on-premise/.env` and starts the stack. Configuring its gateway is
+described in the [edge gateway guide](../guides/edge-gateway.md).
+
+### Partition layouts
+
+Set with `BUILDER_PARTITION_LAYOUT` in the `.env` of the kit:
+
+| Layout | Path of a file | Notes |
+| --- | --- | --- |
+| `domain/dt` (default) | `domain=<domain>/dt=<YYYY-MM-DD>/part-compacted-00000.parquet` | The kit compacts the batches of a partition into one file per cycle |
+| `dt/machine_id` | `dt=<YYYY-MM-DD>/machine_id=<id>/part-00000.parquet` | One file per machine and day, merged on each cycle |
+
+Files are written with ZSTD compression (`BUILDER_PARQUET_COMPRESSION`: `zstd`, `snappy` or
+`gzip`) under `/var/log/machines/ml_dataset` in the builder container, and uploaded under the
+prefix `lakehouse/<dataset version>/` of the bucket (`v1` unless the builder is started with
+`--dataset-version`). The Parquet columns are those of `ml_machine_features` without
+`custom_metrics_json`, `site_id` and `updated_at`.
+
+To copy the files from the container:
+
+```bash
+docker cp plant-dataset-builder:/var/log/machines/ml_dataset ./ml_dataset
+```
+
+!!! note "Status"
+    The partition layout, Parquet compression and cold storage settings of **Job
+    Configuration** in the console do not write files: they describe the paths shown in the
+    live view. Parquet files are written only by the dataset builder kit.
+
+## Load the data
+
+DuckDB reads both layouts and turns the partition folders back into columns:
+
+```python
+import duckdb
+
+features = duckdb.sql("""
+    SELECT *
+    FROM read_parquet('ml_dataset/**/*.parquet', hive_partitioning = true)
+    WHERE will_fail_next_window IS NOT NULL
+""").df()
+```
+
+With pandas alone (pyarrow engine), read the `dt/machine_id` layout or a single CSV export:
+
+```python
+import pandas as pd
+
+features = pd.read_parquet("ml_dataset")          # dt/machine_id layout
+features = pd.read_csv("features.csv", parse_dates=["window_start"])
+```
+
+For the compacted `domain/dt` layout use DuckDB: the compacted files also contain the `domain`
+and `dt` columns, which pandas refuses to merge with the partition folders of the same name.
+
+Split training and test sets by time (for example by `dt`), not at random: consecutive windows
+of the same machine are strongly correlated.

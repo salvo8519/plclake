@@ -1,6 +1,14 @@
 # Dataset schema
 
-<!-- content: owner TBD -->
+The shape of the data at each stage: the telemetry envelope that carries one reading, the
+`ml_machine_features` table of feature windows in PostgreSQL, and the SQL views built on it for
+BI. For analysts, BI technicians and integrators who query or export the data.
+
+## Telemetry envelope
+
+One reading of one machine, as sent to `POST /api/v1/ingest/batch` by the edge gateway or another
+sender. The table follows the strict schema; what the permissive tier also accepts and what
+happens to invalid readings is described in [The telemetry envelope](../concepts/telemetry-envelope.md).
 
 <!-- BEGIN GENERATED: telemetry-envelope -->
 
@@ -20,54 +28,73 @@
 
 <!-- END GENERATED -->
 
+## Feature table
+
+`ml_machine_features` holds one row per machine and window, keyed by `dt`, `machine_id`,
+`window_start` and `window_minutes`. The server writes it from the live run when `DATABASE_URL`
+is set, and the dataset builder of the edge gateway kit can write to it as well (`PG_DSN`).
+Rows are written with an upsert on this key, so a window can be written again, for example when
+`will_fail_next_window` becomes known; `updated_at` records the last write. `p95` in a column
+name is the 95th percentile in the window. Exporting the table as a dataset is described in
+[Datasets](../data/datasets.md).
+
 <!-- BEGIN GENERATED: feature-table -->
 
 | Column | Type | Primary key | Nullable | Default | Description |
 | --- | --- | --- | --- | --- | --- |
-| `machine_id` | TEXT | yes | no |  |  |
-| `window_start` | TIMESTAMPTZ | yes | no |  |  |
-| `window_minutes` | INTEGER | yes | no |  |  |
-| `dt` | DATE | yes | no |  |  |
-| `line_id` | TEXT |  | no |  |  |
-| `machine_type` | TEXT |  | no |  |  |
-| `domain` | TEXT |  | no | `'manufacturing'` |  |
-| `sample_count` | INTEGER |  | no |  |  |
-| `valid_sample_ratio` | DOUBLE PRECISION |  | no |  |  |
-| `primary_metric_name` | TEXT |  | no | `'cycle_ms'` |  |
-| `primary_metric_unit` | TEXT |  | no | `'ms'` |  |
-| `primary_metric_mean` | DOUBLE PRECISION |  | no | `0` |  |
+| `machine_id` | TEXT | yes | no |  | Machine identifier, as sent in the telemetry envelope (the machine id of the connection in Plant Connections). |
+| `window_start` | TIMESTAMPTZ | yes | no |  | Start of the aggregation window, in UTC, aligned to window_minutes. |
+| `window_minutes` | INTEGER | yes | no |  | Length of the window in minutes (1, 5 or 15, from the job configuration). |
+| `dt` | DATE | yes | no |  | UTC calendar date of window_start. |
+| `line_id` | TEXT |  | no |  | Production line of the machine (line-01 when the event has none). |
+| `machine_type` | TEXT |  | no |  | PLC catalog type id of the machine. |
+| `domain` | TEXT |  | no | `'manufacturing'` | Industrial domain, taken from the catalog profile of machine_type. |
+| `sample_count` | INTEGER |  | no |  | Readings accepted in the window, after validation and deduplication. |
+| `valid_sample_ratio` | DOUBLE PRECISION |  | no |  | sample_count divided by the samples expected in the window, at most 1. The expected count comes from the sampling interval of the live run, not from the poll interval of the connection. |
+| `primary_metric_name` | TEXT |  | no | `'cycle_ms'` | Primary channel of the catalog profile (for example cycle_ms, flow_nm3_h, power_kw). |
+| `primary_metric_unit` | TEXT |  | no | `'ms'` | Unit of the primary channel. |
+| `primary_metric_mean` | DOUBLE PRECISION |  | no | `0` | Mean of the primary channel in the window. |
 | `primary_metric_p95` | DOUBLE PRECISION |  | no | `0` |  |
-| `primary_metric_max` | DOUBLE PRECISION |  | no | `0` |  |
-| `secondary_metric_name` | TEXT |  | no | `'vibration_mm_s'` |  |
-| `secondary_metric_unit` | TEXT |  | no | `'mm/s'` |  |
-| `secondary_metric_mean` | DOUBLE PRECISION |  | no | `0` |  |
-| `temp_mean` | DOUBLE PRECISION |  | no |  |  |
-| `temp_max` | DOUBLE PRECISION |  | no |  |  |
-| `vibration_mean` | DOUBLE PRECISION |  | no |  |  |
+| `primary_metric_max` | DOUBLE PRECISION |  | no | `0` | Maximum of the primary channel in the window. |
+| `secondary_metric_name` | TEXT |  | no | `'vibration_mm_s'` | Secondary channel of the catalog profile. |
+| `secondary_metric_unit` | TEXT |  | no | `'mm/s'` | Unit of the secondary channel. |
+| `secondary_metric_mean` | DOUBLE PRECISION |  | no | `0` | Mean of the secondary channel in the window (the catalog nominal value when not sent). |
+| `temp_mean` | DOUBLE PRECISION |  | no |  | Mean temperature in the window, degrees Celsius (metric temp_c). |
+| `temp_max` | DOUBLE PRECISION |  | no |  | Maximum temperature in the window, degrees Celsius. |
+| `vibration_mean` | DOUBLE PRECISION |  | no |  | Mean of metric vibration_mm_s in the window, mm/s (0 when not sent). |
 | `vibration_p95` | DOUBLE PRECISION |  | no |  |  |
-| `vibration_max` | DOUBLE PRECISION |  | no |  |  |
-| `cycle_ms_mean` | DOUBLE PRECISION |  | no |  |  |
-| `cycle_ms_std` | DOUBLE PRECISION |  | no |  |  |
-| `error_count` | INTEGER |  | no |  |  |
-| `fault_count` | INTEGER |  | no |  |  |
-| `degraded_count` | INTEGER |  | no |  |  |
-| `state_transitions_count` | INTEGER |  | no |  |  |
-| `time_in_fault_sec` | DOUBLE PRECISION |  | no |  |  |
-| `missing_heartbeat_count` | INTEGER |  | no |  |  |
-| `is_anomalous_window` | INTEGER |  | no |  |  |
-| `will_fail_next_window` | INTEGER |  | yes |  |  |
-| `custom_metrics_json` | JSONB |  | no | `'{}'::jsonb` |  |
-| `dataset_version` | TEXT |  | no | `'v1.0.0'` |  |
-| `site_id` | TEXT |  | no | `'plant-01'` |  |
-| `updated_at` | TIMESTAMPTZ |  | no | `NOW()` |  |
+| `vibration_max` | DOUBLE PRECISION |  | no |  | Maximum of vibration_mm_s in the window, mm/s. |
+| `cycle_ms_mean` | DOUBLE PRECISION |  | no |  | Mean of metric cycle_ms in the window, milliseconds (1000 is used for readings without it). |
+| `cycle_ms_std` | DOUBLE PRECISION |  | no |  | Standard deviation of cycle_ms in the window, milliseconds. |
+| `error_count` | INTEGER |  | no |  | Readings with an error code, excluding the ignored error codes of the job configuration. |
+| `fault_count` | INTEGER |  | no |  | Readings in state FAULT, excluding those with an ignored error code. |
+| `degraded_count` | INTEGER |  | no |  | Readings in state DEGRADED. |
+| `state_transitions_count` | INTEGER |  | no |  | Changes of state between consecutive readings, in time order. |
+| `time_in_fault_sec` | DOUBLE PRECISION |  | no |  | Estimated seconds in state FAULT: each FAULT reading counts until the next reading, at most three expected sample intervals. |
+| `missing_heartbeat_count` | INTEGER |  | no |  | Expected samples minus received samples in the window, not below 0. |
+| `is_anomalous_window` | INTEGER |  | no |  | 1 when the window has a fault, two or more degraded readings, or temperature, primary channel or (manufacturing) vibration p95 above its threshold; otherwise 0. |
+| `will_fail_next_window` | INTEGER |  | yes |  | Value of is_anomalous_window for the same machine a set number of windows later (horizonWindows); null while that window does not exist yet. |
+| `custom_metrics_json` | JSONB |  | no | `'{}'::jsonb` | Mean of each extra channel in the window, as a JSON object keyed by channel name. |
+| `dataset_version` | TEXT |  | no | `'v1.0.0'` | Dataset version label from the job configuration. |
+| `site_id` | TEXT |  | no | `'plant-01'` | Plant site, from PLANT_SITE_ID on the server (plant-01 by default). |
+| `updated_at` | TIMESTAMPTZ |  | no | `NOW()` | Time the row was last written. |
 
 <!-- END GENERATED -->
 
+## BI views
+
+Two views for dashboards and reports, read by Grafana and Power BI (see
+[Grafana and Power BI](../data/bi-grafana-power-bi.md)); the daily view is also served by
+`GET /api/v1/ba/kpi`. They are
+recomputed at every query from `ml_machine_features`, so they always reflect the rows of the
+table. `availability_oee_pct` is only the availability factor of OEE: performance and quality
+are not computed.
+
 <!-- BEGIN GENERATED: bi-views -->
 
-| View | Built from | Columns |
-| --- | --- | --- |
-| `vw_ba_controllo_gestione_daily` | `ml_machine_features` | `dt`, `domain`, `line_id`, `machine_id`, `machine_type`, `observed_windows`, `total_samples`, `monitored_hours`, `downtime_fault_hours`, `availability_oee_pct`, `total_errors`, `total_fault_events`, `anomalous_windows`, `avg_temp_c`, `peak_temp_c`, `primary_metric_name`, `primary_metric_unit`, `primary_metric_avg`, `primary_metric_peak`, `estimated_energy_kwh`, `estimated_gas_volume_nm3`, `dataset_version` |
-| `vw_ba_plant_cost_kpi` | `vw_ba_controllo_gestione_daily` | `period_month`, `domain`, `line_id`, `active_assets`, `total_monitored_hours`, `total_downtime_hours`, `avg_availability_pct`, `total_energy_kwh`, `total_gas_nm3`, `total_faults` |
+| View | Built from | Description | Columns |
+| --- | --- | --- | --- |
+| `vw_ba_controllo_gestione_daily` | `ml_machine_features` | One row per machine and UTC day (dt), built from ml_machine_features. Columns: dt (UTC date, text); domain, line_id, machine_id, machine_type (keys); observed_windows (feature windows in the day); total_samples (sum of sample_count); monitored_hours (sum of window_minutes / 60); downtime_fault_hours (sum of time_in_fault_sec / 3600); availability_oee_pct (100 x (1 - fault time / monitored time), the availability factor only); total_errors, total_fault_events, anomalous_windows (sums of error_count, fault_count, is_anomalous_window); avg_temp_c, peak_temp_c (mean of temp_mean, max of temp_max); primary_metric_name, primary_metric_unit; primary_metric_avg, primary_metric_peak (mean of primary_metric_mean, max of primary_metric_max); estimated_energy_kwh (power-generation: primary mean x window hours, else 0); estimated_gas_volume_nm3 (gas-metering with flow_nm3_h: primary mean x window hours, else 0); dataset_version (highest label in the day). | `dt`, `domain`, `line_id`, `machine_id`, `machine_type`, `observed_windows`, `total_samples`, `monitored_hours`, `downtime_fault_hours`, `availability_oee_pct`, `total_errors`, `total_fault_events`, `anomalous_windows`, `avg_temp_c`, `peak_temp_c`, `primary_metric_name`, `primary_metric_unit`, `primary_metric_avg`, `primary_metric_peak`, `estimated_energy_kwh`, `estimated_gas_volume_nm3`, `dataset_version` |
+| `vw_ba_plant_cost_kpi` | `vw_ba_controllo_gestione_daily` | One row per calendar month, domain and line, built from vw_ba_controllo_gestione_daily. Columns: period_month (first day of the month); domain, line_id (keys); active_assets (distinct machines); total_monitored_hours, total_downtime_hours (sums); avg_availability_pct (mean of the daily machine values); total_energy_kwh, total_gas_nm3, total_faults (sums). | `period_month`, `domain`, `line_id`, `active_assets`, `total_monitored_hours`, `total_downtime_hours`, `avg_availability_pct`, `total_energy_kwh`, `total_gas_nm3`, `total_faults` |
 
 <!-- END GENERATED -->

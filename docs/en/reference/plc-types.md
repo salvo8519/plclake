@@ -1,6 +1,28 @@
 # PLC types
 
-<!-- content: owner TBD -->
+The built-in profiles of the PLC catalog and the values allowed in catalog profiles and
+connections. How to edit profiles and add your own is described in [Catalog](../data/catalog.md).
+
+## Built-in profiles
+
+The eight profiles shipped with PLCLake. Administrators can edit them and reset them to these
+values; custom profiles are added next to them.
+
+- **Type** is the id stored as `machine_type` in every reading and feature row.
+- **Vendor family** is a description of the devices the profile was modelled on, not a driver.
+  PLCLake reads devices only through the protocols listed below: a Siemens or Rockwell PLC, for
+  example, is read through its OPC UA server, which must be enabled on the PLC. See the
+  [supported protocols](../guides/edge-gateway.md#supported-protocols) of the edge gateway.
+- **Default protocol** and **Default port** pre-fill a new connection; each connection can
+  change them.
+- **Primary channel** and **Secondary channel** give the metric key and unit that fill the
+  `primary_metric_*` and `secondary_metric_*` columns of the
+  [feature table](dataset-schema.md#feature-table). **Extra channels**, like any other metric
+  besides `temp_c` and the two channels above, are averaged into `custom_metrics_json`.
+- **Business formula** selects the total computed in the live KPIs: `energy_kwh_integration`
+  adds up kWh and `gas_nm3_integration` Nm3 (mean of the primary channel times the window hours);
+  `oee_cycle_count` and `custom_throughput` add no total. The SQL views compute energy and gas
+  from the domain and the primary channel instead.
 
 <!-- BEGIN GENERATED: plc-types -->
 
@@ -16,6 +38,10 @@
 | `turbine-generator` | Gas Turbine Generator | GE / Siemens Energy Cogeneration | `power-generation` | `opcua` | 4840 | `power_kw` (kW) | `voltage_v` (V) | `exhaust_temp_c` | `energy_kwh_integration` |
 
 <!-- END GENERATED -->
+
+## Allowed values
+
+The values accepted by the catalog and connection APIs and by the console forms.
 
 <!-- BEGIN GENERATED: plc-enums -->
 

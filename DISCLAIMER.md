@@ -15,6 +15,16 @@ catalogs it and makes it available to dashboards, reports and datasets.
 - It is not a safety system: no safety function may depend on it, on its alerts or on the
   timeliness of its data.
 - It is not certified to IEC 62443 or to any other industrial security or safety standard.
+- It is not a fiscal or billing meter: the energy and gas quantities it computes are
+  estimates from aggregated readings.
+
+## Completeness of the data
+
+Readings can be missing from the data PLCLake makes available: readings that fail validation
+are quarantined, readings that arrive after their time window has been written are counted
+but not aggregated, and readings waiting in the edge gateway buffer are evicted, oldest first,
+when the buffer is full. Check the counters and the quarantine before drawing conclusions
+from the data.
 
 ## Responsibility of the operator
 

@@ -1,98 +1,114 @@
 ---
 source: reference/api.md
-source_hash: f0e8d3d9b838
+source_hash: a5dbd830ce85
 ---
-# API Reference & Scalar OpenAPI 3.1
+# Riferimento API
 
-La specifica OpenAPI 3.1 descrive ogni operazione dell'API (<!-- BEGIN GENERATED: api-operation-count -->60<!-- END GENERATED --> operazioni), in inglese e in italiano.
+Tutte le operazioni dell'API HTTP di PLCLake, dal documento OpenAPI 3.1
+(<!-- BEGIN GENERATED: api-operation-count -->60<!-- END GENERATED --> operazioni), con la
+credenziale che ciascuna richiede. Per esempi pratici vedi [Estrazione](../data/extraction.md) e
+[Chiavi API e utenti](../guides/api-keys-and-users.md).
 
-- **Autenticazione Predefinita**: `X-API-Key: pat_live_...` (`ApiKeyHeaderAuth`, gestita in **Amministrazione → Token API** oppure emessa per 1 ora dal pulsante **Chiave API / Test** sullo Scalar live).
-- **Documentazione Interattiva Live**: `http://<host>:3000/api/v1/docs?lang=it`
-- **OpenAPI 3.1 JSON (IT)**: [Scarica `openapi.it.json`](../api/openapi.it.json)
-- **Viewer Scalar Editoriale Fullscreen (IT)**: [Apri Scalar a schermo intero](../api/scalar.html?lang=it){ target="_blank" }
+## Il documento OpenAPI
 
----
+| Cosa | Dove |
+| --- | --- |
+| Riferimento interattivo di un'installazione in funzione | `<URL di base>/api/v1/docs?lang=it` (oppure `?lang=en`); `/docs` rimanda lì |
+| Documento OpenAPI di un'installazione in funzione | `GET <URL di base>/api/v1/openapi.json`, nella lingua indicata da `?lang=`, dal cookie della lingua o da `Accept-Language` |
+| Copie di questa versione | [openapi.it.json](../api/openapi.it.json), [openapi.en.json](../api/openapi.en.json), [visualizzatore a schermo intero](../api/scalar.html?lang=it){ target="_blank" } |
 
-## Come Interrogare ed Estrarre i Dati Salvati tramite API REST
+Il riferimento interattivo di un'installazione in funzione può anche emettere una chiave sandbox
+valida un'ora con il pulsante **Chiave API / Test**, per provare le chiamate dal browser (vedi
+[chiavi sandbox](../guides/api-keys-and-users.md#chiavi-sandbox)).
 
-Sì — le API REST fungono sia da **gateway di ingestione** (i Gateway Edge inviano i batch dai PLC) sia da **interfaccia di query ed estrazione** (Power BI, ERP, script Python o sistemi esterni leggono KPI, finestre ML, buffer log e audit). Ogni chiamata protetta invia la chiave nell'header `X-API-Key` (oppure `Authorization: Bearer pat_live_...`).
+## Autenticazione
 
-### 1. Query KPI Business Analytics (JSON o CSV)
+La credenziale si invia in uno di questi header, equivalenti tra loro:
 
-Interroga automaticamente la vista PostgreSQL `vw_ba_controllo_gestione_daily` quando `DATABASE_URL` è attivo (con fallback sullo snapshot live in sviluppo locale):
-
-```bash
-# Query JSON con filtri dominio, intervallo date e selezione colonne
-curl -sS "http://localhost:3000/api/v1/ba/kpi?domain=manufacturing&fromDate=2026-01-01&toDate=2026-12-31&fields=dt,machine_id,availability_oee_pct,primary_metric_avg" \
-  -H "X-API-Key: pat_live_LA_TUA_CHIAVE_READ"
-
-# Export CSV pronto per Power BI ("Recupera dati -> Web") o Excel
-curl -sS "http://localhost:3000/api/v1/ba/kpi?format=csv" \
-  -H "X-API-Key: pat_live_LA_TUA_CHIAVE_READ" -o ba_kpi_export.csv
+```http
+X-API-Key: pat_live_...
+Authorization: Bearer pat_live_...
+X-Gateway-Token: gw_live_...
 ```
 
-### 2. Lettura Snapshot Run, Finestre ML, Buffer Log Completo e Quarantena
+| Credenziale | Prefisso | Dove si emette | Che cosa autorizza |
+| --- | --- | --- | --- |
+| Token API personale | `pat_live_` | Amministrazione, Token API (oppure il pulsante sandbox, per un'ora) | I suoi scope, limitati dal ruolo attuale del proprietario, e le capacità di quel ruolo |
+| Chiave macchina | `adm_live_`, `bi_live_`, `gw_live_` | Connessioni Impianto | Solo il suo scope (`admin`, `read`, `edge`) |
+| Chiave d'ambiente | Qualsiasi valore | `API_ADMIN_TOKEN`, `API_READ_TOKEN`, `EDGE_GATEWAY_TOKEN` | Solo il suo scope, come una chiave macchina |
+| Sessione della console | `sess_` | `POST /api/v1/auth/login` | Lo scope e le capacità del ruolo dell'utente |
 
-```bash
-# Ultima run attiva/completata (include features[], recentLogs[], quarantineRecords[], segments[])
-curl -sS "http://localhost:3000/api/v1/pipeline/runs/latest" \
-  -H "X-API-Key: pat_live_LA_TUA_CHIAVE_READ"
+Una credenziale con scope `admin` soddisfa qualsiasi scope; `read` ed `edge` soddisfano solo se
+stessi. Come si combinano scope e capacità dei ruoli è descritto in
+[Credenziali e scope](credentials-and-scopes.md).
 
-# Run specifica per ID oppure stream live Server-Sent Events (SSE)
-curl -sS "http://localhost:3000/api/v1/pipeline/runs/<runId>" \
-  -H "X-API-Key: pat_live_LA_TUA_CHIAVE_READ"
-curl -N "http://localhost:3000/api/v1/pipeline/runs/<runId>/stream" \
-  -H "X-API-Key: pat_live_LA_TUA_CHIAVE_READ"
-```
+Con `NODE_ENV=production` l'autenticazione è sempre obbligatoria. Fuori dalla produzione lo è
+quando `API_ENFORCE_AUTH=true` oppure quando **Obbligo Token API Ingest** in Connessioni Impianto
+è impostato sulla modalità con Bearer obbligatorio; altrimenti le richieste senza credenziale
+sono accettate. Una credenziale inviata ma non valida viene respinta in ogni caso.
 
-### 3. Invio Batch Telemetrici Esterni da PLC / Edge Gateway (Scope: `edge`)
+| Stato | Significato |
+| --- | --- |
+| 401 | Credenziale assente dove è richiesta, oppure sconosciuta, scaduta o revocata (il messaggio indica quale) |
+| 403 | Credenziale valida, ma senza lo scope o senza la capacità del ruolo che l'operazione richiede |
+| 429 | Limite di frequenza superato; `Retry-After` indica i secondi di attesa |
 
-```bash
-curl -X POST "http://localhost:3000/api/v1/ingest/batch" \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: pat_live_LA_TUA_CHIAVE_EDGE" \
-  -d '{
-    "events": [
-      {
-        "event_id": "evt-line01-0001",
-        "timestamp": "2026-06-15T10:15:00.000Z",
-        "machine_id": "M-01",
-        "line_id": "line-01",
-        "machine_type": "siemens-s7-1500",
-        "domain": "manufacturing",
-        "state": "RUNNING",
-        "level": "INFO",
-        "metrics": { "temp_c": 64.2, "cycle_ms": 945, "vibration_mm_s": 1.42 }
-      }
-    ]
-  }'
-```
+## Livelli di validazione
 
-### 4. Esportazione Registro Audit Immutabile
+I corpi delle richieste sono validati secondo uno di due livelli, scelto per ogni richiesta con
+l'header `X-Validation-Mode` o con il parametro `?mode=` (se ci sono entrambi vale il parametro):
 
-```bash
-curl -sS "http://localhost:3000/api/v1/audit?limit=100&format=csv" \
-  -H "X-API-Key: pat_live_LA_TUA_CHIAVE_READ" -o audit_log.csv
-```
+| Livello | Come si sceglie | Comportamento |
+| --- | --- | --- |
+| `permissive` | Predefinito, o qualsiasi valore diverso da `strict` | Accetta le varianti camelCase (`machineId` per `machine_id`) e campi aggiuntivi sconosciuti |
+| `strict` | `X-Validation-Mode: strict` oppure `?mode=strict` | Il corpo deve corrispondere esattamente allo schema rigoroso del documento OpenAPI; altrimenti `400` con l'elenco dei problemi |
 
-> **Alternativa SQL / BI Diretta**: Per analisi storiche su milioni di righe, collega Grafana, Power BI o DuckDB direttamente a PostgreSQL (`ml_machine_features`, `vw_ba_controllo_gestione_daily`, `vw_ba_plant_cost_kpi`) oppure interroga le partizioni Parquet su Garage S3. Vedi [Hot/Cold Lakehouse & Storage](../concepts/hot-cold-storage.md).
+Per i batch di telemetria la differenza è descritta in
+[L'envelope di telemetria](../concepts/telemetry-envelope.md#validazione-permissiva-e-rigorosa).
+Il livello applicato è restituito nell'header di risposta `X-API-Validation-Tier`.
 
----
+## Header di risposta
+
+| Header | Contenuto |
+| --- | --- |
+| `X-Request-Id` | Id di correlazione: il tuo, se hai inviato un `X-Request-Id` breve, altrimenti uno nuovo. Compare anche nei corpi di errore e nei log |
+| `X-API-Validation-Tier` | `permissive` o `strict` |
+| `API-Version`, `X-API-Contract` | Versione e contratto API del server |
+| `X-Auth-Scope` | Scope con cui la richiesta è stata autorizzata |
+| `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` | Sulle operazioni con limite di frequenza: limite per indirizzo del client e minuto, chiamate rimaste, momento dell'azzeramento (secondi Unix) |
+
+## Alias /api deprecato
+
+Ogni operazione è raggiungibile anche senza versione, sotto `/api/...` invece di `/api/v1/...`.
+Questo alias è deprecato: le sue risposte portano `Deprecation: true`, un header `Sunset` con la
+data dopo la quale può essere rimosso e `X-API-Deprecated`. Usa `/api/v1/` nelle nuove
+integrazioni e aggiorna quelle esistenti prima di quella data.
+
+## Riferimento interattivo
 
 <div class="pl-scalar-frame">
   <iframe
-    src="../../api/scalar.html?lang=it"
-    title="Industrial Telemetry OpenAPI 3.1 Scalar Reference (IT)"
+    src="../api/scalar.html?lang=it"
+    title="Riferimento OpenAPI di PLCLake (IT)"
     style="width: 100%; height: 100%; border: 0;"
     loading="lazy"
   ></iframe>
 </div>
 
+## Operazioni
+
+Una riga per operazione. **Scope** è lo scope API richiesto alla credenziale (`nessuno`: nessuna
+credenziale). **Capacità del ruolo** è il permesso della matrice dei ruoli richiesto in più alla
+credenziale di una persona; le chiavi macchina non ne hanno bisogno. **Limite di frequenza**
+indica il limitatore condiviso dalle operazioni di quel gruppo. `GET /api/v1/metrics` non mostra
+uno scope perché la sua protezione dipende da `METRICS_AUTH_REQUIRED` (vedi
+[Osservabilità](observability.md)).
+
 <!-- BEGIN GENERATED: api-endpoints -->
 
-| Metodo | Percorso | Scope | Permesso del ruolo | Limite di frequenza | Descrizione |
+| Metodo | Percorso | Scope | Capacità del ruolo | Limite di frequenza | Descrizione |
 | --- | --- | --- | --- | --- | --- |
-| GET | `/api/v1/version` | nessuno |  |  | Versione release centralizzata della piattaforma, contratto API e metadati di build (anche su /version) |
+| GET | `/api/v1/version` | nessuno |  |  | Versione del rilascio, contratto API e metadati di build (anche su /version) |
 | GET | `/api/v1/health` | nessuno |  |  | Stato di salute del servizio e heartbeat del run attivo |
 | GET | `/healthz` | nessuno |  |  | Probe di liveness per Kubernetes / Docker |
 | GET | `/readyz` | nessuno |  |  | Probe di readiness per Kubernetes / Docker |
@@ -102,22 +118,22 @@ curl -sS "http://localhost:3000/api/v1/audit?limit=100&format=csv" \
 | POST | `/api/v1/catalog/machines` | `admin` | `canWriteConfig` |  | Registra o parametrizza un profilo PLC nel catalogo (scope: admin) |
 | GET | `/api/v1/catalog/machines/{typeId}` | `read` |  |  | Recupera la specifica di un singolo profilo PLC (scope: read) |
 | DELETE | `/api/v1/catalog/machines/{typeId}` | `admin` | `canWriteConfig` |  | Elimina un profilo PLC custom o ripristina un preset di fabbrica (scope: admin) |
-| POST | `/api/v1/catalog/machines/{typeId}/preview-output` | `read` |  |  | Anteprima parametrizzata di telemetria, finestra ML e KPI BA (scope: read) |
+| POST | `/api/v1/catalog/machines/{typeId}/preview-output` | `read` |  |  | Anteprima di envelope telemetrico, finestra di feature e KPI BA di un profilo PLC (scope: read) |
 | POST | `/api/v1/ingest/batch` | `edge` |  | `ingest` | Acquisisce batch normalizzati Common Telemetry Envelope |
-| GET | `/api/v1/edge/config` | `edge` |  |  | Configurazione auto-sync Plug & Play per Edge Collector |
+| GET | `/api/v1/edge/config` | `edge` |  |  | Sincronizzazione della configurazione dell'edge gateway (connessioni e impostazioni) |
 | GET | `/api/v1/connections` | `read` |  |  | Elenca gli endpoint PLC e contatori industriali configurati (scope: read) |
 | POST | `/api/v1/connections` | `admin` | `canWriteConfig` |  | Crea o aggiorna un endpoint PLC/contatore (scope: admin) |
-| PUT | `/api/v1/connections/settings` | `admin` | `canWriteConfig` |  | Aggiorna la topologia OT/IT aziendale e la policy di autenticazione (scope: admin) |
+| PUT | `/api/v1/connections/settings` | `admin` | `canWriteConfig` |  | Aggiorna la topologia OT/IT d'impianto e la policy di autenticazione (scope: admin) |
 | POST | `/api/v1/connections/gateway-token/rotate` | `admin` | `canWriteConfig` | `key-rotate` | Emette o ruota il token Bearer dell'Edge Gateway (scope: admin) |
 | POST | `/api/v1/connections/api-keys/rotate` | `admin` | `canWriteConfig`, `canManageUsers` (solo chiavi admin) | `key-rotate` | Emette o ruota una chiave API scoped (`edge`, `read`, `admin`) (scope: admin) |
 | POST | `/api/v1/connections/{id}/probe` | `admin` | `canWriteConfig` | `probe` | Esegue probe TCP/HTTP anti-SSRF di raggiungibilità e latenza RTT (scope: admin) |
 | POST | `/api/v1/connections/{id}/send-test-batch` | `admin` | `canWriteConfig` |  | Invia un envelope di test live nella pipeline di ingestione (scope: admin) |
 | DELETE | `/api/v1/connections/{id}` | `admin` | `canWriteConfig` |  | Rimuove un endpoint PLC/contatore configurato (scope: admin) |
 | GET | `/api/v1/connections/deploy-bundle` | `admin` | `canWriteConfig` |  | Genera Docker Compose On-Premise, config Edge e script di installazione (scope: admin) |
-| GET | `/api/v1/job/config` | `read` |  |  | Recupera la policy attiva di Dataset Builder & Lakehouse (scope: read) |
-| PUT | `/api/v1/job/config` | `admin` | `canWriteConfig` |  | Aggiorna e salva la policy di Dataset Builder e Tiering (scope: admin) |
+| GET | `/api/v1/job/config` | `read` |  |  | Recupera la policy attiva di Dataset Builder e archiviazione (scope: read) |
+| PUT | `/api/v1/job/config` | `admin` | `canWriteConfig` |  | Aggiorna e salva la policy di Dataset Builder e archiviazione (scope: admin) |
 | POST | `/api/v1/pipeline/runs` | `admin` | `canControlSimulation` | `run-create` | Avvia flusso di simulazione telemetrica multi-dominio in tempo reale (scope: admin) |
-| GET | `/api/v1/pipeline/runs/latest` | `read` |  |  | Recupera l'ultimo snapshot di esecuzione (finestre ML, log, quarantena, tiering) (scope: read) |
+| GET | `/api/v1/pipeline/runs/latest` | `read` |  |  | Recupera l'ultimo snapshot di esecuzione (finestre di feature, log, quarantena, tiering) (scope: read) |
 | GET | `/api/v1/pipeline/runs/{id}` | `read` |  |  | Recupera lo snapshot di un'esecuzione per id (scope: read) |
 | GET | `/api/v1/pipeline/runs/{id}/stream` | `read` |  |  | Trasmette gli snapshot dell'esecuzione come Server-Sent Events (scope: read) |
 | POST | `/api/v1/pipeline/runs/{id}/pause` | `admin` | `canControlSimulation` |  | Mette in pausa il flusso di simulazione attivo (scope: admin) |
@@ -144,9 +160,9 @@ curl -sS "http://localhost:3000/api/v1/audit?limit=100&format=csv" \
 | GET | `/api/v1/users` | `admin` | `canManageUsers` |  | Elenca gli account operatori RBAC (scope: admin) |
 | POST | `/api/v1/users` | `admin` | `canManageUsers` |  | Crea un nuovo utente RBAC (admin / operator / viewer) (scope: admin) |
 | PATCH | `/api/v1/users/{id}` | `admin` | `canManageUsers` |  | Aggiorna ruolo, stato, nome o password di un utente (scope: admin) |
-| GET | `/api/v1/audit/logs` | `read` |  |  | Interroga il Registro Audit immutabile (JSON o CSV) (scope: read) |
-| GET | `/api/v1/roles/permissions` | `read` |  |  | Ottiene la Matrice Permessi Ruoli ERP configurabile (viste menu e capacità) (scope: read) |
-| PUT | `/api/v1/roles/permissions` | `admin` | `canManageUsers` |  | Aggiorna la Matrice Permessi Ruoli ERP per operator e viewer (admin resta bloccato su accesso completo) (scope: admin) |
+| GET | `/api/v1/audit/logs` | `read` |  |  | Interroga il registro di audit (JSON o CSV) (scope: read) |
+| GET | `/api/v1/roles/permissions` | `read` |  |  | Ottiene la matrice dei permessi dei ruoli configurabile (viste di menu e capacità per ruolo) (scope: read) |
+| PUT | `/api/v1/roles/permissions` | `admin` | `canManageUsers` |  | Aggiorna la matrice dei permessi per i ruoli operator e viewer (admin resta bloccato su accesso completo) (scope: admin) |
 | GET | `/api/v1/tokens` | `admin` | `canManageUsers` |  | Elenca le chiavi API gestite e la telemetria d'uso (segreti mai restituiti) (scope: admin) |
 | POST | `/api/v1/tokens` | `admin` | `canManageUsers` | `key-rotate` | Emette una nuova X-API-Key scoped (mostrata una sola volta, cifrata at rest) (scope: admin) |
 | POST | `/api/v1/tokens/sandbox` | nessuno |  | `login` | Genera una X-API-Key sandbox da 1 ora per test su Scalar o integrazioni |

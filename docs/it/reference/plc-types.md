@@ -1,10 +1,35 @@
 ---
 source: reference/plc-types.md
-source_hash: 3b488357d611
+source_hash: d74537da7bf5
 ---
 # Tipi di PLC
 
-<!-- content: owner TBD -->
+I profili predefiniti del catalogo PLC e i valori ammessi nei profili di catalogo e nelle
+connessioni. Come modificare i profili e aggiungerne di propri è descritto in
+[Catalogo](../data/catalog.md).
+
+## Profili predefiniti
+
+Gli otto profili distribuiti con PLCLake. Gli amministratori possono modificarli e riportarli a
+questi valori; i profili personalizzati si aggiungono accanto a essi.
+
+- **Tipo** è l'id salvato come `machine_type` in ogni lettura e in ogni riga di feature.
+- **Famiglia del produttore** descrive i dispositivi su cui il profilo è stato modellato, non è
+  un driver. PLCLake legge i dispositivi solo attraverso i protocolli elencati più sotto: un PLC
+  Siemens o Rockwell, ad esempio, viene letto tramite il suo server OPC UA, che deve essere
+  abilitato sul PLC. Vedi i
+  [protocolli supportati](../guides/edge-gateway.md#protocolli-supportati) dell'edge gateway.
+- **Protocollo predefinito** e **Porta predefinita** precompilano una nuova connessione; ogni
+  connessione può cambiarli.
+- **Canale principale** e **Canale secondario** indicano la chiave della metrica e l'unità che
+  alimentano le colonne `primary_metric_*` e `secondary_metric_*` della
+  [tabella delle feature](dataset-schema.md#tabella-delle-feature). I **canali aggiuntivi**, come
+  ogni altra metrica diversa da `temp_c` e dai due canali sopra, sono mediati in
+  `custom_metrics_json`.
+- **Formula di business** sceglie il totale calcolato nei KPI live: `energy_kwh_integration`
+  somma i kWh e `gas_nm3_integration` i Nm3 (media del canale principale per le ore della
+  finestra); `oee_cycle_count` e `custom_throughput` non calcolano totali. Le viste SQL invece
+  calcolano energia e gas in base al dominio e al canale principale.
 
 <!-- BEGIN GENERATED: plc-types -->
 
@@ -20,6 +45,10 @@ source_hash: 3b488357d611
 | `turbine-generator` | Gas Turbine Generator | GE / Siemens Energy Cogeneration | `power-generation` | `opcua` | 4840 | `power_kw` (kW) | `voltage_v` (V) | `exhaust_temp_c` | `energy_kwh_integration` |
 
 <!-- END GENERATED -->
+
+## Valori ammessi
+
+I valori accettati dalle API del catalogo e delle connessioni e dai moduli della console.
 
 <!-- BEGIN GENERATED: plc-enums -->
 

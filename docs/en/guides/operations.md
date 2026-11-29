@@ -1,3 +1,224 @@
-# Operate, back up and upgrade
+# Operations
 
-<!-- content: owner TBD -->
+Day-to-day running of a PLCLake installation: health checks, logs, monitoring, backup and
+restore, password rotation and upgrades. The commands assume the
+[on-premise stack](deploy-on-premise.md) and are run in `deploy/onprem`; differences for the
+other deployments are noted.
+
+## Health checks
+
+| Endpoint | Authentication | Answer |
+| --- | --- | --- |
+| `/healthz` | None | 200 while the process runs; does not check the database. Used for liveness |
+| `/readyz` | None | 200 with `storageMode` (`postgres`) when ready; 503 with `database_unavailable` when the database does not answer, or `shutting_down` during a stop |
+| `/api/v1/health` | None | Version, environment, storage mode, database connection and the state of the latest run |
+| `/api/v1/version` | None | Release, build commit and time, site id |
+
+The Compose healthchecks and the Kubernetes readiness probe use `/readyz`; Caddy stops routing
+to the app while it fails.
+
+## Logs
+
+The platform writes one JSON object per line to standard output, with `timestamp`, `level`,
+`category`, `msg` and context fields; secrets and tokens are redacted. Health-probe requests are
+not logged. `LOG_LEVEL` selects the minimum level: `debug`, `info` (default), `warn`, `error`.
+
+```bash
+docker compose logs -f --tail 200 plclake        # the app
+docker compose logs pg-backup                    # backup runs
+docker compose logs proxy                        # Caddy, certificates
+```
+
+Container logs are rotated (5 files of 20 MB per container). Security events carry an `event`
+field, for example `token.auth_denied`, `token.scope_denied`, `auth.login_throttled`,
+`token.issued`, `token.rotated`, `token.revoked`. The **Audit Log** view and
+`GET /api/v1/audit/logs` keep the actions of users and keys.
+
+On Kubernetes use `kubectl logs deployment/plclake`. Edge gateway logs are described in
+[Edge gateway](edge-gateway.md#logs).
+
+## Monitoring
+
+`/metrics` (also `/api/v1/metrics`) serves Prometheus metrics. In production it requires a
+credential sent as `Authorization: Bearer`: a machine key or environment key of any scope, a
+console session, or a personal API token with the `read` or `admin` scope. Otherwise it answers
+401. `METRICS_AUTH_REQUIRED=false` turns the check off; do it only when nothing but the scraper
+can reach the endpoint.
+
+The metric names are generated in [Observability](../reference/observability.md). Useful
+alert conditions:
+
+| Condition | PromQL |
+| --- | --- |
+| Database disconnected | `telemetry_db_connected == 0` |
+| No data from the plant for 15 minutes | `increase(telemetry_events_ingested_total[15m]) == 0` |
+| Readings being quarantined | `increase(telemetry_events_quarantined_total[15m]) > 0` |
+| Server errors | `sum(rate(telemetry_http_requests_total{status_class="5xx"}[5m])) > 0` |
+| Alert deliveries failing | `increase(telemetry_alerts_dispatched_total{status="failed"}[1h]) > 0` |
+
+Also watch the `pg-backup` container health (below) and the edge gateway logs: a gateway that
+cannot reach the platform keeps its readings in its spool, and nothing on the platform side
+shows the backlog except the missing data.
+
+On the on-premise stack the bundled Prometheus and Grafana are optional, see
+[Deploy on premise](deploy-on-premise.md#observability). On Kubernetes use the
+[ServiceMonitor](deploy-kubernetes.md#metrics-and-servicemonitor).
+
+## Backup
+
+The `pg-backup` service dumps the database every `BACKUP_INTERVAL_SEC` (one day by default)
+into the `plclake_backups` volume, as `plclake_<UTC time>.dump`. Each dump is written to a temporary
+file, checked with `pg_restore --list` and only then given its final name. Dumps older than
+`BACKUP_RETENTION_DAYS` are deleted only after a successful run, and the newest
+`BACKUP_KEEP_MIN` are always kept. When the last good dump is older than two intervals plus an
+hour, the container turns `unhealthy` in `docker compose ps`.
+
+The database alone is not enough to recover: the encrypted secrets in it need the key in
+`.env`. `backup.sh` writes everything into one directory:
+
+```bash
+./backup.sh                 # into ./backups/plclake-<UTC time>
+./backup.sh /mnt/nas/plclake
+```
+
+| File | Content |
+| --- | --- |
+| `plclake.dump` | A fresh, verified database dump |
+| `state.tgz` | The app state volume (`/app/.state`) |
+| `caddy-data.tgz` | Caddy data: certificates, keys, the internal CA |
+| `env` | A copy of `.env`, including `SECRETS_ENCRYPTION_KEY` and every password |
+| `SHA256SUMS` | Checksums, verified by `restore.sh` |
+
+Copy the directory off the server: the dumps volume is on the same disk as the database. Keep
+a copy of `SECRETS_ENCRYPTION_KEY` offline, apart from the backups. Grafana dashboards come from
+files in `deploy/onprem`; Prometheus history is not backed up.
+
+On Kubernetes, back up the database with the tools of your PostgreSQL service and keep the
+Secret, including `SECRETS_ENCRYPTION_KEY`. On the evaluation stack nothing is backed up.
+
+## Restore
+
+`restore.sh` restores a backup directory, or a single dump, into the running stack. The
+database is restored in one transaction, with the app stopped meanwhile.
+
+```bash
+./restore.sh backups/plclake-<time>                              # database only
+./restore.sh backups/plclake-<time> --with-state --with-caddy    # also state and Caddy data
+docker cp plclake-pg-backup:/backups/plclake_<time>.dump . && ./restore.sh plclake_<time>.dump
+```
+
+The script asks you to type `restore`; add `--yes` in automation. It checks the checksums and
+the dump format before changing anything.
+
+To restore on a new host: copy `deploy/onprem` and the backup directory, run
+`cp <backup>/env .env`, `docker compose up -d`, then
+`./restore.sh <backup> --with-state --with-caddy`. Restore a backup on a spare host from time
+to time: a backup that was never restored is not proven.
+
+## Rotate the database password
+
+PostgreSQL keeps the password it was created with: change the role first, then `.env`.
+
+```bash
+NEW=$(openssl rand -hex 24)
+docker compose exec -T postgres psql -U "${POSTGRES_USER:-plclake}" -d postgres \
+  -v pw="$NEW" -v u="${POSTGRES_USER:-plclake}" <<'SQL'
+ALTER ROLE :"u" WITH PASSWORD :'pw';
+SQL
+# Put $NEW into POSTGRES_PASSWORD in .env, then recreate the services that use it:
+docker compose up -d
+```
+
+If you changed `POSTGRES_USER` in `.env`, export it in the shell before running the command.
+
+## Upgrade
+
+Read the [release notes](../project/release-notes.md) of the
+target version first. The app migrates its database schema when it starts; rolling back to an
+older image after a schema change requires the backup taken before the upgrade.
+
+### On-premise stack
+
+```bash
+./backup.sh
+# in .env set PLCLAKE_IMAGE to the new version, then:
+docker compose pull plclake
+docker compose up -d plclake
+curl -fsS http://localhost/api/v1/version
+```
+
+The app runs as one container, so the upgrade causes a short downtime (one restart plus the
+health check). To roll back, restore the previous `PLCLAKE_IMAGE` and run
+`docker compose up -d plclake`; after a schema change also restore the backup. When the new
+release changes the Compose files, replace `deploy/onprem` with the new version and keep your
+`.env` and `secrets/`.
+
+### Other deployments
+
+- Kubernetes: see [Deploy on Kubernetes](deploy-kubernetes.md#upgrade-roll-back-rotate-secrets).
+- Evaluation stack: `git pull` and `docker compose up -d --build`. It keeps its volumes but has
+  no backup and no supported upgrade path.
+- Edge gateways: rebuild or load the new image and run
+  `docker compose -f docker-compose.onprem.yml up -d` on each gateway host. The spool is kept.
+
+### Upgrade from 1.0 to 1.1
+
+Version 1.1 requires `SECRETS_ENCRYPTION_KEY` and `POSTGRES_PASSWORD`, and on an existing
+installation both are traps:
+
+- a new encryption key makes every stored API key, SMTP password and webhook secret
+  unreadable. If 1.0 ran without the variable, it generated `/app/.state/.master.key`, and that
+  value must become `SECRETS_ENCRYPTION_KEY`;
+- PostgreSQL applies `POSTGRES_PASSWORD` only when the volume is created, so a new value in
+  `.env` locks the app out of its database (the 1.0 evaluation stack used `mlops_local_dev`
+  without saying so). Never run `docker compose down -v` to fix it: that deletes the data.
+
+`upgrade-1.0-to-1.1.sh` handles both. Run it with the 1.0 containers still present, after
+filling `.env` and before starting 1.1:
+
+```bash
+./upgrade-1.0-to-1.1.sh              # check only: prints what it found and what it would do
+./upgrade-1.0-to-1.1.sh --apply      # adopts .master.key into .env if needed, dumps the
+                                     # database (pre-1.1-<time>.dump), sets the role password
+                                     # to POSTGRES_PASSWORD from .env, starts the stack
+```
+
+For the evaluation stack, run it from the repository root with the stack directory as
+argument: `deploy/onprem/upgrade-1.0-to-1.1.sh . --apply`.
+
+### Changes after 1.1.0 that need attention
+
+The current version changes behaviour in ways an upgrade can notice:
+
+- Role permissions are enforced by the server. With the default matrix an operator can no
+  longer change connections, catalog or job configuration, nor manage users and tokens through
+  the API. Review **Roles & Permissions** first.
+- Personal API tokens follow their owner's current role.
+- `/metrics` requires a credential in production. On-premise: put a read token in
+  `secrets/metrics_token`; Helm: add `API_READ_TOKEN` to the Secret.
+- SMTP over STARTTLS verifies the relay certificate; for a self-signed internal relay set
+  `SMTP_TLS_REJECT_UNAUTHORIZED=false`.
+- `TRUST_PROXY_AUTH_HEADERS=true` requires `TRUST_PROXY_AUTH_SECRET`.
+- New and changed passwords need at least 12 characters; existing ones keep working.
+- On-premise: Prometheus and Grafana moved to `docker-compose.observability.yml`, enabled with
+  `COMPOSE_FILE` in `.env` (the `observability` profile no longer exists) and
+  `GRAFANA_DB_PASSWORD`.
+- Helm: `serviceMonitor.*` moved to `metrics.serviceMonitor.*`, unknown values are rejected,
+  and a private database CA is mounted with `db.caSecret`.
+- Evaluation stack: the console binds to `127.0.0.1` (`PLCLAKE_APP_BIND_ADDR` opens it) and every
+  setting in `.env` now reaches the app.
+- Edge gateway: OPC UA `x509-cert` connections need `EDGE_OPCUA_SERVER_CERT_PATH`; missing OPC
+  UA or MQTT credentials fail instead of falling back to anonymous; Modbus unit ids must be 0 to
+  255.
+- Images: the `latest` tag is no longer published; use the version tag.
+
+## Routine checks
+
+| Check | How |
+| --- | --- |
+| Backups are being made | `docker compose ps pg-backup` shows `healthy`; `docker compose logs pg-backup` shows `pg-backup: OK` |
+| Backups leave the server | The directory written by `backup.sh` reaches the off-site store |
+| Tokens are not about to expire | **API Tokens** lists the keys that expire soon; renew the ones used by gateways, Prometheus and BI tools |
+| Gateways are delivering | The **Ingested** counter of each connection grows; the gateway log shows `remaining_spool` near 0 |
+| Certificates | Caddy renews its certificates itself; check `docker compose logs proxy` after a network change |
+| Disk space | Database volume growth and the free space of the backup destination |

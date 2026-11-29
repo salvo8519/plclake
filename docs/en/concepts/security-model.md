@@ -1,60 +1,175 @@
-# API Security, Multi-Scope Auth, Managed API Keys & Hardening
+# Security model
 
-All Control Plane APIs (`/api/v1/*`) enforce least-privilege **Multi-Scope** authentication (`admin`, `read`, `edge`) across **Managed API Keys (`X-API-Key`)**, revocable operator sessions, and legacy service tokens.
+How PLCLake decides who may do what, how it protects credentials and outbound connections,
+and what it refuses to do in production. The full tables of roles, scopes and operations are
+in [credentials and scopes](../reference/credentials-and-scopes.md); how to create users and
+keys is in [API keys and users](../guides/api-keys-and-users.md).
 
----
+## Who calls the platform
 
-## 1. Managed API Keys (`pat_live_...`) — Recommended for Integrations
+Every request to `/api/v1` is made by one of four kinds of caller. The platform resolves the
+caller first, then checks what it may do.
 
-Integrators and plant administrators issue, rotate, and revoke per-integration API keys directly from **Administration → API Tokens** (`POST /api/v1/tokens`, `POST /api/v1/tokens/:tokenId/rotate`, `DELETE /api/v1/tokens/:tokenId`).
+| Caller | Credential | Acts as |
+| --- | --- | --- |
+| Person in the console | Session token `sess_...`, after login, valid 12 hours, kept in memory by the browser and the server | The user and the current role |
+| Person through a single sign-on proxy | Identity headers from an authenticating proxy, accepted only with the shared proxy secret | The user with that e-mail, or a new viewer |
+| Integration owned by a person | Personal API key `pat_live_...` with one or more scopes | The owner, limited to the key's scopes and the owner's current role |
+| Machine integration | Machine key: `adm_live_...` (admin), `bi_live_...` (read), `gw_live_...` (edge), created in the console or set in the environment | Its scope only |
 
-- **Header**: `X-API-Key: pat_live_<random>` (also accepted via `Authorization: Bearer pat_live_...` for clients that standardize on Bearer headers).
-- **One-Time Plaintext Disclosure**: The raw secret is shown **once** at creation or rotation and never persisted in plaintext.
-- **Cryptographic Storage at Rest**: Keys are hashed with **SHA-256** and wrapped with **AES-256-GCM** (`enc:v1:<iv>:<tag>:<ciphertext>`) using `SECRETS_ENCRYPTION_KEY` (or an owner-only `0600` master key in `.state/.master.key`). Verification uses constant-time `crypto.timingSafeEqual`.
-- **Automated Audit Trail (`SecretManagement` → `AuditLogSystem`)**: Every token lifecycle transition (`token.created`, `token.rotated`, `token.revoked`, plus automatic cascade revocation when an owning user account is disabled) is emitted over the internal event bus and persisted straight into the Immutable Audit Log and structured JSON logs without ever logging raw secrets.
-- **Interactive Scalar Testing**: Open `/api/v1/docs` and click **API Key / Test Auth** to mint an audited 1-hour sandbox `pat_live_...` key (or authenticate with plant credentials in strict mode) and paste it into `ApiKeyHeaderAuth`.
+API keys are sent as `X-API-Key` or as `Authorization: Bearer`. The platform uses no cookies
+for authentication, so requests from other web pages cannot ride on a user's login.
 
----
+## Scopes and role capabilities
 
-## 2. Credential Types & Scope Matrix
+Authorization has two layers, and both are checked by the server on every request.
 
-| Credential Prefix | Header / Source | Scope(s) | Authorized Endpoints |
-| :--- | :--- | :--- | :--- |
-| `pat_live_...` | `X-API-Key` (Managed in **API Tokens**) | Configurable (`read`, `edge`, `admin`) | Least-privilege endpoints matching assigned scopes, including `/metrics` (`read`/`admin`) |
-| `sess_...` | `Authorization: Bearer` / `X-API-Key` (Login) | Derived from RBAC role (`admin`, `operator`, `viewer`) | Console session held strictly in JS memory (never `localStorage` / `sessionStorage`) |
-| `adm_live_...` | `API_ADMIN_TOKEN` (Service key) | **`admin`** | Full access (writes, key rotation, probes, RBAC, token governance) |
-| `bi_live_...` | `API_READ_TOKEN` (Service key) | **`read`** | Read-only analytics, catalog, runs, `/metrics` & audit inspection |
-| `gw_live_...` | `EDGE_GATEWAY_TOKEN` (Service key) | **`edge`** | `POST /ingest/batch`, `GET /edge/config` |
+**Scopes** decide the kind of operation:
 
----
+- `read`: look at data, configuration, the catalog, alerts and the audit log;
+- `edge`: send readings and download the connection list, nothing else;
+- `admin`: change things.
 
-## 3. Defense-in-Depth Hardening Controls
+**Role capabilities** decide which changes a person may make. Every admin operation requires
+one capability of the role matrix: `canWriteConfig` (connections, catalog, job configuration,
+gateway keys), `canManageAlerts` (alert channels, rules, acknowledgements, mail diagnostics),
+`canManageUsers` (users, roles, personal API tokens) or `canControlSimulation` (simulation
+runs).
 
-- **RBAC & Account Lifecycle**: Passwords hashed with salted `scrypt`. Separate **Users** and **Roles & Permissions** administration views govern 10 menu views and 4 operational capabilities. Disabling a user immediately revokes both active browser sessions and owned `pat_live_...` tokens.
-- **Outbound Network & Redirect Protection**: All PLC endpoint probes, SMTP relays, Mailpit diagnostics, and outbound webhooks validate target hosts through a canonical validator blocking cloud metadata (`169.254.0.0/16`, `metadata.google.internal`, `fd00:ec2::/32`), link-local/unspecified ranges, IPv4-mapped IPv6 (`::ffff:...`), expanded/bracketed IPv6 loopback, and integer/octal/hex IPv4 encodings. Host names are **resolved and every returned address is checked**; the connection is then **pinned to the validated address** (no second DNS lookup, closing DNS rebinding), while TLS still verifies the certificate against the configured host name. All outbound HTTP calls enforce `redirect: 'error'`.
-- **Transport & CORS Hardening**: SMTP relays verify the TLS certificate by default, both with implicit TLS (port 465) and with STARTTLS (port 587); set `SMTP_TLS_REJECT_UNAUTHORIZED=false` only for an internal relay with a self-signed certificate. Authenticated `/api/*` routes never emit wildcard `Access-Control-Allow-Origin: *` and require explicit origins in `CORS_ORIGIN`.
-- **Rate Limiting & CSV Sanitization**: Sliding-window rate limiters protect login, token/key rotation, probes, run creation, and batch ingestion. All CSV exports neutralize spreadsheet formula prefixes (`=`, `+`, `-`, `@`).
-- **Security Headers**: In production every API response carries `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`; the console uses a `'self'`-based policy (Google Fonts allowed, frames allowed for the configured Mailpit inbox). `Strict-Transport-Security` is sent only over TLS (`TRUST_PROXY` honours `X-Forwarded-Proto` behind an ingress). The Scalar API reference is excluded because it loads from a CDN.
-- **Error Handling**: Unexpected failures never reach the client with internal details: handlers answer a generic message with a `requestId`, the full error is logged server-side, and rejected async handlers are forwarded to a central JSON error handler instead of terminating the process.
-- **Edge Gateway Credentials**: HTTP REST meters declare TLS explicitly (`useTls`, any port). The gateway never sends the meter bearer token over plain HTTP unless `EDGE_HTTP_METER_ALLOW_PLAINTEXT_TOKEN=true`, and its environment file carries no database credentials. Batches permanently rejected by the API (HTTP 400/422) move to a dead-letter table instead of blocking the spool.
+Each role maps to a scope: `admin` and `operator` to `admin`, `viewer` to `read`. Administrators
+hold every capability, and their policy cannot be reduced. By default operators may run the
+simulation and manage alerts but not change configuration or users, and viewers only read.
+The full matrix, and the operations behind each scope and capability, are in
+[credentials and scopes](../reference/credentials-and-scopes.md).
 
----
+Administrators can change the capabilities and console views of operators and viewers in
+**Roles & Permissions**. The change applies to the API as well as to the console: an
+operator without `canWriteConfig` cannot change a connection through the API either. A few
+rules close the obvious escalation paths:
 
-## 4. Production Fail-Closed Baseline
+- a personal API token never carries more than its owner holds now: when an owner is demoted,
+  the key loses the admin scope and the old capabilities at once; when an owner is disabled,
+  the key and the sessions are revoked;
+- rotating the admin machine key requires `canManageUsers` as well as `canWriteConfig`, since
+  that key can manage users;
+- the last active administrator cannot be demoted or disabled;
+- a key requested for an unknown owner is refused, not assigned to an administrator.
 
-When `NODE_ENV=production` the server refuses insecure configurations instead of falling back to convenient defaults:
+Machine keys are not tied to a person or a role: they are governed by their scope only. Give
+each integration the narrowest key it needs: `edge` for gateways, `read` for BI tools.
 
-| Rule | Behaviour |
-| :--- | :--- |
-| API authentication | Always enforced. `API_ENFORCE_AUTH=false` and the console "Trusted LAN" option have no effect (the option is shown locked). |
-| `AUTH_ADMIN_PASSWORD` | Required, at least 12 characters; the server does not start without it. |
-| `SECRETS_ENCRYPTION_KEY` | Required (64 hex chars, `openssl rand -hex 32`). A per-container key would make encrypted tokens unreadable after a restart or across replicas. |
-| Demo accounts | Never created. Outside production they are opt-in (`AUTH_SEED_DEMO_USERS=true`). |
-| PostgreSQL | If `DATABASE_URL` is set but unreachable, the server retries with backoff and then stops, instead of silently running on local files. `/readyz` returns `503` while the database is unavailable. |
-| Compose stacks | `POSTGRES_PASSWORD` (and `GRAFANA_ADMIN_PASSWORD` where Grafana runs) are required. Internal services bind to `127.0.0.1` unless `PLCLAKE_BIND_ADDR` opens them on purpose. |
+## Credentials at rest
 
-Outside production, no password is hard-coded: missing built-in account passwords are generated at first boot and written once to `.state/initial-credentials.txt` (permissions `0600`).
+| Secret | How it is stored |
+| --- | --- |
+| User passwords | Salted `scrypt` hashes; at least 12 characters |
+| API keys created in the console | SHA-256 hash for verification, encrypted copy (AES-256-GCM); the plain key is shown once |
+| SMTP password, webhook signing secret | Encrypted with AES-256-GCM |
+| Keys set in the environment (`API_ADMIN_TOKEN`, `API_READ_TOKEN`, `EDGE_GATEWAY_TOKEN`) | Kept in the environment of the container and compared in constant time; protect the `.env` file accordingly |
 
-Behind a reverse proxy or ingress, set `TRUST_PROXY` (hop count or trusted subnets) so rate limits and audit entries see real client IPs; it is off by default so direct clients cannot spoof `X-Forwarded-For`.
+The encryption key is `SECRETS_ENCRYPTION_KEY` (64 hexadecimal characters, generated with
+`openssl rand -hex 32`; any other value is turned into a key by derivation). Losing or
+changing it makes the encrypted keys and secrets unreadable: keep it with the backups.
 
-> **Scaling note**: sessions and rate-limit counters are kept in process memory, so the Helm chart runs a single replica. A shared store for multi-replica deployments is tracked in [issue #4](https://github.com/salvo8519/plclake/issues/4).
+API keys have an optional expiry and are rotated or revoked from the console; nothing rotates
+them automatically. Login is limited to 20 attempts per minute per client address, and failed
+logins against one account are slowed down with an increasing delay; there is no permanent
+lock-out.
+
+## Production fails closed
+
+With `NODE_ENV=production`, which every deployment of this repository sets, the platform
+refuses insecure settings instead of falling back to convenient defaults.
+
+| Rule | Behaviour in production |
+| --- | --- |
+| Authentication | Always required on the API. `API_ENFORCE_AUTH=false` and the console option for an unauthenticated trusted LAN have no effect; the option is shown locked. |
+| Administrator password | `AUTH_ADMIN_PASSWORD` of at least 12 characters is required; the platform does not start without it. It is applied only when the user list is empty. |
+| Encryption key | `SECRETS_ENCRYPTION_KEY` is required. |
+| Demo accounts | Never created. |
+| Single sign-on headers | `TRUST_PROXY_AUTH_HEADERS=true` requires `TRUST_PROXY_AUTH_SECRET` (at least 32 characters); otherwise the platform does not start. |
+| `/metrics` | Requires a credential (a session, a machine key of any scope, or a personal key with scope `read` or `admin`), unless `METRICS_AUTH_REQUIRED=false` is set explicitly. |
+| Database | When `DATABASE_URL` is set and the database cannot be reached, the platform retries and then stops; it never falls back to local files. This applies outside production too. |
+
+Outside production, authentication is off unless `API_ENFORCE_AUTH=true` or the strict mode of
+the console is on, and missing passwords are generated at first start and written once to
+`.state/initial-credentials.txt`. The evaluation stack runs in production mode but leaves
+`/metrics` open, because by default it publishes the platform on `127.0.0.1` only.
+
+## Behind a reverse proxy
+
+- `TRUST_PROXY` tells the platform how many proxies, or which subnets, sit in front of it, so
+  that rate limits and the audit log see the real client address. It is off by default, so a
+  direct client cannot forge `X-Forwarded-For`; the on-premise stack sets it to one hop for
+  its own proxy.
+- Single sign-on: with `TRUST_PROXY_AUTH_HEADERS=true` the platform accepts the user e-mail in
+  `X-Auth-Request-Email` or `X-Forwarded-Email`, but only on requests that also carry the
+  shared secret in `X-PLCLake-Proxy-Secret`. The authenticating proxy must add the secret and
+  must strip these headers from incoming requests. A known e-mail gets the role of that user;
+  an unknown e-mail is treated as a viewer.
+
+## HTTP responses
+
+- In production every response carries a Content Security Policy (`default-src 'none'` for
+  the API, a `'self'` policy for the console); `Strict-Transport-Security` is sent only over
+  TLS.
+- Cross-origin calls are allowed only from the origins listed in `CORS_ORIGIN`; there is no
+  wildcard on the API.
+- Unexpected errors return a generic message with a request id; the details stay in the
+  server log, where credentials are redacted.
+- CSV exports neutralise cells that a spreadsheet would run as formulas.
+
+## Outbound connections
+
+The platform connects out for endpoint probes, SMTP, webhooks and mail diagnostics. Every
+target goes through one policy:
+
+- cloud metadata addresses are blocked (`169.254.0.0/16`, `metadata.google.internal`,
+  `fd00:ec2::/32`), together with unspecified addresses and encoded or IPv4-mapped forms of
+  the same;
+- loopback addresses are blocked unless `ALLOW_LOOPBACK_PROBE=true`; the configured SMTP
+  relay and the test mail inbox are the only exceptions;
+- host names are resolved, every address is checked, and the connection is made to the
+  checked address, so a second DNS answer cannot redirect it; TLS still verifies the
+  certificate against the host name;
+- HTTP redirects are refused.
+
+Private address ranges are allowed on purpose: PLCs and meters live there. SMTP verifies the
+server certificate with implicit TLS and with STARTTLS; set `SMTP_TLS_REJECT_UNAUTHORIZED=false`
+only for an internal relay with a self-signed certificate. Alert webhooks are signed with
+HMAC-SHA256 in the `X-Telemetry-Signature` header when a secret is set.
+
+## Edge gateway
+
+- The gateway authenticates with a key of scope `edge` and holds no database credentials.
+- A bearer token for an HTTP meter is never sent over plain HTTP, unless
+  `EDGE_HTTP_METER_ALLOW_PLAINTEXT_TOKEN=true` is set for an isolated network; credentials are
+  removed on redirects to another host, and a redirect from HTTPS to HTTP with a token is
+  refused.
+- OPC UA with certificates pins the server certificate (`EDGE_OPCUA_SERVER_CERT_PATH`); a
+  declared authentication mode whose credentials are missing fails instead of falling back to
+  anonymous access. The same applies to MQTT credentials.
+
+## Audit log
+
+Every change made through the API (`POST`, `PUT`, `PATCH`, `DELETE`) is recorded with the
+caller, its role, the outcome and the request id, including denied attempts and failed logins
+with the e-mail tried. Readings sent to the ingest endpoint are not recorded, and neither are
+anonymous requests refused as unauthenticated or aimed at unknown routes. The log is the
+`audit_log` table in PostgreSQL; without a database, a local file keeps the latest 2,000
+entries. It can be exported as CSV from the console or with `GET /api/v1/audit/logs`.
+Database administrators can edit the table: the log records activity, it is not tamper-proof.
+
+## Limits
+
+- Sessions and rate-limit counters are kept in the memory of one process: a restart signs
+  everyone out, and the platform runs as a single replica
+  ([ADR 0007](../project/adr/0007-single-replica-in-memory-sessions.md)).
+- Listing users and API keys requires `canManageUsers`, but the audit log is readable with the
+  `read` scope, BI keys included.
+- PLCLake is not certified to IEC 62443 or to any other security standard. Network
+  segmentation, TLS certificates and the protection of the host stay with the operator; see
+  the [disclaimer](../disclaimer.md).
+
+Vulnerabilities are reported privately, as described in the
+[security policy](https://github.com/salvo8519/plclake/blob/main/SECURITY.md).

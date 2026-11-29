@@ -1,6 +1,43 @@
 # Configuration
 
-<!-- content: owner TBD -->
+The environment variables of the PLCLake server and of the edge gateway kit, as listed in their
+`.env.example` files. For installers: which values to set, which are required in production and
+what each one does.
+
+## How to read the tables
+
+- Variables are grouped as in the example file; each bold title is a section of the file.
+- **Value in the example** is the value the file ships with; an empty cell means the variable
+  is set to nothing. Secrets are empty in the example files.
+- "(commented out)" marks an optional variable that is unset by default; the value shown is an
+  example, and the description names the default where there is one.
+
+The on-premise stack and the Helm chart take the same server variables from their own files,
+`deploy/onprem/.env.onprem.example` and the chart values; see
+[Deploy on premise](../guides/deploy-on-premise.md) and
+[Deploy on Kubernetes](../guides/deploy-kubernetes.md).
+
+## Required in production
+
+With `NODE_ENV=production` the server refuses to start, and names the variable, when one of
+these checks fails:
+
+| Variable | Requirement |
+| --- | --- |
+| `AUTH_ADMIN_PASSWORD` | At least 12 characters |
+| `SECRETS_ENCRYPTION_KEY` | Set (generate it with `openssl rand -hex 32`) and kept across restarts and upgrades: tokens and secrets encrypted with another key cannot be read |
+| `TRUST_PROXY_AUTH_SECRET` | At least 32 characters, when `TRUST_PROXY_AUTH_HEADERS=true` |
+
+In production some variables cannot loosen security: `API_ENFORCE_AUTH=false` is ignored (with a
+warning in the log), demo users are never created, and `/metrics` requires a credential unless
+`METRICS_AUTH_REQUIRED=false` (see [Observability](observability.md#metrics-endpoint)). The
+Compose files also stop with an explicit message when a password they need, such as
+`POSTGRES_PASSWORD`, is missing.
+
+## Server
+
+From `.env.example` at the root of the repository, read by the server at start. A change takes
+effect after a restart.
 
 <!-- BEGIN GENERATED: env-server -->
 
@@ -105,6 +142,13 @@
 | `PLCLAKE_BIND_ADDR` | `127.0.0.1` | Internal services (PostgreSQL, Mailpit, Prometheus, Grafana) listen on 127.0.0.1 by default. Set a specific address (e.g. the server LAN IP) only if they must be reachable from other hosts. |
 
 <!-- END GENERATED -->
+
+## Edge gateway kit
+
+From `project_repo/machine-logs-ml-pipeline/.env.example`, used by the local stack of the kit
+(edge gateway collector, simulator, dataset builder, object storage). The on-premise installer
+of the kit, `project_repo/machine-logs-ml-pipeline/deploy/on-premise/install-onprem.sh`, writes
+its own `deploy/on-premise/.env` (in the same folder) with generated secrets; see [Edge gateway](../guides/edge-gateway.md).
 
 <!-- BEGIN GENERATED: env-edge -->
 
