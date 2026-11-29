@@ -44,8 +44,12 @@ jobs:
       - name: Biome lint check (frontend + backend)
         run: npm run lint:code
 
-      - name: Verify EN/IT parity, static OpenAPI/Scalar drift, links & README badges
-        run: npm run check:i18n
+      # Documentation gate. A pull request labelled translation-pending skips only the check
+      # that Italian pages are current with their English source; everything else still runs.
+      - name: Documentation gate (generated reference, OpenAPI drift, EN/IT parity, links, badges)
+        env:
+          SKIP_FRESHNESS: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'translation-pending') && '--skip-translation-freshness' || '' }}
+        run: npm run check:docs -- $SKIP_FRESHNESS
 
       - name: Audit production dependencies for high/critical vulnerabilities
         run: npm run audit:deps

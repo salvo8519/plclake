@@ -3,21 +3,21 @@
 **Industrial Telemetry, Edge Gateway & ML Lakehouse Platform**
 
 <p align="center">
-  <strong>English</strong> · <a href="README.it.md">Italiano</a> · <a href="https://salvo8519.github.io/plclake/en/">Live Docs</a> · <a href="https://salvo8519.github.io/plclake/api/scalar.html?lang=en">Interactive API (Scalar)</a>
+  <strong>English</strong> · <a href="README.it.md">Italiano</a> · <a href="https://salvo8519.github.io/plclake/">Live Docs</a> · <a href="https://salvo8519.github.io/plclake/api/scalar.html?lang=en">Interactive API (Scalar)</a>
 </p>
 
 <!-- BADGES:START -->
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v1.1.0-C9A45C?style=flat-square&labelColor=0B1622" alt="Release" />
-  <img src="https://img.shields.io/badge/OpenAPI-3.1.0%20%C2%B7%2051%20endpoints-16324F?style=flat-square&labelColor=0B1622" alt="OpenAPI" />
-  <img src="https://img.shields.io/badge/i18n-EN%20%7C%20IT%20%C2%B7%201206%20keys-C9A45C?style=flat-square&labelColor=0B1622" alt="i18n" />
-  <img src="https://img.shields.io/badge/Zensical%20Docs-8%C3%972%20EN%2FIT%20pages-16324F?style=flat-square&labelColor=0B1622" alt="Docs" />
+  <img src="https://img.shields.io/badge/Release-v1.1.0-C88A1E?style=flat-square&labelColor=0B1622" alt="Release" />
+  <img src="https://img.shields.io/badge/OpenAPI-3.1.0%20%C2%B7%2060%20endpoints-16324F?style=flat-square&labelColor=0B1622" alt="OpenAPI" />
+  <img src="https://img.shields.io/badge/i18n-EN%20%7C%20IT%20%C2%B7%201215%20keys-C88A1E?style=flat-square&labelColor=0B1622" alt="i18n" />
+  <img src="https://img.shields.io/badge/Zensical%20Docs-25%C3%972%20EN%2FIT%20pages-16324F?style=flat-square&labelColor=0B1622" alt="Docs" />
   <img src="https://img.shields.io/badge/CI%20Gate-ESLint%20%C2%B7%20Biome%20%C2%B7%20Ruff%20%C2%B7%20Vitest-0F6B54?style=flat-square&labelColor=0B1622" alt="CI Gate" />
   <br />
   <img src="https://img.shields.io/badge/React-19.0.1-16324F?style=flat-square&labelColor=0B1622" alt="React" />
   <img src="https://img.shields.io/badge/TypeScript-6.0.3-16324F?style=flat-square&labelColor=0B1622" alt="TypeScript" />
   <img src="https://img.shields.io/badge/Express-4.21.2-16324F?style=flat-square&labelColor=0B1622" alt="Express" />
-  <img src="https://img.shields.io/badge/i18next-27.2.6-C9A45C?style=flat-square&labelColor=0B1622" alt="i18next" />
+  <img src="https://img.shields.io/badge/i18next-27.2.6-C88A1E?style=flat-square&labelColor=0B1622" alt="i18next" />
   <img src="https://img.shields.io/badge/Security-RBAC%20%C2%B7%20AES--256--GCM%20%C2%B7%20scrypt-0F6B54?style=flat-square&labelColor=0B1622" alt="Security" />
 </p>
 <!-- BADGES:END -->
@@ -55,20 +55,20 @@ flowchart LR
 
 ### Live Telemetry Streaming
 
-![PLCLake Live Telemetry Streaming](docs/assets/screenshots/00-live-stream-demo-en.gif)
+![PLCLake Live Telemetry Streaming](docs/_shared/assets/screenshots/00-live-stream-demo-en.gif)
 
 ### Operations, Plant Connectivity & Pipeline Configuration
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/assets/screenshots/01-live-console-en.png"><img src="docs/assets/screenshots/01-live-console-en.png" alt="PLCLake Live Operations Console" width="100%" /></a>
+      <a href="docs/_shared/assets/screenshots/01-live-console-en.png"><img src="docs/_shared/assets/screenshots/01-live-console-en.png" alt="PLCLake Live Operations Console" width="100%" /></a>
       <br />
       <strong>1. Live Operations Console</strong><br />
       Real-time KPI counters, pipeline health status, quarantined anomalies, and raw JSON telemetry inspection.
     </td>
     <td width="50%" valign="top">
-      <a href="docs/assets/screenshots/05-plant-connections-en.png"><img src="docs/assets/screenshots/05-plant-connections-en.png" alt="PLCLake Plant Connections and Edge Gateway" width="100%" /></a>
+      <a href="docs/_shared/assets/screenshots/05-plant-connections-en.png"><img src="docs/_shared/assets/screenshots/05-plant-connections-en.png" alt="PLCLake Plant Connections and Edge Gateway" width="100%" /></a>
       <br />
       <strong>2. Plant Connections &amp; Edge Gateway</strong><br />
       Connect shop-floor assets over OPC-UA, Modbus TCP, MQTT Sparkplug, or VPN/LAN with offline SQLite spooling and 1-click on-premise install bundles.
@@ -76,13 +76,13 @@ flowchart LR
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/assets/screenshots/02-plc-catalog-en.png"><img src="docs/assets/screenshots/02-plc-catalog-en.png" alt="PLCLake Dynamic PLC Catalog" width="100%" /></a>
+      <a href="docs/_shared/assets/screenshots/02-plc-catalog-en.png"><img src="docs/_shared/assets/screenshots/02-plc-catalog-en.png" alt="PLCLake Dynamic PLC Catalog" width="100%" /></a>
       <br />
       <strong>3. Dynamic PLC Catalog</strong><br />
       Configure Siemens, Rockwell, CNC, Gas, and Power profiles, protocols, fault thresholds, and analytics formulas without writing code.
     </td>
     <td width="50%" valign="top">
-      <a href="docs/assets/screenshots/06-job-config-en.png"><img src="docs/assets/screenshots/06-job-config-en.png" alt="PLCLake Job Configuration and Lakehouse Policy" width="100%" /></a>
+      <a href="docs/_shared/assets/screenshots/06-job-config-en.png"><img src="docs/_shared/assets/screenshots/06-job-config-en.png" alt="PLCLake Job Configuration and Lakehouse Policy" width="100%" /></a>
       <br />
       <strong>4. Job Configuration &amp; Hot/Cold Lakehouse</strong><br />
       Tune sliding aggregation windows, watermark lookback, quarantine rules, anomaly SLAs, and Hot PostgreSQL vs. Cold Parquet S3 retention.
@@ -95,13 +95,13 @@ flowchart LR
 <table>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/assets/screenshots/03-rbac-roles-en.png"><img src="docs/assets/screenshots/03-rbac-roles-en.png" alt="PLCLake Roles and Permissions" width="100%" /></a>
+      <a href="docs/_shared/assets/screenshots/03-rbac-roles-en.png"><img src="docs/_shared/assets/screenshots/03-rbac-roles-en.png" alt="PLCLake Roles and Permissions" width="100%" /></a>
       <br />
       <strong>5. Role-Based Access Control (RBAC)</strong><br />
       Control view visibility and operational permissions for <code>Admin</code>, <code>Operator</code>, and <code>Viewer</code> roles from a unified matrix.
     </td>
     <td width="50%" valign="top">
-      <a href="docs/assets/screenshots/07-api-tokens-en.png"><img src="docs/assets/screenshots/07-api-tokens-en.png" alt="PLCLake Managed API Keys and Tokens" width="100%" /></a>
+      <a href="docs/_shared/assets/screenshots/07-api-tokens-en.png"><img src="docs/_shared/assets/screenshots/07-api-tokens-en.png" alt="PLCLake Managed API Keys and Tokens" width="100%" /></a>
       <br />
       <strong>6. API Keys &amp; Token Lifecycle</strong><br />
       Issue, rotate, and revoke scoped <code>X-API-Key</code> credentials (<code>read</code>, <code>edge</code>, <code>admin</code>) with expiration alerts and AES-256-GCM encryption at rest.
@@ -109,13 +109,13 @@ flowchart LR
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/assets/screenshots/08-audit-log-en.png"><img src="docs/assets/screenshots/08-audit-log-en.png" alt="PLCLake Immutable Audit Log" width="100%" /></a>
+      <a href="docs/_shared/assets/screenshots/08-audit-log-en.png"><img src="docs/_shared/assets/screenshots/08-audit-log-en.png" alt="PLCLake Immutable Audit Log" width="100%" /></a>
       <br />
       <strong>7. Immutable Security &amp; Operations Audit Log</strong><br />
       Track every login, key issuance/rotation, RBAC update, and configuration change with Actor, Outcome, Request ID, and CSV export.
     </td>
     <td width="50%" valign="top">
-      <a href="https://salvo8519.github.io/plclake/api/scalar.html?lang=en"><img src="docs/assets/screenshots/04-api-docs-en.png" alt="PLCLake Interactive OpenAPI 3.1 Portal" width="100%" /></a>
+      <a href="https://salvo8519.github.io/plclake/api/scalar.html?lang=en"><img src="docs/_shared/assets/screenshots/04-api-docs-en.png" alt="PLCLake Interactive OpenAPI 3.1 Portal" width="100%" /></a>
       <br />
       <strong>8. Interactive OpenAPI 3.1 Portal (<a href="https://salvo8519.github.io/plclake/api/scalar.html?lang=en">Open Live Scalar</a>)</strong><br />
       Explore and test all 51 typed endpoints directly in the browser with built-in authentication and synchronized <code>EN | IT</code> docs.
@@ -143,7 +143,7 @@ flowchart LR
 - **Modular, Verifiable HTTP Layer**: `server.ts` is a small composition root; each domain (auth, alerts, catalog, ingestion, connections, analytics, pipeline, docs) is a router in `src/http/routes/`. A route-table snapshot test doubles as an authorization map, so a route that loses its protection fails CI.
 - **Reproducible Builds**: committed `package-lock.json` (`npm ci`) and a hash-verified Python lock; CI runs `npm audit` and `pip-audit`.
 
-Deep-dive technical guides are published on the **[Live Documentation Site](https://salvo8519.github.io/plclake/en/)** and mirrored in the [Documentation Hub](docs/index.md).
+Deep-dive technical guides are published on the **[Live Documentation Site](https://salvo8519.github.io/plclake/)** and mirrored in the [Documentation Hub](https://salvo8519.github.io/plclake/).
 
 ---
 
@@ -196,19 +196,19 @@ For customer server installations or Staging/Production clusters, see:
 ## Documentation & Live API Portal
 
 Explore online without installing anything:
-- **[Live Documentation Portal (EN)](https://salvo8519.github.io/plclake/en/)** · **[Portale Documentazione Live (IT)](https://salvo8519.github.io/plclake/it/)**
+- **[Live Documentation Portal (EN)](https://salvo8519.github.io/plclake/)** · **[Portale Documentazione Live (IT)](https://salvo8519.github.io/plclake/it/)**
 - **[Live Interactive API Reference — Scalar OpenAPI 3.1 (EN)](https://salvo8519.github.io/plclake/api/scalar.html?lang=en)** · **[Scalar OpenAPI 3.1 (IT)](https://salvo8519.github.io/plclake/api/scalar.html?lang=it)**
 
 Repository documentation (mirrored 1:1 in English and Italian):
 
-- **[Documentation Hub (EN / IT)](docs/index.md)**
-- **[OT/IT Topology & Edge Gateway](docs/en/architecture/ot-it-topology.md)**
-- **[Hot/Cold Lakehouse & Big Data](docs/en/architecture/hot-cold-lakehouse.md)**
-- **[Dynamic PLC Catalog & Output Contract](docs/en/guides/plc-catalog-and-output.md)**
-- **[Day 1 Guide: PLC to Grafana & Power BI](docs/en/guides/grafana-powerbi.md)**
-- **[Security: Auth, API Keys & Hardening](docs/en/security/api-auth-and-hardening.md)**
-- **[API Reference & Data Extraction Guide](docs/en/api/reference.md)**
-- **[i18n, CI & Maintainer Governance](docs/en/guides/i18n-and-docs-governance.md)**
+- **[Documentation Hub (EN / IT)](https://salvo8519.github.io/plclake/)**
+- **[OT/IT Topology & Edge Gateway](docs/en/concepts/ot-it-topology.md)**
+- **[Hot/Cold Lakehouse & Big Data](docs/en/concepts/hot-cold-storage.md)**
+- **[Dynamic PLC Catalog & Output Contract](docs/en/guides/plc-catalog.md)**
+- **[Day 1 Guide: PLC to Grafana & Power BI](docs/en/guides/grafana-and-power-bi.md)**
+- **[Security: Auth, API Keys & Hardening](docs/en/concepts/security-model.md)**
+- **[API Reference & Data Extraction Guide](docs/en/reference/api.md)**
+- **[i18n, CI & Maintainer Governance](docs/en/project/maintainers.md)**
 
 ---
 

@@ -1,4 +1,4 @@
-# Contributing to Industrial Telemetry & Edge Gateway Platform
+# Contributing to PLCLake
 
 Thank you for your interest in contributing. This repository is maintained as an **Open Core single-plant industrial telemetry platform** designed for rapid on-premise deployment.
 
@@ -56,8 +56,18 @@ Run all checks locally and ensure they pass cleanly:
 npm run verify        # Full gate: TypeScript, ESLint (Airbnb), Biome (warnings fail), EN/IT + OpenAPI drift, Vitest, builds
 npm run lint:fix      # Auto-fix lint issues (Biome lint + ESLint). ESLint is the style authority for TS/TSX:
                       # the Biome formatter is disabled for JavaScript/TypeScript on purpose.
-npm run docs:openapi  # Regenerate docs/api/openapi.{en,it,}.json if API routes changed
+npm run docs:openapi  # Regenerate docs/_shared/api/openapi.{en,it,}.json if API routes changed
+npm run docs:gen      # Regenerate the reference sections of docs/en and docs/it from the code
+npm run check:docs    # Documentation gate: generated sections, OpenAPI drift, EN/IT parity and source_hash, links
+npm run docs:build    # Build both documentation sites (strict) into site/ and site/it/
+npm run docs:rehash -- docs/it/<page>.md   # After reviewing an Italian page against its English source
 ```
+
+Documentation: English pages in `docs/en/` are the source; Italian pages in `docs/it/` carry
+`source` and `source_hash` front matter. When an English page changes, `check:docs` fails until
+the Italian page is reviewed and re-stamped with `docs:rehash` (or the pull request is labelled
+`translation-pending`). Sections between `<!-- BEGIN GENERATED: name -->` and
+`<!-- END GENERATED -->` are written by `docs:gen`: never edit them by hand.
 
 For Python Edge Collector changes (`project_repo/machine-logs-ml-pipeline`):
 

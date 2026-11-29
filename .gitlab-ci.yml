@@ -31,7 +31,7 @@ quality:node:
     - npm run lint
     - npm run lint:eslint
     - npm run lint:code
-    - npm run check:i18n
+    - npm run check:docs
 
 quality:python-ruff:
   stage: quality
@@ -82,14 +82,32 @@ build:frontend:
       - dist-server/
     expire_in: 7 days
 
-pages:
+# Documentation site: strict build of both languages on every pipeline, published from the
+# default branch only. Same command as GitHub Actions (npm run docs:build).
+.docs_build:
   stage: build
-  image: python:${PYTHON_VERSION}-slim
+  image: node:${NODE_VERSION}-bookworm
+  extends: .node_cache
+  before_script:
+    - apt-get update && apt-get install -y --no-install-recommends python3-venv && rm -rf /var/lib/apt/lists/*
+    - python3 -m venv /opt/docs && /opt/docs/bin/pip install --no-cache-dir -r docs/requirements.txt
+    - npm ci --no-audit --no-fund --ignore-scripts
+  variables:
+    ZENSICAL: /opt/docs/bin/zensical
+
+docs:build:
+  extends: .docs_build
+  rules:
+    - if: '$CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH'
+  script:
+    - npm run docs:build
+
+pages:
+  extends: .docs_build
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
   script:
-    - pip install --no-cache-dir zensical
-    - zensical build --clean
+    - npm run docs:build
     - rm -rf public_pages && mv site public_pages
   artifacts:
     paths:

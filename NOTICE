@@ -1,0 +1,7 @@
+PLCLake
+Copyright 2026 The PLCLake Authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+No third-party source code is included in this repository. The API reference page loads the
+Scalar API reference bundle from a CDN at run time; it is not redistributed here.

@@ -1,6 +1,6 @@
 /**
- * Syncs code-derived Finance Navy (#0B1F3A) & Gold (#C88A1E) badges
- * into README.md (EN) and README.it.md (IT) between
+ * Syncs code-derived badges, in the PLCLake palette (Midnight #0B1622, Brass #C88A1E; see
+ * docs/en/project/brand.md), into README.md (EN) and README.it.md (IT) between
  * <!-- BADGES:START --> and <!-- BADGES:END --> markers.
  */
 import fs from 'node:fs';
@@ -19,7 +19,7 @@ const BADGES_END = '<!-- BADGES:END -->';
 
 const NAVY = '0B1622';
 const NAVY_MID = '16324F';
-const GOLD = 'C9A45C';
+const GOLD = 'C88A1E';
 const EMERALD = '0F6B54';
 
 export interface CodeMetrics {
@@ -95,7 +95,8 @@ export function collectCodeMetrics(): CodeMetrics {
     }
   }
 
-  const bilingualDocPages = walkMarkdownFiles(path.join(ROOT_DIR, 'docs/en')).length;
+  // Pages published in both languages: every Italian page has an English source (check:docs).
+  const bilingualDocPages = walkMarkdownFiles(path.join(ROOT_DIR, 'docs/it')).length;
   const hasCiWorkflow = fs.existsSync(path.join(ROOT_DIR, '.github/workflows/ci.yml'));
   const hasDocsWorkflow = fs.existsSync(path.join(ROOT_DIR, '.github/workflows/docs.yml'));
 

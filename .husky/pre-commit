@@ -8,6 +8,6 @@ echo "[pre-commit] Running TypeScript typecheck..."
 npm run lint
 
 echo "[pre-commit] Checking EN/IT i18n, OpenAPI/Scalar static sync & docs links..."
-npm run check:i18n
+npm run check:docs
 
 echo "[pre-commit] All quality gates passed."

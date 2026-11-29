@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/salvo8519/plclake/security/policy
+    about: Report vulnerabilities privately, as described in SECURITY.md.

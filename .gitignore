@@ -21,3 +21,12 @@ __pycache__/
 !.env.example
 # Committed templates such as deploy/onprem/.env.onprem.example
 !.env*.example
+
+# Documentation build: generated config and the copies of docs/_shared (scripts/build-docs.ts)
+/zensical.it.toml
+/docs/en/assets/
+/docs/en/api/
+/docs/en/stylesheets/
+/docs/it/assets/
+/docs/it/api/
+/docs/it/stylesheets/

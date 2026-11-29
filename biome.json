@@ -15,7 +15,7 @@
       "vite.config.ts",
       "!dist",
       "!site",
-      "!docs/api",
+      "!docs",
       "!project_repo"
     ]
   },
