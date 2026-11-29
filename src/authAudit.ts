@@ -16,6 +16,7 @@ import {
   isProductionRuntime,
   PROXY_AUTH_SECRET_HEADER,
 } from './config/runtimeEnv.ts';
+import { MIN_USER_PASSWORD_LENGTH } from './config/passwordPolicy.ts';
 import { logger } from './logger.ts';
 import { atomicWriteJson } from './utils/persistence.ts';
 import {
@@ -133,7 +134,7 @@ interface ActiveSession {
 
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const MAX_LOCAL_AUDIT_ENTRIES = 2000;
-export const MIN_USER_PASSWORD_LENGTH = 8;
+export { MIN_USER_PASSWORD_LENGTH } from './config/passwordPolicy.ts';
 
 /** Built-in accounts. Passwords are never hard-coded: they come from the environment. */
 const BUILT_IN_ACCOUNTS = {
