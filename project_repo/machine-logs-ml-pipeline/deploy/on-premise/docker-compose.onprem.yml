@@ -1,14 +1,42 @@
+# Machine-logs ML pipeline — on-premise stack (edge collector, dataset builder, PostgreSQL feature
+# mart, Garage cold tier, Grafana).
+#
+# Install with ./install-onprem.sh: it creates deploy/on-premise/.env with generated secrets
+# (next to this file, where Compose reads it), bootstraps Garage and starts the stack.
+# No default credentials: every secret below is required.
+#
+# Published ports bind to ${PLCLAKE_BIND_ADDR:-127.0.0.1}. Set PLCLAKE_BIND_ADDR (e.g. the
+# server LAN address) only if PostgreSQL, Garage S3 and Grafana must be reachable from other
+# hosts; GRAFANA_BIND_ADDR opens Grafana alone. The Garage admin API (3903) is never published.
+#
+# Note: this kit's edge-gateway writes JSONL to the shared logs volume for the dataset builder
+# (--local-out-dir); it does not push to the PLCLake ingest API.
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  logging: *default-logging
+
 services:
   postgres:
+    <<: *hardening
     image: postgres:16-alpine
     container_name: plant-postgres
     restart: unless-stopped
+    shm_size: 256mb
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-mlops}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/on-premise/.env (install-onprem.sh generates it)}
       POSTGRES_DB: ${POSTGRES_DB:-machine_logs}
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
     ports:
-      - "5432:5432"
+      - "${PLCLAKE_BIND_ADDR:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ../postgres/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
@@ -19,19 +47,28 @@ services:
       retries: 5
 
   garage-cold:
+    <<: *hardening
     image: dxflrs/garage:v1.0.1
     container_name: plant-garage-cold
     restart: unless-stopped
     ports:
-      - "3900:3900"
-      - "3903:3903"
+      - "${PLCLAKE_BIND_ADDR:-127.0.0.1}:${GARAGE_S3_PORT:-3900}:3900"
     volumes:
+      - ./garage.toml:/etc/garage.toml:ro
+      - garage_cold_meta:/var/lib/garage/meta
       - garage_cold_data:/var/lib/garage/data
     environment:
-      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:-4d3f1d8c9a2b7e6f0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b}
-      GARAGE_ALLOW_WORLD_READABLE_SECRETS: "true"
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?Set GARAGE_RPC_SECRET (64 hex) in deploy/on-premise/.env}
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:?Set GARAGE_ADMIN_TOKEN in deploy/on-premise/.env}
+    healthcheck:
+      test: ["CMD", "/garage", "status"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 10s
 
   edge-gateway:
+    <<: *hardening
     build:
       context: ../../src
       dockerfile: Dockerfile
@@ -40,10 +77,34 @@ services:
     network_mode: host
     environment:
       EDGE_CONNECTIONS_FILE: /etc/edge-gateway/connections.json
+      # Read by the collector as the --config-url default (no CLI flag, so an empty value cannot
+      # override it).
       EDGE_CONFIG_URL: ${EDGE_CONFIG_URL:-}
       EDGE_CONFIG_SYNC_SEC: ${EDGE_CONFIG_SYNC_SEC:-30}
       EDGE_SPOOL_DB: /var/spool/edge-gateway/spool.db
       EDGE_GATEWAY_TOKEN: ${EDGE_GATEWAY_TOKEN:-}
+      # Upper bound (seconds) of spool draining per collection cycle.
+      EDGE_MAX_FLUSH_SEC: ${EDGE_MAX_FLUSH_SEC:-2}
+      # OPC UA: username/password for auth_mode "username"; client certificate and key for
+      # auth_mode "x509-cert" (fails closed when unset). Put the files in ./certs (mounted at
+      # /etc/edge-gateway/certs), e.g. EDGE_OPCUA_CERT_PATH=/etc/edge-gateway/certs/opcua-client.pem
+      EDGE_OPCUA_USERNAME: ${EDGE_OPCUA_USERNAME:-}
+      EDGE_OPCUA_PASSWORD: ${EDGE_OPCUA_PASSWORD:-}
+      EDGE_OPCUA_CERT_PATH: ${EDGE_OPCUA_CERT_PATH:-}
+      EDGE_OPCUA_KEY_PATH: ${EDGE_OPCUA_KEY_PATH:-}
+      # x509-cert mode pins the server certificate (required): e.g. /etc/edge-gateway/certs/opcua-server.der
+      EDGE_OPCUA_SERVER_CERT_PATH: ${EDGE_OPCUA_SERVER_CERT_PATH:-}
+      EDGE_OPCUA_ALLOW_UNPINNED_SERVER_CERT: ${EDGE_OPCUA_ALLOW_UNPINNED_SERVER_CERT:-false}
+      # MQTT broker credentials and TLS (CA file under ./certs when the broker uses a private CA).
+      EDGE_MQTT_USERNAME: ${EDGE_MQTT_USERNAME:-}
+      EDGE_MQTT_PASSWORD: ${EDGE_MQTT_PASSWORD:-}
+      EDGE_MQTT_TLS: ${EDGE_MQTT_TLS:-false}
+      EDGE_MQTT_CA_CERT: ${EDGE_MQTT_CA_CERT:-}
+      # HTTP REST meters: bearer token, sent only over HTTPS unless explicitly allowed.
+      EDGE_HTTP_METER_TOKEN: ${EDGE_HTTP_METER_TOKEN:-}
+      EDGE_HTTP_METER_ALLOW_PLAINTEXT_TOKEN: ${EDGE_HTTP_METER_ALLOW_PLAINTEXT_TOKEN:-false}
+    # SIGTERM flushes the spool gracefully; give it time before SIGKILL.
+    stop_grace_period: 30s
     command:
       [
         "python",
@@ -51,17 +112,17 @@ services:
         "edge_gateway.collector",
         "--config",
         "/etc/edge-gateway/connections.json",
-        "--config-url",
-        "${EDGE_CONFIG_URL:-}",
         "--local-out-dir",
         "/var/log/machines"
       ]
     volumes:
-      - ./connections.example.json:/etc/edge-gateway/connections.json:ro
+      - ${EDGE_CONNECTIONS_FILE_HOST:-./connections.example.json}:/etc/edge-gateway/connections.json:ro
+      - ${EDGE_CERTS_DIR:-./certs}:/etc/edge-gateway/certs:ro
       - edge_spool:/var/spool/edge-gateway
       - logs_data:/var/log/machines
 
   dataset-builder:
+    <<: *hardening
     build:
       context: ../../src
       dockerfile: Dockerfile
@@ -94,28 +155,32 @@ services:
       ]
     environment:
       S3_COLD_ENDPOINT: http://garage-cold:3900
-      S3_COLD_ACCESS_KEY: ${GARAGE_ACCESS_KEY:-garageadmin}
-      S3_COLD_SECRET_KEY: ${GARAGE_SECRET_KEY:-garageadmin}
+      S3_COLD_ACCESS_KEY: ${GARAGE_ACCESS_KEY:?Set GARAGE_ACCESS_KEY (GK + 24 hex) in deploy/on-premise/.env}
+      S3_COLD_SECRET_KEY: ${GARAGE_SECRET_KEY:?Set GARAGE_SECRET_KEY (64 hex) in deploy/on-premise/.env}
       S3_COLD_BUCKET: ${S3_COLD_BUCKET:-machine-ml-cold}
-      PG_DSN: postgresql://${POSTGRES_USER:-mlops}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-machine_logs}
+      PG_DSN: postgresql://${POSTGRES_USER:-mlops}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/on-premise/.env}@postgres:5432/${POSTGRES_DB:-machine_logs}
     volumes:
       - logs_data:/var/log/machines
     depends_on:
       postgres:
         condition: service_healthy
+      garage-cold:
+        condition: service_healthy
 
   grafana:
+    <<: *hardening
     image: grafana/grafana:11.3.0
     container_name: plant-grafana
     restart: unless-stopped
     ports:
-      - "3001:3000"
+      - "${GRAFANA_BIND_ADDR:-${PLCLAKE_BIND_ADDR:-127.0.0.1}}:${GRAFANA_PORT:-3001}:3000"
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-mlops}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/on-premise/.env}
       POSTGRES_DB: ${POSTGRES_DB:-machine_logs}
       GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Set GRAFANA_PASSWORD in deploy/on-premise/.env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
     volumes:
       - ../grafana/provisioning:/etc/grafana/provisioning:ro
       - ../grafana/dashboards:/var/lib/grafana/dashboards:ro
@@ -126,6 +191,7 @@ services:
 
 volumes:
   postgres_data:
+  garage_cold_meta:
   garage_cold_data:
   edge_spool:
   logs_data:
