@@ -176,4 +176,52 @@ describe('Server-side enforcement of role capabilities', () => {
     const failed = entries.find((e) => e.details?.attemptedEmail === 'intruder@plant.local');
     expect(failed).toBeTruthy();
   });
+
+  it('rejects network settings that could inject commands into the generated install files', async () => {
+    const admin = { Authorization: `Bearer ${adminToken}` };
+    const payloads = [
+      { siteName: 'Plant $(touch /tmp/pwned)' },
+      { siteName: 'Plant\nEXTRA=1' },
+      { plantVlanCidr: '10.0.0.0/8; reboot' },
+      { ingestApiUrl: 'https://plant.local/api`id`' },
+    ];
+    for (const body of payloads) {
+      for (const mode of ['permissive', 'strict']) {
+        const res = await request(app)
+          .put(`/api/v1/connections/settings?mode=${mode}`)
+          .set(admin)
+          .send(
+            mode === 'strict'
+              ? {
+                  topologyMode: 'edge-gateway-push',
+                  siteName: 'Plant A',
+                  plantVlanCidr: '10.0.0.0/8',
+                  ingestApiUrl: 'https://plant.local/api',
+                  requireGatewayToken: true,
+                  spoolMaxMb: 1024,
+                  ...body,
+                }
+              : body
+          );
+        expect(res.status, `${mode} ${JSON.stringify(body)}`).toBe(400);
+      }
+    }
+    const ok = await request(app)
+      .put('/api/v1/connections/settings')
+      .set(admin)
+      .send({ siteName: 'Stabilimento Nord (Linea 2)', plantVlanCidr: '192.168.10.0/24' });
+    expect(ok.status).toBe(200);
+    const strictOk = await request(app)
+      .put('/api/v1/connections/settings?mode=strict')
+      .set(admin)
+      .send({
+        topologyMode: 'edge-gateway-push',
+        siteName: 'Plant A',
+        plantVlanCidr: '10.0.0.0/8',
+        ingestApiUrl: 'https://plant.local/api',
+        requireGatewayToken: true,
+        spoolMaxMb: 1024,
+      });
+    expect(strictOk.status).toBe(200);
+  });
 });
