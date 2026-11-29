@@ -55,7 +55,16 @@ if ! [[ "$(env_value GARAGE_ACCESS_KEY)" =~ ^GK[0-9a-f]{24}$ ]] || ! [[ "$(env_v
   exit 1
 fi
 
-"${COMPOSE[@]}" up -d --build
+"${COMPOSE[@]}" build
+
+# Images run as uid 10001 since 1.1.1. Volumes created by earlier versions are owned by root:
+# hand them over once (idempotent) so the unprivileged services can keep writing to them.
+for svc_path in "edge-gateway:/var/spool/edge-gateway" "edge-gateway:/var/log/machines"; do
+  svc="${svc_path%%:*}"; path="${svc_path#*:}"
+  "${COMPOSE[@]}" run --rm --no-deps --user 0 --entrypoint chown "$svc" -R 10001:10001 "$path"
+done
+
+"${COMPOSE[@]}" up -d
 
 echo "Waiting for Garage..."
 for _ in $(seq 1 30); do

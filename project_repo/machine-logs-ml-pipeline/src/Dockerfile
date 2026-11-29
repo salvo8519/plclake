@@ -15,6 +15,14 @@ COPY edge_gateway /app/edge_gateway
 RUN pip install --no-cache-dir --require-hashes -r requirements-lock.txt \
     && pip install --no-cache-dir --no-deps .
 
-RUN mkdir -p /var/log/machines
+# Run as an unprivileged user: the edge gateway sits on the OT network (often with host
+# networking), so a compromise must not yield root. Writable paths are created here with the
+# right owner; named volumes mounted on them inherit this ownership when first created.
+RUN groupadd --system --gid 10001 plclake \
+    && useradd --system --uid 10001 --gid plclake --no-create-home --shell /usr/sbin/nologin plclake \
+    && mkdir -p /var/log/machines /var/spool/edge-gateway \
+    && chown -R plclake:plclake /var/log/machines /var/spool/edge-gateway
+
+USER 10001:10001
 
 CMD ["python", "-m", "simulator.main"]
