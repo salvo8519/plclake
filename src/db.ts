@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { Pool, type QueryResult, type QueryResultRow } from 'pg';
 import { resolveSiteId } from './logger.ts';
 import type { AuditLogEntry, MlFeatureRow } from './types/pipeline.ts';
@@ -202,6 +203,42 @@ function parseDatabaseHost(connectionString: string): string | null {
   }
 }
 
+/**
+ * TLS options for PostgreSQL. With `sslmode` in the URL, node-postgres lets the connection string
+ * override the pool's `ssl` object, so certificate settings (DATABASE_SSL_REJECT_UNAUTHORIZED,
+ * DATABASE_SSL_CA_FILE) were silently ignored. When TLS is wanted, the sslmode parameter is
+ * removed from the URL and an explicit `ssl` object is passed instead: verification is on by
+ * default and can use a private CA (e.g. the one issued by CloudNativePG).
+ */
+export function resolvePgConnection(
+  databaseUrl: string,
+  env: NodeJS.ProcessEnv = process.env,
+  readFile: (file: string) => string = (file) => fs.readFileSync(file, 'utf-8')
+): { connectionString: string; ssl: { rejectUnauthorized: boolean; ca?: string } | null } {
+  let url: URL | null = null;
+  try {
+    url = new URL(databaseUrl);
+  } catch {
+    url = null;
+  }
+  const sslmode = url?.searchParams.get('sslmode') ?? null;
+  const wantsSsl =
+    env.DATABASE_SSL === 'true' ||
+    (sslmode !== null && sslmode !== 'disable' && sslmode !== 'allow' && sslmode !== 'prefer');
+  if (!wantsSsl) return { connectionString: databaseUrl, ssl: null };
+  if (url) {
+    for (const param of ['sslmode', 'sslcert', 'sslkey', 'sslrootcert']) url.searchParams.delete(param);
+  }
+  const caFile = env.DATABASE_SSL_CA_FILE?.trim();
+  return {
+    connectionString: url ? url.toString() : databaseUrl,
+    ssl: {
+      rejectUnauthorized: env.DATABASE_SSL_REJECT_UNAUTHORIZED !== 'false',
+      ...(caFile ? { ca: readFile(caFile) } : {}),
+    },
+  };
+}
+
 export class DatabaseStore {
   private pool: QueryablePool | null = null;
   private databaseUrl: string | null;
@@ -236,15 +273,13 @@ export class DatabaseStore {
     }
 
     if (!this.pool && this.databaseUrl) {
-      const useSsl =
-        process.env.DATABASE_SSL === 'true' ||
-        this.databaseUrl.includes('sslmode=require');
+      const { connectionString, ssl } = resolvePgConnection(this.databaseUrl);
       this.pool = new Pool({
-        connectionString: this.databaseUrl,
+        connectionString,
         max: Number(process.env.DATABASE_POOL_MAX) || 10,
         idleTimeoutMillis: 30_000,
         connectionTimeoutMillis: 3_000,
-        ...(useSsl ? { ssl: { rejectUnauthorized: process.env.DATABASE_SSL_REJECT_UNAUTHORIZED !== 'false' } } : {}),
+        ...(ssl ? { ssl } : {}),
       });
     }
 
