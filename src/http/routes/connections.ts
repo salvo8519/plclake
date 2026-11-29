@@ -24,7 +24,7 @@ export function registerConnectionRoutes(apiRouter: Router, ctx: HttpContext): v
     res.json(connectionManager.getPublicState());
   });
 
-  apiRouter.put('/connections/settings', requireScope('admin'), async (req, res) => {
+  apiRouter.put('/connections/settings', requireScope('admin', 'canWriteConfig'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     try {
       const schema = tier === 'strict' ? NetworkSettingsStrictSchema : NetworkSettingsPermissiveSchema;
@@ -52,7 +52,7 @@ export function registerConnectionRoutes(apiRouter: Router, ctx: HttpContext): v
     }
   });
 
-  apiRouter.post('/connections/gateway-token/rotate', keyRotateRateLimit, requireScope('admin'), async (req, res) => {
+  apiRouter.post('/connections/gateway-token/rotate', keyRotateRateLimit, requireScope('admin', 'canWriteConfig'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     try {
       const rotated = await connectionManager.rotateGatewayToken();
@@ -67,7 +67,7 @@ export function registerConnectionRoutes(apiRouter: Router, ctx: HttpContext): v
     }
   });
 
-  apiRouter.post('/connections/api-keys/rotate', keyRotateRateLimit, requireScope('admin'), async (req, res) => {
+  apiRouter.post('/connections/api-keys/rotate', keyRotateRateLimit, requireScope('admin', 'canWriteConfig'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     try {
       const parsed = ScopedKeyRotateRequestSchema.safeParse(req.body ?? {});
@@ -92,7 +92,7 @@ export function registerConnectionRoutes(apiRouter: Router, ctx: HttpContext): v
     }
   });
 
-  apiRouter.post('/connections', requireScope('admin'), async (req, res) => {
+  apiRouter.post('/connections', requireScope('admin', 'canWriteConfig'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     try {
       const schema = tier === 'strict' ? ConnectionUpsertStrictSchema : ConnectionUpsertPermissiveSchema;
@@ -122,7 +122,7 @@ export function registerConnectionRoutes(apiRouter: Router, ctx: HttpContext): v
     }
   });
 
-  apiRouter.delete('/connections/:id', requireScope('admin'), async (req, res) => {
+  apiRouter.delete('/connections/:id', requireScope('admin', 'canWriteConfig'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     try {
       const removed = await connectionManager.deleteConnection(req.params.id);
@@ -141,7 +141,7 @@ export function registerConnectionRoutes(apiRouter: Router, ctx: HttpContext): v
     }
   });
 
-  apiRouter.post('/connections/:id/probe', probeRateLimit, requireScope('admin'), async (req, res) => {
+  apiRouter.post('/connections/:id/probe', probeRateLimit, requireScope('admin', 'canWriteConfig'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     try {
       const probe = await connectionManager.probeConnection(req.params.id);
@@ -160,7 +160,7 @@ export function registerConnectionRoutes(apiRouter: Router, ctx: HttpContext): v
     }
   });
 
-  apiRouter.post('/connections/:id/send-test-batch', requireScope('admin'), async (req, res) => {
+  apiRouter.post('/connections/:id/send-test-batch', requireScope('admin', 'canWriteConfig'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     try {
       const conn = connectionManager.getConnection(req.params.id);
@@ -221,7 +221,7 @@ export function registerConnectionRoutes(apiRouter: Router, ctx: HttpContext): v
     }
   });
 
-  apiRouter.get('/connections/deploy-bundle', requireScope('admin'), (_req, res) => {
+  apiRouter.get('/connections/deploy-bundle', requireScope('admin', 'canWriteConfig'), (_req, res) => {
     res.json(connectionManager.buildDeployBundle());
   });
 }

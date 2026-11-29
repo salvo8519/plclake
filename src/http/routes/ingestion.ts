@@ -27,7 +27,7 @@ export function registerIngestionRoutes(apiRouter: Router, ctx: HttpContext): vo
     });
   });
 
-  apiRouter.put('/job/config', requireScope('admin'), async (req, res) => {
+  apiRouter.put('/job/config', requireScope('admin', 'canWriteConfig'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     try {
       const schema = tier === 'strict' ? JobConfigStrictSchema : JobConfigPermissiveSchema;

@@ -30,7 +30,7 @@ export function registerCatalogRoutes(apiRouter: Router, ctx: HttpContext): void
     res.json(found);
   });
 
-  apiRouter.post('/catalog/machines', requireScope('admin'), async (req, res) => {
+  apiRouter.post('/catalog/machines', requireScope('admin', 'canWriteConfig'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     try {
       const schema =
@@ -59,7 +59,7 @@ export function registerCatalogRoutes(apiRouter: Router, ctx: HttpContext): void
     }
   });
 
-  apiRouter.delete('/catalog/machines/:typeId', requireScope('admin'), async (req, res) => {
+  apiRouter.delete('/catalog/machines/:typeId', requireScope('admin', 'canWriteConfig'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     try {
       const removed = await plcCatalogManager.deleteOrResetProfile(req.params.typeId);

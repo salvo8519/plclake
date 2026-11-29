@@ -152,7 +152,7 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
     res.json(authAuditManager.getRolePermissions());
   });
 
-  apiRouter.put('/roles/permissions', requireScope('admin'), async (req, res) => {
+  apiRouter.put('/roles/permissions', requireScope('admin', 'canManageUsers'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     const { sessionUser } = resolveActor(req);
     if (sessionUser && sessionUser.role !== 'admin') {
@@ -183,7 +183,7 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
     res.json({ users: authAuditManager.listUsers() });
   });
 
-  apiRouter.post('/users', requireScope('admin'), async (req, res) => {
+  apiRouter.post('/users', requireScope('admin', 'canManageUsers'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     const { sessionUser } = resolveActor(req);
     if (sessionUser && sessionUser.role !== 'admin') {
@@ -211,7 +211,7 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
     }
   });
 
-  apiRouter.patch('/users/:id', requireScope('admin'), async (req, res) => {
+  apiRouter.patch('/users/:id', requireScope('admin', 'canManageUsers'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     const { actor, actorRole, sessionUser } = resolveActor(req);
     if (sessionUser && sessionUser.role !== 'admin') {
@@ -258,7 +258,7 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
     });
   });
 
-  apiRouter.post('/tokens', keyRotateRateLimit, requireScope('admin'), async (req, res) => {
+  apiRouter.post('/tokens', keyRotateRateLimit, requireScope('admin', 'canManageUsers'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     const { actor, actorRole, sessionUser } = resolveActor(req);
     if (sessionUser && sessionUser.role !== 'admin') {
@@ -429,7 +429,7 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
     });
   });
 
-  apiRouter.post('/tokens/:id/rotate', keyRotateRateLimit, requireScope('admin'), async (req, res) => {
+  apiRouter.post('/tokens/:id/rotate', keyRotateRateLimit, requireScope('admin', 'canManageUsers'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     const { actor, actorRole, sessionUser } = resolveActor(req);
     if (sessionUser && sessionUser.role !== 'admin') {
@@ -469,7 +469,7 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
     });
   });
 
-  apiRouter.delete('/tokens/:id', requireScope('admin'), async (req, res) => {
+  apiRouter.delete('/tokens/:id', requireScope('admin', 'canManageUsers'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     const { actor, actorRole, sessionUser } = resolveActor(req);
     if (sessionUser && sessionUser.role !== 'admin') {

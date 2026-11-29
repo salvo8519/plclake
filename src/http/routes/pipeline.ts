@@ -17,7 +17,7 @@ export function registerPipelineRoutes(apiRouter: Router, ctx: HttpContext): voi
     res.json({ run: snap });
   });
 
-  apiRouter.post('/pipeline/runs', runCreateRateLimit, requireScope('admin'), (req, res) => {
+  apiRouter.post('/pipeline/runs', runCreateRateLimit, requireScope('admin', 'canControlSimulation'), (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     try {
       const schema = tier === 'strict' ? PipelineRunCreateStrictSchema : PipelineRunCreatePermissiveSchema;
@@ -160,7 +160,7 @@ export function registerPipelineRoutes(apiRouter: Router, ctx: HttpContext): voi
     sendEvent(runManager.buildSnapshot(run));
   });
 
-  apiRouter.post('/pipeline/runs/:id/pause', requireScope('admin'), (req, res) => {
+  apiRouter.post('/pipeline/runs/:id/pause', requireScope('admin', 'canControlSimulation'), (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     const snap = runManager.pauseRun(req.params.id);
     if (!snap) {
@@ -170,7 +170,7 @@ export function registerPipelineRoutes(apiRouter: Router, ctx: HttpContext): voi
     res.json(snap);
   });
 
-  apiRouter.post('/pipeline/runs/:id/resume', requireScope('admin'), (req, res) => {
+  apiRouter.post('/pipeline/runs/:id/resume', requireScope('admin', 'canControlSimulation'), (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     const snap = runManager.resumeRun(req.params.id);
     if (!snap) {
@@ -180,7 +180,7 @@ export function registerPipelineRoutes(apiRouter: Router, ctx: HttpContext): voi
     res.json(snap);
   });
 
-  apiRouter.post('/pipeline/runs/:id/stop', requireScope('admin'), (req, res) => {
+  apiRouter.post('/pipeline/runs/:id/stop', requireScope('admin', 'canControlSimulation'), (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     const snap = runManager.stopRun(req.params.id);
     if (!snap) {

@@ -1,11 +1,15 @@
 import type express from 'express';
 import type { Request, Response } from 'express';
 import { roleToApiScope, type AuthAuditManager } from '../authAudit.ts';
+import type { RolePermissionPolicy, UserRole } from '../types/pipeline.ts';
 import type { ConnectionManager } from '../connectionManager.ts';
 import { logger } from '../logger.ts';
 import { extractRequestCredential, type ApiAuthScope } from '../security.ts';
 import { withName } from '../utils/asyncRouter.ts';
 import { getRequestContext } from './requestInput.ts';
+
+/** Boolean capabilities of the role permission matrix that guard API operations. */
+export type RoleCapability = Exclude<keyof RolePermissionPolicy, 'allowedViews'>;
 
 export interface AuthGuardDependencies {
   authAuditManager: AuthAuditManager;
@@ -15,7 +19,10 @@ export interface AuthGuardDependencies {
 /**
  * Authentication and authorization guards shared by every router:
  * - `resolveActor`: who is calling (session, OIDC proxy, managed API token, scoped key, anonymous);
- * - `requireScope`: middleware enforcing an API scope (`read`, `edge`, `admin`).
+ * - `requireScope`: middleware enforcing an API scope (`read`, `edge`, `admin`) and, for callers
+ *   that act as a person (session, OIDC proxy, personal API token), the capability that the
+ *   role permission matrix must grant. Machine keys (`adm_live_`, `gw_live_`, `bi_live_`) are
+ *   not tied to a role and are governed by their scope only.
  */
 export function createAuthGuards({ authAuditManager, connectionManager }: AuthGuardDependencies) {
   const resolveActor = (req: Request): {
@@ -49,7 +56,23 @@ export function createAuthGuards({ authAuditManager, connectionManager }: AuthGu
     return { actor: 'console-anonymous', actorRole: 'anonymous', sessionUser: null };
   };
 
-  const requireScope = (scope: ApiAuthScope) =>
+  const lacksCapability = (role: UserRole, capability: RoleCapability | undefined): boolean =>
+    capability !== undefined && !authAuditManager.getPermissionsForRole(role)[capability];
+
+  const denyCapability = (
+    res: Response,
+    role: UserRole,
+    capability: RoleCapability,
+    context: { requestId: string; tier: string }
+  ) => {
+    res.status(403).json({
+      error: `Role '${role}' lacks the '${capability}' permission required by this operation.`,
+      tier: context.tier,
+      requestId: context.requestId,
+    });
+  };
+
+  const requireScope = (scope: ApiAuthScope, capability?: RoleCapability) =>
     withName((req: Request, res: Response, next: express.NextFunction) => {
       const { requestId, tier } = getRequestContext(req, res);
       const credential = extractRequestCredential(req);
@@ -67,6 +90,10 @@ export function createAuthGuards({ authAuditManager, connectionManager }: AuthGu
             tier,
             requestId,
           });
+          return;
+        }
+        if (lacksCapability(sessionUser.role, capability)) {
+          denyCapability(res, sessionUser.role, capability as RoleCapability, { requestId, tier });
           return;
         }
         res.setHeader('X-Auth-Scope', granted);
@@ -125,6 +152,11 @@ export function createAuthGuards({ authAuditManager, connectionManager }: AuthGu
           return;
         }
 
+        if (lacksCapability(resolved.record.ownerRole, capability)) {
+          denyCapability(res, resolved.record.ownerRole, capability as RoleCapability, { requestId, tier });
+          return;
+        }
+
         const effectiveScope: ApiAuthScope = resolved.scopes.includes('admin') ? 'admin' : scope;
         res.setHeader('X-Auth-Scope', effectiveScope);
         res.setHeader('X-Auth-User', resolved.record.ownerEmail);
@@ -146,7 +178,7 @@ export function createAuthGuards({ authAuditManager, connectionManager }: AuthGu
       }
       res.setHeader('X-Auth-Scope', auth.grantedScope);
       next();
-    }, `requireScope(${scope})`);
+    }, capability ? `requireScope(${scope}, ${capability})` : `requireScope(${scope})`);
 
   return { resolveActor, requireScope };
 }

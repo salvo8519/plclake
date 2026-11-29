@@ -10,7 +10,7 @@ export function registerAlertRoutes(apiRouter: Router, ctx: HttpContext): void {
     res.json(alertEngine.getPublicState());
   });
 
-  apiRouter.put('/alerts/channels', requireScope('admin'), async (req, res) => {
+  apiRouter.put('/alerts/channels', requireScope('admin', 'canManageAlerts'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     try {
       const updated = await alertEngine.updateChannels({
@@ -27,7 +27,7 @@ export function registerAlertRoutes(apiRouter: Router, ctx: HttpContext): void {
     }
   });
 
-  apiRouter.post('/alerts/rules', requireScope('admin'), async (req, res) => {
+  apiRouter.post('/alerts/rules', requireScope('admin', 'canManageAlerts'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     try {
       const saved = await alertEngine.upsertRule(req.body ?? {});
@@ -41,7 +41,7 @@ export function registerAlertRoutes(apiRouter: Router, ctx: HttpContext): void {
     }
   });
 
-  apiRouter.delete('/alerts/rules/:id', requireScope('admin'), async (req, res) => {
+  apiRouter.delete('/alerts/rules/:id', requireScope('admin', 'canManageAlerts'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     const removed = await alertEngine.deleteRule(req.params.id);
     if (!removed.deleted) {
@@ -51,7 +51,7 @@ export function registerAlertRoutes(apiRouter: Router, ctx: HttpContext): void {
     res.json(removed);
   });
 
-  apiRouter.post('/alerts/test-channel', probeRateLimit, requireScope('admin'), async (req, res) => {
+  apiRouter.post('/alerts/test-channel', probeRateLimit, requireScope('admin', 'canManageAlerts'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     const channel = req.body?.channel === 'webhook' ? 'webhook' : 'email';
     try {
@@ -70,7 +70,7 @@ export function registerAlertRoutes(apiRouter: Router, ctx: HttpContext): void {
     }
   });
 
-  apiRouter.post('/alerts/events/:id/ack', requireScope('admin'), async (req, res) => {
+  apiRouter.post('/alerts/events/:id/ack', requireScope('admin', 'canManageAlerts'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     const { actor } = resolveActor(req);
     const note = typeof req.body?.note === 'string' ? req.body.note : undefined;
@@ -82,7 +82,7 @@ export function registerAlertRoutes(apiRouter: Router, ctx: HttpContext): void {
     res.json({ event, state: alertEngine.getPublicState() });
   });
 
-  apiRouter.post('/alerts/events/:id/unack', requireScope('admin'), async (req, res) => {
+  apiRouter.post('/alerts/events/:id/unack', requireScope('admin', 'canManageAlerts'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     const { actor } = resolveActor(req);
     const reason = typeof req.body?.reason === 'string' ? req.body.reason : undefined;
@@ -94,7 +94,7 @@ export function registerAlertRoutes(apiRouter: Router, ctx: HttpContext): void {
     res.json({ event, state: alertEngine.getPublicState() });
   });
 
-  apiRouter.patch('/alerts/events/:id/note', requireScope('admin'), async (req, res) => {
+  apiRouter.patch('/alerts/events/:id/note', requireScope('admin', 'canManageAlerts'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     const { actor } = resolveActor(req);
     const note = typeof req.body?.note === 'string' ? req.body.note : '';
@@ -107,12 +107,12 @@ export function registerAlertRoutes(apiRouter: Router, ctx: HttpContext): void {
   });
 
   // SMTP Diagnostics & Mailpit REST API Proxy
-  apiRouter.post('/alerts/smtp/verify', probeRateLimit, requireScope('admin'), async (_req, res) => {
+  apiRouter.post('/alerts/smtp/verify', probeRateLimit, requireScope('admin', 'canManageAlerts'), async (_req, res) => {
     const result = await alertEngine.verifySmtpConnection();
     res.status(result.reachable ? 200 : 502).json(result);
   });
 
-  apiRouter.post('/alerts/smtp/send-test', probeRateLimit, requireScope('admin'), async (req, res) => {
+  apiRouter.post('/alerts/smtp/send-test', probeRateLimit, requireScope('admin', 'canManageAlerts'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     try {
       const result = await alertEngine.sendDiagnosticEmail({
@@ -151,7 +151,7 @@ export function registerAlertRoutes(apiRouter: Router, ctx: HttpContext): void {
     res.status(result.reachable ? 200 : 502).json(result);
   });
 
-  apiRouter.delete('/alerts/mailpit/messages', requireScope('admin'), async (req, res) => {
+  apiRouter.delete('/alerts/mailpit/messages', requireScope('admin', 'canManageAlerts'), async (req, res) => {
     const apiBaseUrl = typeof req.query.apiBaseUrl === 'string' ? req.query.apiBaseUrl : undefined;
     const result = await alertEngine.clearMailpitInbox(apiBaseUrl);
     res.status(result.cleared ? 200 : 502).json(result);
