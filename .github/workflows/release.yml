@@ -20,18 +20,86 @@ on:
           - staging
           - production
 
-concurrency:
-  group: "release-${{ github.ref }}"
-  cancel-in-progress: true
+# No workflow-level concurrency: cancelling a whole run could interrupt `helm upgrade --wait` and
+# leave the release in pending-upgrade. Each deploy job serializes on its environment instead
+# (cancel-in-progress: false), so a running deploy is never cancelled.
 
+# Least privilege: only build-and-push gets packages: write.
 permissions:
   contents: read
-  packages: write
 
 jobs:
+  preflight:
+    name: Preflight (ref guard & version consistency)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Allow production promotion only from main or a release tag
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          TARGET_ENV: ${{ inputs.target_env }}
+        run: |
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ] && [ "${TARGET_ENV}" = "production" ]; then
+            case "${GITHUB_REF}" in
+              refs/heads/main|refs/tags/v*) ;;
+              *)
+                echo "::error::Production promotion is allowed only from main or a v*.*.* tag (got ${GITHUB_REF})."
+                exit 1
+                ;;
+            esac
+          fi
+
+      - name: Check tag == config/app.json == Chart.yaml == on-prem default image
+        run: |
+          set -eu
+          APP_VERSION=$(node -p "JSON.parse(require('fs').readFileSync('config/app.json','utf8')).version")
+          CHART=deploy/helm/plclake/Chart.yaml
+          CHART_VERSION=$(sed -n 's/^version:[[:space:]]*"\{0,1\}\([^"[:space:]]*\)"\{0,1\}[[:space:]]*$/\1/p' "$CHART")
+          CHART_APP_VERSION=$(sed -n 's/^appVersion:[[:space:]]*"\{0,1\}\([^"[:space:]]*\)"\{0,1\}[[:space:]]*$/\1/p' "$CHART")
+          ONPREM_IMAGE=$(grep -oE 'PLCLAKE_IMAGE:-[^}]+' deploy/onprem/docker-compose.yml | head -n1 | sed 's/^PLCLAKE_IMAGE:-//' || true)
+          ONPREM_TAG="${ONPREM_IMAGE##*:}"
+          ONPREM_ENV_IMAGE=$(sed -n 's/^PLCLAKE_IMAGE=//p' deploy/onprem/.env.onprem.example | head -n1)
+          ONPREM_ENV_TAG="${ONPREM_ENV_IMAGE##*:}"
+          echo "config/app.json=${APP_VERSION} Chart.version=${CHART_VERSION} Chart.appVersion=${CHART_APP_VERSION} onprem=${ONPREM_TAG} onprem.env=${ONPREM_ENV_TAG}"
+          MISMATCH=0
+          check() {
+            if [ "$2" != "${APP_VERSION}" ]; then
+              echo "::$3::$1 is '$2' but config/app.json version is '${APP_VERSION}'"
+              MISMATCH=1
+            fi
+          }
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            LEVEL=error
+            check "Git tag ${GITHUB_REF_NAME}" "${GITHUB_REF_NAME#v}" "$LEVEL"
+          else
+            # Between releases app.json may be bumped before the chart: warn, do not block.
+            LEVEL=warning
+          fi
+          check "deploy/helm/plclake/Chart.yaml version" "${CHART_VERSION}" "$LEVEL"
+          check "deploy/helm/plclake/Chart.yaml appVersion" "${CHART_APP_VERSION}" "$LEVEL"
+          check "deploy/onprem/docker-compose.yml default PLCLAKE_IMAGE tag" "${ONPREM_TAG}" "$LEVEL"
+          check "deploy/onprem/.env.onprem.example PLCLAKE_IMAGE tag" "${ONPREM_ENV_TAG}" "$LEVEL"
+          if [ "${MISMATCH}" = 1 ] && [ "${LEVEL}" = error ]; then
+            echo "::error::Release tag and versioned files disagree: bump them together before tagging."
+            exit 1
+          fi
+
+  ci:
+    name: CI (same checks as ci.yml)
+    needs: preflight
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   build-and-push:
     name: Build & Push Immutable Image (GHCR)
+    needs: ci
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     outputs:
       version: ${{ steps.meta.outputs.version }}
       short_sha: ${{ steps.meta.outputs.short_sha }}
@@ -53,9 +121,12 @@ jobs:
           if [ "${GITHUB_REF}" = "refs/heads/main" ]; then
             TAGS="${TAGS},${IMAGE_REPO}:staging"
           fi
+          # Release tags also get the plain X.Y.Z tag used by the on-prem compose and docs.
+          # No floating `latest`: no documented flow pulls it, and it would silently change
+          # what `docker pull` returns.
           case "${GITHUB_REF}" in
             refs/tags/v*)
-              TAGS="${TAGS},${IMAGE_REPO}:${APP_VERSION},${IMAGE_REPO}:latest"
+              TAGS="${TAGS},${IMAGE_REPO}:${APP_VERSION}"
               ;;
           esac
           echo "version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
@@ -91,9 +162,14 @@ jobs:
   deploy-staging:
     name: Deploy to Staging & Verify /api/v1/version
     needs: build-and-push
-    if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.target_env == 'staging')
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && inputs.target_env == 'staging')
     runs-on: ubuntu-latest
     environment: staging
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -138,9 +214,17 @@ jobs:
   deploy-production:
     name: Promote Immutable Image to Production
     needs: build-and-push
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.target_env == 'production')
+    # The preflight job already rejects a manual production promotion from other refs; the ref
+    # condition is repeated here as defence in depth.
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.target_env == 'production' &&
+       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))
     runs-on: ubuntu-latest
     environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
