@@ -1,3 +1,8 @@
+# Prometheus configuration of the ROOT quick-start stack (docker-compose.yml, service `app`).
+# The on-prem stack has its own file: deploy/onprem/monitoring/prometheus.yml.
+#
+# The token file is written at container start from API_READ_TOKEN (see the prometheus service
+# in docker-compose.yml). It only matters when METRICS_AUTH_REQUIRED=true.
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
@@ -5,6 +10,9 @@ global:
 scrape_configs:
   - job_name: "industrial-telemetry-platform"
     metrics_path: "/metrics"
+    authorization:
+      type: Bearer
+      credentials_file: /run/plclake/metrics_token
     static_configs:
       - targets: ["app:3000"]
         labels:

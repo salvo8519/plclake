@@ -1,15 +1,32 @@
-# Industrial Telemetry & Edge Gateway Platform — One-Command Quickstart Stack
+# Industrial Telemetry & Edge Gateway Platform — One-Command Quickstart / Evaluation Stack
 # Starts: Telemetry App (3000) + PostgreSQL 16 (5432) + Mailpit (1025/8025) + Prometheus (9090) + Grafana (3001)
-# Usage: docker compose up -d
+# Usage: cp .env.example .env, set the required values, then docker compose up -d
+#
+# This stack is for evaluation: plain HTTP, alert mail goes to Mailpit by default, no backups.
+# Production installs use deploy/onprem/ (TLS proxy, backups, PgBouncer).
+#
+# Every published port binds to ${PLCLAKE_BIND_ADDR:-127.0.0.1}. To open only the console to
+# other hosts, set PLCLAKE_APP_BIND_ADDR (e.g. 0.0.0.0 or the server LAN address); setting
+# PLCLAKE_BIND_ADDR opens PostgreSQL, Mailpit, Prometheus and Grafana as well.
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
 
 services:
   postgres:
     image: postgres:16-alpine
     container_name: telemetry-postgres
     restart: unless-stopped
+    shm_size: 256mb
+    logging: *default-logging
     environment:
       POSTGRES_DB: machine_logs
       POSTGRES_USER: mlops
+      # Applied only when the data volume is initialised (see deploy/onprem/README.md,
+      # "Upgrade from 1.0", for changing it on an existing volume).
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     ports:
       - "${PLCLAKE_BIND_ADDR:-127.0.0.1}:5432:5432"
@@ -25,6 +42,7 @@ services:
     image: axllent/mailpit:v1.34.0
     container_name: telemetry-mailpit
     restart: unless-stopped
+    logging: *default-logging
     ports:
       - "${PLCLAKE_BIND_ADDR:-127.0.0.1}:1025:1025"   # SMTP relay endpoint
       - "${PLCLAKE_BIND_ADDR:-127.0.0.1}:8025:8025"   # Mailpit Web UI & REST API
@@ -43,13 +61,14 @@ services:
     image: plclake:latest
     container_name: plclake-platform
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       postgres:
         condition: service_healthy
       mailpit:
         condition: service_started
     ports:
-      - "3000:3000"
+      - "${PLCLAKE_APP_BIND_ADDR:-${PLCLAKE_BIND_ADDR:-127.0.0.1}}:3000:3000"
     volumes:
       - telemetry_state:/app/.state
     environment:
@@ -58,16 +77,41 @@ services:
       PLANT_SITE_ID: ${PLANT_SITE_ID:-plant-01}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       DATABASE_URL: postgres://mlops:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/machine_logs
-      SMTP_HOST: mailpit
-      SMTP_PORT: "1025"
-      SMTP_FROM: alerts@telemetry.plant.local
-      MAILPIT_UI_URL: http://mailpit:8025
+      DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-10}
+      DATABASE_CONNECT_RETRIES: ${DATABASE_CONNECT_RETRIES:-}
       # Production mode always enforces API authentication (see src/config/runtimeEnv.ts).
       API_ENFORCE_AUTH: "true"
       AUTH_ADMIN_EMAIL: ${AUTH_ADMIN_EMAIL:-admin@plant.local}
       AUTH_ADMIN_PASSWORD: ${AUTH_ADMIN_PASSWORD:?Set AUTH_ADMIN_PASSWORD (min 12 chars) in .env}
       SECRETS_ENCRYPTION_KEY: ${SECRETS_ENCRYPTION_KEY:?Set 64-hex SECRETS_ENCRYPTION_KEY in .env (openssl rand -hex 32)}
+      # Legacy env tokens (managed API keys from the console are preferred).
+      API_ADMIN_TOKEN: ${API_ADMIN_TOKEN:-}
+      API_READ_TOKEN: ${API_READ_TOKEN:-}
+      EDGE_GATEWAY_TOKEN: ${EDGE_GATEWAY_TOKEN:-}
+      # Reverse proxy / SSO. TRUST_PROXY_AUTH_HEADERS=true requires TRUST_PROXY_AUTH_SECRET
+      # (32+ chars) sent by the authenticating proxy as X-PLCLake-Proxy-Secret.
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      TRUST_PROXY_AUTH_HEADERS: ${TRUST_PROXY_AUTH_HEADERS:-false}
+      TRUST_PROXY_AUTH_SECRET: ${TRUST_PROXY_AUTH_SECRET:-}
+      CORS_ORIGIN: ${CORS_ORIGIN:-}
+      ALLOW_LOOPBACK_PROBE: ${ALLOW_LOOPBACK_PROBE:-false}
+      # Alerts: Mailpit by default; point SMTP_* at a real relay to deliver mail.
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-alerts@telemetry.plant.local}
+      SMTP_TLS_REJECT_UNAUTHORIZED: ${SMTP_TLS_REJECT_UNAUTHORIZED:-true}
+      ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-maintenance@plant.local}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ALERT_WEBHOOK_SECRET: ${ALERT_WEBHOOK_SECRET:-}
+      MAILPIT_UI_URL: ${MAILPIT_UI_URL:-http://mailpit:8025}
       SCALAR_CDN_URL: ${SCALAR_CDN_URL:-}
+      # Evaluation default: /metrics stays open (the app port binds to 127.0.0.1). To require a
+      # credential, set METRICS_AUTH_REQUIRED=true and API_READ_TOKEN in .env: the bundled
+      # Prometheus already sends API_READ_TOKEN as its Bearer token.
+      METRICS_AUTH_REQUIRED: ${METRICS_AUTH_REQUIRED:-false}
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/readyz"]
       interval: 10s
@@ -78,21 +122,35 @@ services:
     image: prom/prometheus:v2.54.1
     container_name: telemetry-prometheus
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       - app
     ports:
       - "${PLCLAKE_BIND_ADDR:-127.0.0.1}:9090:9090"
+    environment:
+      # Written to an in-memory file read by monitoring/prometheus/prometheus.yml
+      # (credentials_file). A placeholder is sent while metrics auth is off; the app ignores it.
+      PLCLAKE_METRICS_TOKEN: ${API_READ_TOKEN:-}
+    tmpfs:
+      - /run/plclake:mode=1777,size=64k
     volumes:
       - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - telemetry_promdata:/prometheus
+    entrypoint: ["/bin/sh", "-c"]
     command:
-      - "--config.file=/etc/prometheus/prometheus.yml"
-      - "--storage.tsdb.retention.time=15d"
+      - >-
+        umask 077 &&
+        printf '%s' "$${PLCLAKE_METRICS_TOKEN:-metrics-auth-disabled}" > /run/plclake/metrics_token &&
+        exec /bin/prometheus
+        --config.file=/etc/prometheus/prometheus.yml
+        --storage.tsdb.path=/prometheus
+        --storage.tsdb.retention.time=15d
 
   grafana:
     image: grafana/grafana:11.2.0
     container_name: telemetry-grafana
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       - prometheus
       - postgres
