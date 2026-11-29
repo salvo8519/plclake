@@ -180,3 +180,26 @@ describe('PostgreSQL DatabaseStore Adapter', () => {
     expect(health.featureRowsStored).toBe(42);
   });
 });
+
+describe('PostgreSQL TLS options', () => {
+  it('lets explicit TLS settings win over sslmode in the URL', async () => {
+    const { resolvePgConnection } = await import('../src/db.ts');
+    const withMode = resolvePgConnection(
+      'postgres://u:p@db:5432/plclake?sslmode=require&application_name=plclake',
+      { DATABASE_SSL_CA_FILE: '/etc/ca.pem' },
+      () => 'CA-PEM'
+    );
+    expect(withMode.connectionString).not.toContain('sslmode');
+    expect(withMode.connectionString).toContain('application_name=plclake');
+    expect(withMode.ssl).toEqual({ rejectUnauthorized: true, ca: 'CA-PEM' });
+
+    const optOut = resolvePgConnection('postgres://u:p@db/plclake?sslmode=require', {
+      DATABASE_SSL_REJECT_UNAUTHORIZED: 'false',
+    });
+    expect(optOut.ssl).toEqual({ rejectUnauthorized: false });
+
+    const plain = resolvePgConnection('postgres://u:p@db/plclake', {});
+    expect(plain.ssl).toBeNull();
+    expect(plain.connectionString).toBe('postgres://u:p@db/plclake');
+  });
+});
