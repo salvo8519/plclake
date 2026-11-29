@@ -3,7 +3,9 @@
   "extends": [
     "config:recommended",
     ":semanticCommits",
-    ":dependencyDashboard"
+    ":dependencyDashboard",
+    "docker:pinDigests",
+    "helpers:pinGitHubActionDigests"
   ],
   "timezone": "Europe/Rome",
   "schedule": [
@@ -32,6 +34,11 @@
       "matchManagers": ["pip_requirements", "pep621", "dockerfile", "docker-compose"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "python & docker non-major dependencies"
+    },
+    {
+      "description": "Pin base images and GitHub Actions by digest (sha256 / commit SHA) and refresh the pins in one weekly PR instead of one PR each",
+      "matchUpdateTypes": ["pin", "pinDigest", "digest"],
+      "groupName": "digest pins"
     }
   ]
 }
