@@ -883,13 +883,18 @@
           },
           "quarantined": {
             "type": "integer"
+          },
+          "lateDropped": {
+            "type": "integer",
+            "description": "Accepted events whose aggregation window had already been evicted from memory: counted, but not part of any feature row."
           }
         },
         "required": [
           "runId",
           "accepted",
           "deduplicated",
-          "quarantined"
+          "quarantined",
+          "lateDropped"
         ]
       },
       "IngestBatchStrict": {
