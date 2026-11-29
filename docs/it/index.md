@@ -1,6 +1,6 @@
 ---
 source: index.md
-source_hash: a89b1a5dd092
+source_hash: f03ba2541c15
 ---
 # PLCLake — Industrial Telemetry & ML Lakehouse
 
@@ -24,7 +24,7 @@ Piattaforma industriale **On-Premise / Hybrid Ready** per l'acquisizione telemet
 
 1. **[Topologia OT/IT & Edge Gateway](concepts/ot-it-topology.md)** — Come connettersi ai PLC aziendali via LAN diretta, VPN Site-to-Site o Edge Push.
 2. **[Hot/Cold Lakehouse & Big Data](concepts/hot-cold-storage.md)** — Partizionamento, compattazione DuckDB, svecchiamento partizioni e compatibilità con ecosistemi Enterprise.
-3. **[Catalogo PLC & Output Parametrizzabile](guides/plc-catalog.md)** — Come registrare nuovi PLC, definire canali extra e selezionare i campi di output.
-4. **[Giorno 1: PLC -> Grafana & Power BI](guides/grafana-and-power-bi.md)** — Checklist operativa pronta all'uso per collegare dashboard Grafana e modelli Power BI.
+3. **[Catalogo PLC & Output Parametrizzabile](data/catalog.md)** — Come registrare nuovi PLC, definire canali extra e selezionare i campi di output.
+4. **[Giorno 1: PLC -> Grafana & Power BI](data/bi-grafana-power-bi.md)** — Checklist operativa pronta all'uso per collegare dashboard Grafana e modelli Power BI.
 6. **[Auth Multi-Scope, API Key & Hardening](concepts/security-model.md)** — Chiavi `X-API-Key` gestite (`pat_live_...`), chiavi di servizio (`adm_live_`, `bi_live_`, `gw_live_`), crittografia AES-256-GCM / `scrypt`, eventi audit automatici e hardening di rete.
 7. **[API Reference & Scalar OpenAPI 3.1](reference/api.md)** — Specifica interattiva bilingue con rilascio chiavi sandbox 1h tracciate in audit.

@@ -20,7 +20,7 @@
 
 1. **[OT/IT Topology & Edge Gateway](concepts/ot-it-topology.md)** — Connecting plant PLCs via Direct LAN, Site-to-Site VPN, or Outbound Edge Push.
 2. **[Hot/Cold Lakehouse & Big Data](concepts/hot-cold-storage.md)** — Partitioning, DuckDB compaction, zero-lock pruning, and Enterprise Lakehouse interoperability.
-3. **[PLC Catalog & Parameterized Output](guides/plc-catalog.md)** — Registering custom PLCs, extra telemetry channels, and output contract dry-runs.
-4. **[Day 1: PLC to Grafana & Power BI](guides/grafana-and-power-bi.md)** — Step-by-step operational runbook for connecting Grafana dashboards and Power BI models.
+3. **[PLC Catalog & Parameterized Output](data/catalog.md)** — Registering custom PLCs, extra telemetry channels, and output contract dry-runs.
+4. **[Day 1: PLC to Grafana & Power BI](data/bi-grafana-power-bi.md)** — Step-by-step operational runbook for connecting Grafana dashboards and Power BI models.
 6. **[Multi-Scope Auth, API Keys & Hardening](concepts/security-model.md)** — Managed `X-API-Key` (`pat_live_...`), legacy scoped keys (`adm_live_`, `bi_live_`, `gw_live_`), AES-256-GCM / `scrypt` storage, automated audit events, and outbound network hardening.
 7. **[API Reference & Scalar OpenAPI 3.1](reference/api.md)** — Interactive white-label bilingual OpenAPI 3.1 explorer with 1-hour audited sandbox keys.

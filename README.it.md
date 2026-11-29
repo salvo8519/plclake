@@ -1,4 +1,4 @@
-<!-- i18n source: README.md source_hash: e47ee4a6ef9a -->
+<!-- i18n source: README.md source_hash: c8da18b12e2d -->
 # PLCLake — Industrial Telemetry Connector
 
 **Piattaforma di Telemetria Industriale, Edge Gateway & ML Lakehouse**
@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/Versione-v1.1.0-C88A1E?style=flat-square&labelColor=0B1622" alt="Release" />
   <img src="https://img.shields.io/badge/OpenAPI-3.1.0%20%C2%B7%2060%20endpoints-16324F?style=flat-square&labelColor=0B1622" alt="OpenAPI" />
   <img src="https://img.shields.io/badge/i18n-EN%20%7C%20IT%20%C2%B7%201215%20chiavi-C88A1E?style=flat-square&labelColor=0B1622" alt="i18n" />
-  <img src="https://img.shields.io/badge/Docs%20Zensical-25%C3%972%20pagine%20EN%2FIT-16324F?style=flat-square&labelColor=0B1622" alt="Docs" />
+  <img src="https://img.shields.io/badge/Docs%20Zensical-30%C3%972%20pagine%20EN%2FIT-16324F?style=flat-square&labelColor=0B1622" alt="Docs" />
   <img src="https://img.shields.io/badge/Gate%20CI-ESLint%20%C2%B7%20Biome%20%C2%B7%20Ruff%20%C2%B7%20Vitest-0F6B54?style=flat-square&labelColor=0B1622" alt="CI Gate" />
   <br />
   <img src="https://img.shields.io/badge/React-19.0.1-16324F?style=flat-square&labelColor=0B1622" alt="React" />
@@ -205,8 +205,8 @@ Documentazione nel repository (rispecchiata 1:1 in Italiano e Inglese):
 - **[Hub Documentazione (IT / EN)](https://salvo8519.github.io/plclake/it/)**
 - **[Topologia OT/IT & Edge Gateway](docs/it/concepts/ot-it-topology.md)**
 - **[Hot/Cold Lakehouse & Big Data](docs/it/concepts/hot-cold-storage.md)**
-- **[Catalogo PLC Dinamico & Contratto Output](docs/it/guides/plc-catalog.md)**
-- **[Guida Giorno 1: PLC verso Grafana & Power BI](docs/it/guides/grafana-and-power-bi.md)**
+- **[Catalogo PLC Dinamico & Contratto Output](docs/it/data/catalog.md)**
+- **[Guida Giorno 1: PLC verso Grafana & Power BI](docs/it/data/bi-grafana-power-bi.md)**
 - **[Sicurezza: Auth, API Key & Hardening](docs/it/concepts/security-model.md)**
 - **[API Reference & Guida Estrazione Dati](docs/it/reference/api.md)**
 - **[Governance i18n, CI & Automazione](docs/en/project/maintainers.md)**

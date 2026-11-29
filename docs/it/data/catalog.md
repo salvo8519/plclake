@@ -1,5 +1,5 @@
 ---
-source: guides/plc-catalog.md
+source: data/catalog.md
 source_hash: a7d941c91dde
 ---
 # Catalogo PLC Dinamico & Output Parametrizzabile
