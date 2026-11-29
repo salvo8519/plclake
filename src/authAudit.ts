@@ -457,12 +457,33 @@ export class AuthAuditManager {
     }
   }
 
-  private async persistAuditLogs(): Promise<void> {
-    try {
-      await atomicWriteJson(this.auditFile, this.auditLogs.slice(0, MAX_LOCAL_AUDIT_ENTRIES), false);
-    } catch {
-      // Non-fatal in ephemeral containers
+  private auditPersistInFlight: Promise<void> | null = null;
+  private auditPersistQueued = false;
+
+  /**
+   * Writes the local audit mirror. Bursts of writes are coalesced: while one write is in flight
+   * at most one more is queued, and it saves the latest state, so a flood of audited requests
+   * costs a bounded number of file rewrites instead of one per request.
+   */
+  private persistAuditLogs(): Promise<void> {
+    if (this.auditPersistInFlight) {
+      this.auditPersistQueued = true;
+      return this.auditPersistInFlight;
     }
+    const run = async (): Promise<void> => {
+      do {
+        this.auditPersistQueued = false;
+        try {
+          await atomicWriteJson(this.auditFile, this.auditLogs.slice(0, MAX_LOCAL_AUDIT_ENTRIES), false);
+        } catch {
+          // Non-fatal in ephemeral containers
+        }
+      } while (this.auditPersistQueued);
+    };
+    this.auditPersistInFlight = run().finally(() => {
+      this.auditPersistInFlight = null;
+    });
+    return this.auditPersistInFlight;
   }
 
   private async loadRolePermissions(): Promise<void> {
@@ -839,6 +860,8 @@ export class AuthAuditManager {
       id: `aud-${crypto.randomUUID().slice(0, 12)}`,
       timestamp: new Date().toISOString(),
       ...entry,
+      // Request URLs are client-controlled: keep entries bounded.
+      resource: entry.resource.length > 512 ? `${entry.resource.slice(0, 512)}...` : entry.resource,
     };
 
     this.auditLogs.unshift(fullEntry);
