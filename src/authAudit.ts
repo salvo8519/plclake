@@ -600,6 +600,16 @@ export class AuthAuditManager {
       throw new Error(`Password must be at least ${MIN_USER_PASSWORD_LENGTH} characters long.`);
     }
 
+    const losesAdmin =
+      target.role === 'admin' &&
+      target.active &&
+      ((patch.role !== undefined && patch.role !== 'admin') || patch.active === false);
+    if (losesAdmin && !this.users.some((u) => u.id !== target.id && u.role === 'admin' && u.active)) {
+      // In production users are only seeded on an empty store: losing the last active admin
+      // would leave the installation without any way to administer it.
+      throw new Error('At least one active administrator must remain.');
+    }
+
     const cascadeRevokedTokens: ApiTokenPublic[] = [];
 
     if (patch.role === 'admin' || patch.role === 'operator' || patch.role === 'viewer') {
@@ -974,6 +984,11 @@ export class AuthAuditManager {
     if (!owner && input.ownerEmail) {
       const normEmail = input.ownerEmail.trim().toLowerCase();
       owner = this.users.find((u) => u.email === normEmail);
+    }
+    if (!owner && (input.ownerUserId || input.ownerEmail)) {
+      // An explicitly requested owner that does not exist is an error, never a silent
+      // fallback to an administrator (a typo would otherwise mint an admin-owned key).
+      throw new Error('Target owner account does not exist or is disabled.');
     }
     if (!owner) {
       owner = this.users.find((u) => u.role === 'admin' && u.active) ?? this.users[0];

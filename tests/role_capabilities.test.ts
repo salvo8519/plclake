@@ -95,4 +95,65 @@ describe('Server-side enforcement of role capabilities', () => {
       .send({});
     expect(res.status).not.toBe(403);
   });
+
+  it('caps a personal token to the current role of its owner after a demotion', async () => {
+    const admin = { Authorization: `Bearer ${adminToken}` };
+    const created = await request(app)
+      .post('/api/v1/users')
+      .set(admin)
+      .send({ email: 'bob@plant.local', fullName: 'Bob', role: 'admin', password: 'BobPlant2026!pw' });
+    expect(created.status).toBe(201);
+    const bobId = created.body.user?.id ?? created.body.id;
+    const bobSession = await login('bob@plant.local', 'BobPlant2026!pw');
+    const issued = await request(app)
+      .post('/api/v1/tokens')
+      .set({ Authorization: `Bearer ${bobSession}` })
+      .send({ name: 'bob-admin', scopes: ['admin'], ownerUserId: bobId });
+    expect(issued.status).toBe(201);
+    const bobToken = issued.body.token as string;
+    expect(bobToken).toMatch(/^pat_live_/);
+
+    const demoted = await request(app).patch(`/api/v1/users/${bobId}`).set(admin).send({ role: 'viewer' });
+    expect(demoted.status).toBe(200);
+    const res = await request(app)
+      .post('/api/v1/connections/api-keys/rotate')
+      .set({ 'X-API-Key': bobToken })
+      .send({ scope: 'admin' });
+    expect(res.status).toBe(403);
+  });
+
+  it('requires user-management rights to rotate the admin machine key', async () => {
+    // The previous test granted canWriteConfig to the Operator role.
+    const auth = { Authorization: `Bearer ${operatorToken}` };
+    const adminKey = await request(app).post('/api/v1/connections/api-keys/rotate').set(auth).send({ scope: 'admin' });
+    expect(adminKey.status).toBe(403);
+    const readKey = await request(app).post('/api/v1/connections/api-keys/rotate').set(auth).send({ scope: 'read' });
+    expect(readKey.status).toBe(200);
+  });
+
+  it('hides users, API tokens and Mailpit diagnostics from read-only roles', async () => {
+    const auth = { Authorization: `Bearer ${viewerToken}` };
+    for (const url of ['/api/v1/users', '/api/v1/tokens', '/api/v1/alerts/mailpit/status']) {
+      const res = await request(app).get(url).set(auth);
+      expect(res.status, url).toBe(403);
+    }
+  });
+
+  it('rejects a token for an owner that does not exist instead of assigning it to an admin', async () => {
+    const res = await request(app)
+      .post('/api/v1/tokens')
+      .set({ Authorization: `Bearer ${adminToken}` })
+      .send({ name: 'typo', scopes: ['admin'], ownerEmail: 'nobody@plant.local' });
+    expect(res.status).toBe(400);
+  });
+
+  it('never lets the last active administrator be demoted or disabled', async () => {
+    const admin = { Authorization: `Bearer ${adminToken}` };
+    const users = await request(app).get('/api/v1/users').set(admin);
+    const self = users.body.users.find((u: { email: string }) => u.email === 'admin@plant.local');
+    const demote = await request(app).patch(`/api/v1/users/${self.id}`).set(admin).send({ role: 'viewer' });
+    expect(demote.status).toBe(400);
+    const disable = await request(app).patch(`/api/v1/users/${self.id}`).set(admin).send({ active: false });
+    expect(disable.status).toBe(400);
+  });
 });

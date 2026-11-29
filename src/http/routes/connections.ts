@@ -1,4 +1,4 @@
-import type { Router } from 'express';
+import type { NextFunction, Request, Response, Router } from 'express';
 import {
   ConnectionUpsertPermissiveSchema,
   ConnectionUpsertStrictSchema,
@@ -14,6 +14,7 @@ import {
   logInternalError,
   normalizePermissiveConnectionInput,
 } from '../requestInput.ts';
+import { withName } from '../../utils/asyncRouter.ts';
 import type { HttpContext } from '../context.ts';
 
 /** Plant OT/IT connections: network settings, gateway and scoped key rotation, endpoints, probes, test batches and the on-premise deploy bundle. */
@@ -67,7 +68,19 @@ export function registerConnectionRoutes(apiRouter: Router, ctx: HttpContext): v
     }
   });
 
-  apiRouter.post('/connections/api-keys/rotate', keyRotateRateLimit, requireScope('admin', 'canWriteConfig'), async (req, res) => {
+  // Rotating the admin machine key mints a credential with full administrative power, so it also
+  // needs the user-management permission: config rights alone must not become a path to admin.
+  const requireAdminKeyRotationRights = requireScope('admin', 'canManageUsers');
+  apiRouter.post(
+    '/connections/api-keys/rotate',
+    keyRotateRateLimit,
+    requireScope('admin', 'canWriteConfig'),
+    withName(
+      (req: Request, res: Response, next: NextFunction) =>
+        req.body?.scope === 'admin' ? requireAdminKeyRotationRights(req, res, next) : next(),
+      'requireScope(admin, canManageUsers) if scope=admin'
+    ),
+    async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     try {
       const parsed = ScopedKeyRotateRequestSchema.safeParse(req.body ?? {});
@@ -90,7 +103,8 @@ export function registerConnectionRoutes(apiRouter: Router, ctx: HttpContext): v
         requestId,
       });
     }
-  });
+  }
+  );
 
   apiRouter.post('/connections', requireScope('admin', 'canWriteConfig'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
