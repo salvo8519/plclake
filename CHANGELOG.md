@@ -4,6 +4,48 @@ All notable changes to this project are documented in this file following [Keep 
 
 ## [Unreleased]
 
+Second hardening round, from an independent review panel and four security/reliability scouts. No new features.
+
+### Upgrade notes
+- **Role permissions are now enforced by the server.** The role matrix (Roles & Permissions) used to affect only the console. An Operator with the default policy can no longer change connections, catalog or job configuration, nor manage users and API tokens through the API. Review the matrix before upgrading if operators relied on those actions.
+- **Personal API tokens follow their owner's current role**: a demoted user's tokens lose the old permissions immediately.
+- **`/metrics` requires a credential in production** (any read, edge or admin key as `Authorization: Bearer`). Set `METRICS_AUTH_REQUIRED=false` only if the endpoint is reachable by the scraper alone. Helm: add `API_READ_TOKEN` to the secret when the ServiceMonitor is enabled. On-prem: put a read-scope token in `deploy/onprem/secrets/metrics_token`.
+- **SMTP over STARTTLS (port 587) now verifies the server certificate.** For an internal relay with a self-signed certificate set `SMTP_TLS_REJECT_UNAUTHORIZED=false`.
+- **`TRUST_PROXY_AUTH_HEADERS=true` requires `TRUST_PROXY_AUTH_SECRET`** (32+ characters), sent by the authenticating proxy as `X-PLCLake-Proxy-Secret`; production refuses to start otherwise.
+- **Passwords**: minimum 12 characters for every account when a password is set (existing passwords keep working).
+- **On-prem Compose**: Prometheus and Grafana moved to `docker-compose.observability.yml`; enable them with `COMPOSE_FILE=docker-compose.yml:docker-compose.observability.yml` in `.env` (the `observability` profile no longer exists) and set `GRAFANA_DB_PASSWORD`. Use `backup.sh`, `restore.sh` and `upgrade-1.0-to-1.1.sh`.
+- **Correction to the 1.1.0 notes**: upgrading an existing 1.0 installation is not free of required steps. Setting a new `POSTGRES_PASSWORD` does not change the password of an existing database, and a newly generated `SECRETS_ENCRYPTION_KEY` makes tokens and secrets encrypted with the 1.0 key unreadable. `deploy/onprem/upgrade-1.0-to-1.1.sh` handles both (dry run by default).
+- **Helm (breaking values)**: `serviceMonitor.*` moved to `metrics.serviceMonitor.*`; `values.schema.json` rejects unknown keys; the template fails for more than one replica or autoscaling with a ReadWriteOnce state volume; a private database CA is mounted with `db.caSecret`.
+- **Quick-start Docker stack**: the app port binds to `127.0.0.1` (`PLCLAKE_APP_BIND_ADDR` to open it) and every setting in `.env` now reaches the app.
+- **ML pipeline on-prem kit**: `install-onprem.sh` generates every secret into `deploy/on-premise/.env`; ports bind to loopback; containers run as uid 10001 (the installer hands existing volumes over).
+- **Edge gateway**: OPC UA `x509-cert` connections need `EDGE_OPCUA_SERVER_CERT_PATH` (the server certificate is pinned); missing OPC UA or MQTT credentials fail explicitly instead of falling back to anonymous; Modbus unit ids must be 0-255.
+- **Releases**: the `latest` image tag is no longer published; use the version tag.
+
+### Security
+- Admin API routes check the capability the role matrix grants (`canWriteConfig`, `canManageUsers`, `canManageAlerts`, `canControlSimulation`) for sessions, OIDC-proxy users and personal tokens. Rotating the admin machine key also needs `canManageUsers`.
+- Listing users and API tokens requires `canManageUsers`; Mailpit diagnostics (which accept a target URL) require `canManageAlerts`.
+- The last active administrator cannot be demoted or disabled; a token for an unknown owner is rejected instead of being assigned to an administrator; admin sandbox keys are owned by the requesting admin.
+- Per-account login throttle with exponential back-off (no hard lock-out); failed and throttled logins are logged.
+- Network settings written into the generated install script and edge env file accept only safe single-line values, and the generator quotes every value: a console value can no longer inject a shell command on the plant host.
+- Alert e-mails escape telemetry fields (`machine_id`, `line_id`) and each rule delivers at most 20 notifications per minute.
+- On-prem and ML Grafana use read-only database roles; the ML on-prem kit no longer exposes PostgreSQL, Garage or Grafana on all interfaces with default credentials.
+- Edge gateway: credentials are stripped on cross-origin redirects and https-to-http redirects with a token are refused.
+- PostgreSQL TLS settings (`DATABASE_SSL_REJECT_UNAUTHORIZED`, new `DATABASE_SSL_CA_FILE`) are honoured even when `sslmode` is in `DATABASE_URL`.
+- Helm pods run with a read-only root filesystem and no service-account token; an optional NetworkPolicy is enabled in production. Images run as non-root users.
+- Releases run the full CI first, check that the tag matches every versioned file, and limit `packages: write` to the push job.
+
+### Fixed
+- Audit trail: logout, password changes and token self-revocation are recorded under the real actor; login attempts record the email tried; anonymous 401/404 noise is not recorded, so it cannot push real entries out of the local log.
+- Ingestion: oversized fields and timestamps more than 5 minutes in the future are quarantined in every validation tier (a burst of future timestamps no longer makes later valid events disappear); the response reports `lateDropped`.
+- Live streams are capped and skip snapshots while a client is slow; a malformed language cookie no longer returns 500; CSV exports keep negative numbers numeric; client request ids are bounded.
+- Fatal errors are logged and exit through the graceful shutdown path.
+- Edge gateway: the spool holds data across repeated outages; one invalid value no longer dead-letters a whole batch; a broken remote configuration no longer crash-loops the gateway; OPC UA polls no longer leak threads; catch-up drains no longer stop polling; MQTT clients follow configuration changes; source timestamps are used when available; flushes back off while the server is down.
+- On-prem stack: starts without the Grafana password when monitoring is off; Prometheus scrapes the right service with credentials; backups are verified and never pruned after a failed dump; restore and upgrade scripts run as documented; the deploy bundle generated by the console works on a clean host.
+
+### Build and supply chain
+- Build and test tooling (Vite, Vitest, React, test libraries) is no longer installed in the production image.
+- Renovate pins Docker image and GitHub Action digests.
+
 ## [1.1.0] - 2026-11-28
 
 Hardening release (issue #2). No new features.
