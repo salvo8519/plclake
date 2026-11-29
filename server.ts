@@ -210,7 +210,7 @@ if (isMainEntry) {
     });
 
     let shuttingDown = false;
-    const gracefulShutdown = async (signal: string) => {
+    const gracefulShutdown = async (signal: string, exitCode = 0) => {
       if (shuttingDown) return;
       shuttingDown = true;
       markShuttingDown();
@@ -230,7 +230,7 @@ if (isMainEntry) {
         await drainPendingWrites();
         await dbStore.close();
         logger.info('system', 'Graceful shutdown completed cleanly', { signal });
-        process.exit(0);
+        process.exit(exitCode);
       } catch (err) {
         logger.error('system', 'Error during graceful shutdown', {
           signal,
@@ -246,6 +246,18 @@ if (isMainEntry) {
     process.on('SIGINT', () => {
       void gracefulShutdown('SIGINT');
     });
+    // A programming error that escapes every handler leaves the process in an unknown state:
+    // log it in the structured log, flush pending writes, and exit non-zero so the supervisor
+    // (Docker restart policy, Kubernetes) restarts a clean process.
+    const failFast = (kind: string) => (err: unknown) => {
+      logger.error('system', `Fatal ${kind}; shutting down`, {
+        error: err instanceof Error ? err.message : String(err),
+        stack: err instanceof Error ? err.stack : undefined,
+      });
+      void gracefulShutdown(kind, 1);
+    };
+    process.on('uncaughtException', failFast('uncaughtException'));
+    process.on('unhandledRejection', failFast('unhandledRejection'));
   }).catch((err: unknown) => {
     logger.error('system', 'Server failed to start', {
       error: err instanceof Error ? err.message : String(err),
