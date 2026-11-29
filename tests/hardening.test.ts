@@ -510,3 +510,12 @@ describe('Generated on-premise deploy bundle', () => {
     await fs.rm(tmpDir, { recursive: true, force: true });
   });
 });
+
+describe('SMTP certificate verification', () => {
+  it('verifies the certificate by default, including STARTTLS relays', async () => {
+    const { shouldVerifySmtpCertificate } = await import('../src/alertEngine.ts');
+    expect(shouldVerifySmtpCertificate({})).toBe(true);
+    expect(shouldVerifySmtpCertificate({ SMTP_TLS_REJECT_UNAUTHORIZED: 'true' })).toBe(true);
+    expect(shouldVerifySmtpCertificate({ SMTP_TLS_REJECT_UNAUTHORIZED: 'false' })).toBe(false);
+  });
+});

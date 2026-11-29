@@ -223,6 +223,16 @@ function extractFeatureMetric(row: MlFeatureRow, metric: AlertMetric): number {
   }
 }
 
+/**
+ * SMTP certificate verification applies to implicit TLS (port 465) and to STARTTLS upgrades
+ * (port 587) alike: a relay that offers STARTTLS with an unverifiable certificate is refused
+ * unless the operator opts out with `SMTP_TLS_REJECT_UNAUTHORIZED=false` (e.g. an internal
+ * relay with a self-signed certificate). Plain relays that offer no TLS are unaffected.
+ */
+export function shouldVerifySmtpCertificate(env: NodeJS.ProcessEnv): boolean {
+  return env.SMTP_TLS_REJECT_UNAUTHORIZED !== 'false';
+}
+
 export class AlertEngine {
   private rootDir: string;
   private stateFile: string;
@@ -573,9 +583,7 @@ export class AlertEngine {
    */
   private createSmtpTransporter(validatedAddresses: readonly string[]) {
     const configuredHost = this.state.smtp.host.trim();
-    const rejectUnauthorized = this.state.smtp.secure
-      ? process.env.SMTP_TLS_REJECT_UNAUTHORIZED !== 'false'
-      : process.env.SMTP_TLS_REJECT_UNAUTHORIZED === 'true';
+    const rejectUnauthorized = shouldVerifySmtpCertificate(process.env);
 
     return nodemailer.createTransport({
       host: validatedAddresses[0] ?? configuredHost,
