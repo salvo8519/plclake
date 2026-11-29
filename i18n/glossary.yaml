@@ -22,3 +22,20 @@ terms:
   route: route
   pull request: pull request
   merge request: merge request
+  probe: sonda (pulsante "Sonda Socket" nella console)
+  rate limit: limite di frequenza
+  dead-letter table: tabella di dead-letter
+  single sign-on: single sign-on
+  fail closed: fallire in modo sicuro
+  capability (role matrix): capacità
+  ingestion: acquisizione
+  machine key: chiave macchina
+  tag binding: mappatura del tag
+  personal API token: token API personale
+  dead letter: dead letter (lettura rifiutata)
+  certificate pinning: pinning del certificato
+  login throttle: rallentamento degli accessi
+  evaluation stack: stack di valutazione
+  on-premise stack: stack on-premise
+  troubleshooting: risoluzione dei problemi
+  operations (runbook): gestione operativa

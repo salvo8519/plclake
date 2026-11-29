@@ -13,6 +13,10 @@
  * Markers on one line produce inline text (used for the version). Each generator has a home
  * page where its section must exist; the same section may also appear on other pages. The
  * data is language-neutral; table headers and fixed words come from i18n/it.yaml (labels).
+ * Descriptions written in the code (DDL comments, schema descriptions, metric help, .env.example
+ * comments) are English; their Italian text comes from i18n/it.yaml (descriptions), keyed by a
+ * stable id (see describedItems), with the English text as fallback. An Italian description
+ * whose id no longer exists fails the run; items without one are only counted.
  * Generated sections are excluded from the source_hash of the Italian pages, because both
  * languages are written here.
  *
@@ -26,7 +30,8 @@
  * - plc-types, plc-enums: BUILTIN_MACHINE_CATALOG, AVAILABLE_OUTPUT_FIELDS (src/machineCatalog.ts)
  *   and the enums of src/apiSchemas.ts.
  * - telemetry-envelope: the TelemetryEnvelopeStrict schema of the OpenAPI document.
- * - feature-table, bi-views: BOOTSTRAP_DDL (src/db.ts).
+ * - feature-table, bi-views: BOOTSTRAP_DDL (src/db.ts); column comments and the comment block
+ *   above each view are the descriptions.
  * - metrics: the Prometheus exposition of PlatformMetricsRegistry (src/observability.ts).
  * - version, api-operation-count: config/app.json and the OpenAPI document.
  */
@@ -79,6 +84,26 @@ function t(lang: Lang, text: string): string {
     return text;
   }
   return translated;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Descriptions
+
+let itDescriptions: Record<string, string> | null = null;
+
+function italianDescriptions(): Record<string, string> {
+  itDescriptions ??=
+    (loadItalianConfig() as unknown as { descriptions?: Record<string, string> }).descriptions ?? {};
+  return itDescriptions;
+}
+
+/**
+ * Description of a generated item in the given language. `id` is the stable key of the item in
+ * i18n/it.yaml (descriptions): the Italian text is used when present, the English one otherwise.
+ */
+function describe(lang: Lang, id: string, english: string): string {
+  if (lang === 'en') return english;
+  return italianDescriptions()[id] ?? english;
 }
 
 function cell(value: string): string {
@@ -363,14 +388,37 @@ function splitTopLevel(text: string): string[] {
   return parts.map((p) => p.trim());
 }
 
-function ddlViews(): Array<{ name: string; source: string; columns: string[] }> {
-  const views: Array<{ name: string; source: string; columns: string[] }> = [];
+interface DdlView {
+  name: string;
+  source: string;
+  columns: string[];
+  description: string;
+}
+
+/**
+ * The `--` comment block right above a statement of BOOTSTRAP_DDL, joined into one paragraph.
+ * A leading `<name>:` is dropped, since the table already names the object.
+ */
+function ddlCommentBefore(index: number, name: string): string {
+  const lines = BOOTSTRAP_DDL.slice(0, index).split('\n');
+  lines.pop(); // text of the statement line before the match (empty)
+  const block: string[] = [];
+  while (lines.length > 0 && lines[lines.length - 1].trim().startsWith('--')) {
+    block.unshift((lines.pop() as string).trim().replace(/^--\s?/, ''));
+  }
+  const joined = block.join(' ').trim();
+  const text = joined.startsWith(`${name}:`) ? joined.slice(name.length + 1).trim() : joined;
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function ddlViews(): DdlView[] {
+  const views: DdlView[] = [];
   for (const m of BOOTSTRAP_DDL.matchAll(/CREATE OR REPLACE VIEW ([a-z_]+) AS\s+SELECT([\s\S]*?)\nFROM ([a-z_]+)/g)) {
     const columns = splitTopLevel(m[2]).map((item) => {
       const alias = item.match(/\bAS ([a-z_][a-z0-9_]*)$/);
       return alias ? alias[1] : item.trim();
     });
-    views.push({ name: m[1], source: m[3], columns });
+    views.push({ name: m[1], source: m[3], columns, description: ddlCommentBefore(m.index ?? 0, m[1]) });
   }
   return views;
 }
@@ -487,6 +535,11 @@ function renderRolePolicy(lang: Lang): string {
   return table([t(lang, 'Permission'), ...roles.map(code)], rows);
 }
 
+/** Prefix of the description ids of an .env.example file (both files list some variables). */
+function envIdPrefix(file: string): string {
+  return file === SERVER_ENV_EXAMPLE ? 'env.server' : 'env.edge';
+}
+
 function renderEnv(lang: Lang, file: string): string {
   return parseEnvExample(file)
     .map((section) =>
@@ -498,7 +551,7 @@ function renderEnv(lang: Lang, file: string): string {
           section.entries.map((e) => [
             code(e.name),
             e.optional ? `${code(e.value)} ${t(lang, '(commented out)')}`.trim() : code(e.value),
-            e.description,
+            describe(lang, `${envIdPrefix(file)}.${e.name}`, e.description),
           ])
         ),
       ].join('\n')
@@ -592,12 +645,17 @@ function schemaConstraints(s: JsonSchema): string[] {
   return out;
 }
 
-function renderEnvelope(lang: Lang): string {
+function envelopeSchema(): JsonSchema & { properties: Record<string, JsonSchema> } {
   const spec = generateOpenApiSpec(undefined, 'en') as {
     components?: { schemas?: Record<string, JsonSchema> };
   };
   const schema = spec.components?.schemas?.TelemetryEnvelopeStrict;
   if (!schema?.properties) throw new Error('TelemetryEnvelopeStrict schema not found in the OpenAPI document.');
+  return schema as JsonSchema & { properties: Record<string, JsonSchema> };
+}
+
+function renderEnvelope(lang: Lang): string {
+  const schema = envelopeSchema();
   const required = new Set(schema.required ?? []);
   return table(
     ['Field', 'Type', 'Required', 'Constraints', 'Description'].map((h) => t(lang, h)),
@@ -606,7 +664,7 @@ function renderEnvelope(lang: Lang): string {
       schemaType(prop),
       yesNo(lang, required.has(name)),
       schemaConstraints(prop).map(code).join('<br>'),
-      prop.description ?? '',
+      describe(lang, `envelope.${name}`, prop.description ?? ''),
     ])
   );
 }
@@ -620,27 +678,92 @@ function renderFeatureTable(lang: Lang): string {
       c.primaryKey ? t(lang, 'yes') : '',
       yesNo(lang, c.nullable),
       code(c.defaultValue),
-      c.description,
+      describe(lang, `column.ml_machine_features.${c.name}`, c.description),
     ])
   );
 }
 
 function renderBiViews(lang: Lang): string {
   return table(
-    ['View', 'Built from', 'Columns'].map((h) => t(lang, h)),
-    ddlViews().map((v) => [code(v.name), code(v.source), v.columns.map(code).join(', ')])
+    ['View', 'Built from', 'Description', 'Columns'].map((h) => t(lang, h)),
+    ddlViews().map((v) => [
+      code(v.name),
+      code(v.source),
+      describe(lang, `view.${v.name}`, v.description),
+      v.columns.map(code).join(', '),
+    ])
   );
 }
 
 function renderMetrics(lang: Lang): string {
   return table(
     ['Metric', 'Type', 'Labels', 'Description'].map((h) => t(lang, h)),
-    metricFamilies().map((m) => [code(m.name), m.type, m.labels.map(code).join(', '), m.help])
+    metricFamilies().map((m) => [
+      code(m.name),
+      m.type,
+      m.labels.map(code).join(', '),
+      describe(lang, `metric.${m.name}`, m.help),
+    ])
   );
 }
 
 function renderOperationCount(): string {
   return String(operations('en').length);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Italian descriptions
+
+/**
+ * Every generated item that carries a description, by the id used in i18n/it.yaml
+ * (descriptions), with its English text (empty when the code has none):
+ * - `column.ml_machine_features.<column>`, `view.<view>`: BOOTSTRAP_DDL comments;
+ * - `envelope.<field>`: the TelemetryEnvelopeStrict schema;
+ * - `metric.<family>`: Prometheus HELP text;
+ * - `env.server.<VAR>`, `env.edge.<VAR>`: comments of the two .env.example files.
+ */
+export function describedItems(): Map<string, string> {
+  const items = new Map<string, string>();
+  for (const c of ddlTable('ml_machine_features')) items.set(`column.ml_machine_features.${c.name}`, c.description);
+  for (const v of ddlViews()) items.set(`view.${v.name}`, v.description);
+  for (const [name, prop] of Object.entries(envelopeSchema().properties)) {
+    items.set(`envelope.${name}`, prop.description ?? '');
+  }
+  for (const m of metricFamilies()) items.set(`metric.${m.name}`, m.help);
+  for (const file of [SERVER_ENV_EXAMPLE, EDGE_ENV_EXAMPLE]) {
+    for (const section of parseEnvExample(file)) {
+      for (const e of section.entries) items.set(`${envIdPrefix(file)}.${e.name}`, e.description);
+    }
+  }
+  return items;
+}
+
+/**
+ * Stale Italian descriptions (errors) and the ids of described items that have none yet.
+ * Items without an English description need no Italian one and are not counted.
+ */
+export function checkItalianDescriptions(): { errors: string[]; untranslated: string[] } {
+  const items = describedItems();
+  const italian = italianDescriptions();
+  const errors = Object.keys(italian)
+    .filter((id) => !items.has(id))
+    .map((id) => `i18n/it.yaml: Italian description "${id}" matches no generated item (renamed or removed). Remove or rename it.`);
+  for (const [id, text] of Object.entries(italian)) {
+    if (typeof text !== 'string' || text.trim() === '') {
+      errors.push(`i18n/it.yaml: Italian description "${id}" is empty.`);
+    }
+  }
+  const untranslated = [...items.entries()]
+    .filter(([id, english]) => english.trim() !== '' && !(id in italian))
+    .map(([id]) => id);
+  return { errors, untranslated };
+}
+
+/** Every vw_ba_* view needs the comment block that documents it. */
+function checkViewComments(): string[] {
+  return ddlViews()
+    .filter((v) => v.name.startsWith('vw_ba_') && v.description === '')
+    .map((v) => `src/db.ts: view ${v.name} has no comment block above CREATE OR REPLACE VIEW.`);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -727,6 +850,14 @@ export function runGenerators(mode: 'write' | 'check'): string[] {
     errors.push(`i18n/it.yaml: missing Italian label "${label}" (labels:).`);
   }
   errors.push(...checkEnvCoverage());
+  errors.push(...checkViewComments());
+  const descriptions = checkItalianDescriptions();
+  errors.push(...descriptions.errors);
+  if (descriptions.untranslated.length > 0) {
+    console.log(
+      `[docs:gen] ${descriptions.untranslated.length} generated item(s) have no Italian description yet (i18n/it.yaml descriptions:); the English text is used.`
+    );
+  }
   return errors;
 }
 
