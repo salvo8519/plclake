@@ -1,0 +1,4 @@
+# OPC UA client certificate/key and MQTT CA files for the edge gateway (mounted read-only at
+# /etc/edge-gateway/certs). Never commit them.
+*
+!.gitignore

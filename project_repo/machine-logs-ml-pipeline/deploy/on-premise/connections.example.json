@@ -1,7 +1,7 @@
 {
   "site_name": "Stabilimento Principale IT-01",
   "deployment_topology": "on-premise-lan",
-  "ingest_api_url": "http://10.10.20.15:3000/api/ingest/batch",
+  "ingest_api_url": "http://10.10.20.15:3000/api/v1/ingest/batch",
   "spool_db_path": "/var/spool/edge-gateway/spool.db",
   "spool_max_mb": 1024,
   "connections": [
