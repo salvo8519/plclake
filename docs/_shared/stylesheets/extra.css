@@ -1,0 +1,145 @@
+/* PLCLake brand palette: see docs/en/project/brand.md */
+:root {
+  --pl-midnight: #0B1622;
+  --pl-steel: #16324F;
+  --pl-brass: #C88A1E;
+  --pl-slate: #475569;
+  --pl-mist: #E6EBF2;
+  --pl-paper: #F8F9FA;
+  /* Hairlines are tints of Mist and Slate, used only for table and frame borders. */
+  --pl-hairline: #E4E8EE;
+  --pl-hairline-strong: #CED6E0;
+}
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: var(--pl-midnight);
+  --md-primary-fg-color--light: var(--pl-steel);
+  --md-primary-fg-color--dark: #071019;
+  /* Brass reaches only 2.95:1 on white and fails WCAG 2.1 AA for text: on light surfaces the
+     accent is Steel (13.1:1 on white). Brass appears only as a marker, never as text. */
+  --md-accent-fg-color: var(--pl-steel);
+  --md-accent-fg-color--transparent: rgb(22 50 79 / 8%);
+  --md-typeset-a-color: var(--pl-steel);
+}
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: var(--pl-midnight);
+  --md-primary-fg-color--light: var(--pl-steel);
+  --md-primary-fg-color--dark: #071019;
+  /* Brass on Midnight reaches 6.2:1 (WCAG 2.1 AA): it is the accent and link colour in dark. */
+  --md-accent-fg-color: var(--pl-brass);
+  --md-accent-fg-color--transparent: rgb(200 138 30 / 10%);
+  --md-typeset-a-color: var(--pl-brass);
+  --md-default-bg-color: var(--pl-midnight);
+  --pl-hairline: #1D2F42;
+  --pl-hairline-strong: #2C435B;
+}
+[data-md-color-scheme="default"] .md-typeset a:hover,
+[data-md-color-scheme="default"] .md-typeset a:focus {
+  text-decoration: underline;
+}
+
+/* Header and tabs: Midnight in both schemes, white text (18.2:1). A brass rule separates the
+   header from the page, which in the dark scheme has the same Midnight background. */
+.md-header,
+.md-tabs {
+  color: #FFFFFF;
+  background-color: var(--pl-midnight);
+}
+.md-header {
+  border-bottom: 2px solid var(--pl-brass);
+  box-shadow: none;
+}
+/* Inactive tabs at 70% opacity blend to #B6B9BD: 9.3:1 on Midnight. */
+.md-tabs__item--active {
+  border-bottom: 2px solid var(--pl-brass);
+}
+/* Search field in the header: white text on Midnight with 12% white (#28323D), 13.0:1. */
+.md-header .md-search__button,
+.md-header .md-search__button:focus,
+.md-header .md-search__button:hover {
+  color: #FFFFFF;
+}
+.md-header .md-search__button {
+  background-color: rgb(255 255 255 / 12%);
+}
+.md-header .md-search__button:focus,
+.md-header .md-search__button:hover {
+  background-color: rgb(255 255 255 / 20%);
+}
+.md-header .md-search__button::before {
+  background-color: #FFFFFF;
+}
+.md-header .md-search__button::after {
+  color: #FFFFFF;
+  background: rgb(255 255 255 / 12%);
+}
+
+/* The active navigation item carries the brass marker. */
+.md-nav--primary .md-nav__item .md-nav__link--active {
+  box-shadow: inset 0.15rem 0 0 var(--pl-brass);
+}
+
+/* Squared geometry, as in the console. */
+.md-typeset .admonition,
+.md-typeset details,
+.md-typeset pre > code,
+.md-typeset .md-button,
+.md-search__form {
+  border-radius: 2px;
+}
+.md-typeset .admonition,
+.md-typeset details {
+  border: 1px solid var(--pl-hairline);
+  box-shadow: none;
+}
+
+/* Hairline tables */
+.md-typeset table:not([class]) {
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  font-size: 0.74rem;
+}
+.md-typeset table:not([class]) th {
+  background-color: var(--pl-paper);
+  color: var(--pl-slate);
+  font-weight: 600;
+  border: none;
+  border-top: 1px solid var(--pl-hairline);
+  border-bottom: 1px solid var(--pl-hairline-strong);
+}
+.md-typeset table:not([class]) td {
+  border: none;
+  border-bottom: 1px solid var(--pl-hairline);
+}
+/* Table headers in dark: Mist on Steel, 10.9:1. */
+[data-md-color-scheme="slate"] .md-typeset table:not([class]) th {
+  background-color: var(--pl-steel);
+  color: var(--pl-mist);
+}
+
+/* Landing page */
+.pl-hero { text-align: center; padding: 1.5rem 0 0.5rem; }
+.pl-hero h1 { font-size: 2.6rem; margin-bottom: 0.2rem; font-weight: 700; }
+.pl-hero .pl-tagline { font-size: 1.25rem; margin-top: 0; font-weight: 600; }
+.pl-hero .pl-promise { font-size: 1rem; opacity: 0.85; }
+.pl-hero .md-button { margin: 0.3rem; }
+
+/* Feature cards on the landing page: two columns */
+@media screen and (min-width: 60em) {
+  .pl-features.grid.cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Embedded API reference (reference/api.md) */
+.pl-scalar-frame {
+  border: 1px solid var(--pl-hairline);
+  border-radius: 2px;
+  overflow: hidden;
+  height: 780px;
+  background: #FFFFFF;
+}
+
+/* House style: no decorative icons in content */
+.md-typeset .admonition-title::before,
+.md-typeset summary::before { display: none; }
+.md-typeset .admonition-title,
+.md-typeset summary { padding-left: 0.8rem; }

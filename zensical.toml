@@ -1,59 +1,96 @@
+# Documentation site, built with Zensical (https://zensical.org).
+# English edition (source). The Italian edition is generated: see scripts/build-docs.ts and i18n/.
+#   npm run docs:serve [-- --lang it]   (local preview of one language)
+#   npm run docs:build                  (both sites, strict; what CI runs)
+
 [project]
-site_name = "PLCLake — Industrial Telemetry & ML Lakehouse"
-site_description = "Bilingual (EN/IT) OT/IT Edge Gateway, Hot/Cold ML Lakehouse, Dynamic PLC Catalog, Managed X-API-Key Governance, OpenAPI 3.1 Scalar Reference & Grafana/Power BI Connectors."
-docs_dir = "docs"
+site_name = "PLCLake"
+site_description = "Connector that collects and catalogs industrial PLC data"
+site_url = "https://salvo8519.github.io/plclake/"
+docs_dir = "docs/en"
 site_dir = "site"
-use_directory_urls = true
-extra_css = ["stylesheets/editorial-finance.css"]
+repo_url = "https://github.com/salvo8519/plclake"
+repo_name = "salvo8519/plclake"
+edit_uri = "edit/main/docs/en/"
+copyright = "Copyright &copy; 2026 The PLCLake Authors &middot; Apache License 2.0"
+extra_css = ["stylesheets/extra.css"]
 
 nav = [
-  { "Home (EN / IT)" = "index.md" },
-  { "English" = [
-    { "Overview" = "en/index.md" },
-    { "Architecture" = [
-      { "OT/IT Topology & Edge Gateway" = "en/architecture/ot-it-topology.md" },
-      { "Hot/Cold Lakehouse & Big Data" = "en/architecture/hot-cold-lakehouse.md" },
-    ] },
-    { "Operations Guides" = [
-      { "PLC Catalog & Parameterized Output" = "en/guides/plc-catalog-and-output.md" },
-      { "Day 1: PLC to Grafana & Power BI" = "en/guides/grafana-powerbi.md" },
-      { "i18n, CI & Maintenance Governance" = "en/guides/i18n-and-docs-governance.md" },
-    ] },
-    { "Security & API" = [
-      { "Multi-Scope Auth, API Keys & Hardening" = "en/security/api-auth-and-hardening.md" },
-      { "API Reference & Scalar OpenAPI 3.1" = "en/api/reference.md" },
-    ] },
+  { "Home" = "index.md" },
+  { "Getting started" = [
+    "getting-started/installation.md",
+    "getting-started/quickstart.md",
+    "getting-started/first-plc-to-grafana.md",
   ] },
-  { "Italiano" = [
-    { "Panoramica" = "it/index.md" },
-    { "Architettura" = [
-      { "Topologia OT/IT & Edge Gateway" = "it/architecture/ot-it-topology.md" },
-      { "Hot/Cold Lakehouse & Big Data" = "it/architecture/hot-cold-lakehouse.md" },
-    ] },
-    { "Guide Operative" = [
-      { "Catalogo PLC & Output Parametrizzabile" = "it/guides/plc-catalog-and-output.md" },
-      { "Giorno 1: PLC -> Grafana & Power BI" = "it/guides/grafana-powerbi.md" },
-      { "Governance i18n, CI & Manutenzione" = "it/guides/i18n-and-docs-governance.md" },
-    ] },
-    { "Sicurezza & API" = [
-      { "Auth Multi-Scope, API Key & Hardening" = "it/security/api-auth-and-hardening.md" },
-      { "API Reference & Scalar OpenAPI 3.1" = "it/api/reference.md" },
+  { "Guides" = [
+    "guides/plant-connections.md",
+    "guides/edge-gateway.md",
+    "guides/plc-catalog.md",
+    "guides/grafana-and-power-bi.md",
+    "guides/data-extraction-api.md",
+    "guides/dataset-export.md",
+    "guides/api-keys-and-users.md",
+    "guides/deploy-on-premise.md",
+    "guides/deploy-kubernetes.md",
+  ] },
+  { "Concepts" = [
+    "concepts/architecture.md",
+    "concepts/ot-it-topology.md",
+    "concepts/telemetry-envelope.md",
+    "concepts/hot-cold-storage.md",
+    "concepts/security-model.md",
+  ] },
+  { "Reference" = [
+    "reference/api.md",
+    "reference/configuration.md",
+    "reference/credentials-and-scopes.md",
+    "reference/plc-types.md",
+    "reference/dataset-schema.md",
+    "reference/observability.md",
+  ] },
+  { "Project" = [
+    "project/vision.md",
+    "project/brand.md",
+    "project/roadmap.md",
+    "project/release-notes.md",
+    "project/changelog.md",
+    "project/contributing.md",
+    "project/conventions.md",
+    "project/maintainers.md",
+    "project/dependencies.md",
+    "disclaimer.md",
+    { "Decisions (ADR)" = [
+      "project/adr/index.md",
+      "project/adr/0001-connector-not-ml-system.md",
+      "project/adr/0002-hot-cold-storage-postgresql-and-parquet.md",
+      "project/adr/0003-contract-first-openapi-from-zod.md",
+      "project/adr/0004-english-source-bilingual-docs.md",
+      "project/adr/0005-edge-store-and-forward-outbound-only.md",
+      "project/adr/0006-fail-closed-production-baseline.md",
+      "project/adr/0007-single-replica-in-memory-sessions.md",
     ] },
   ] },
 ]
 
 [project.theme]
-variant = "modern"
 language = "en"
+icon.repo = "fontawesome/brands/github"
+logo = "assets/brand/mark-inverted.svg"
+favicon = "assets/brand/mark.svg"
 features = [
-  "navigation.tabs",
+  "content.action.edit",
+  "content.code.copy",
+  "content.tabs.link",
+  "navigation.footer",
+  "navigation.indexes",
+  "navigation.instant",
+  "navigation.path",
   "navigation.sections",
+  "navigation.tabs",
   "navigation.top",
   "navigation.tracking",
-  "navigation.instant",
-  "content.code.copy",
-  "search.suggest",
   "search.highlight",
+  "toc.follow",
 ]
 
 [[project.theme.palette]]
@@ -72,22 +109,47 @@ accent = "custom"
 toggle.icon = "lucide/moon"
 toggle.name = "Switch to light mode"
 
-[project.markdown_extensions]
-admonition = {}
-tables = {}
-attr_list = {}
-md_in_html = {}
-toc = { permalink = true }
-
-[project.markdown_extensions.pymdownx.details]
-
-[project.markdown_extensions.pymdownx.highlight]
-anchor_linenums = true
-
-[project.markdown_extensions.pymdownx.tabbed]
-alternate_style = true
-
-[project.markdown_extensions.pymdownx.superfences]
-custom_fences = [
-  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" }
+[project.extra]
+alternate = [
+  { name = "English", link = "https://salvo8519.github.io/plclake/", lang = "en" },
+  { name = "Italiano", link = "https://salvo8519.github.io/plclake/it/", lang = "it" },
 ]
+social = [
+  { icon = "fontawesome/brands/github", link = "https://github.com/salvo8519/plclake" },
+]
+
+[project.plugins.search]
+
+# Published URLs before the English/Italian split (/plclake/en/...). Each old page gets a
+# redirect stub to its new home. The Italian equivalents are in i18n/it.yaml (redirects).
+[project.plugins.redirects.redirect_maps]
+"en/index.md" = "index.md"
+"en/architecture/ot-it-topology.md" = "concepts/ot-it-topology.md"
+"en/architecture/hot-cold-lakehouse.md" = "concepts/hot-cold-storage.md"
+"en/guides/plc-catalog-and-output.md" = "guides/plc-catalog.md"
+"en/guides/grafana-powerbi.md" = "guides/grafana-and-power-bi.md"
+"en/guides/i18n-and-docs-governance.md" = "project/maintainers.md"
+"en/security/api-auth-and-hardening.md" = "concepts/security-model.md"
+"en/api/reference.md" = "reference/api.md"
+
+[project.markdown_extensions]
+abbr = {}
+admonition = {}
+attr_list = {}
+def_list = {}
+footnotes = {}
+md_in_html = {}
+tables = {}
+toc.permalink = true
+pymdownx.betterem = {}
+pymdownx.details = {}
+pymdownx.highlight.anchor_linenums = true
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}
+pymdownx.snippets.base_path = ["."]
+pymdownx.snippets.check_paths = true
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
+pymdownx.tabbed.alternate_style = true
+pymdownx.tasklist.custom_checkbox = true

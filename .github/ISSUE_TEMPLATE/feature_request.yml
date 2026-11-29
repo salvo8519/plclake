@@ -1,0 +1,21 @@
+name: Feature request
+description: A new capability, protocol, PLC type or integration
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes: { label: Problem, description: What you cannot do today, and for whom. }
+    validations: { required: true }
+  - type: textarea
+    id: proposal
+    attributes: { label: Proposal, description: The behaviour you would like, as verifiable statements. }
+    validations: { required: true }
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [api, console, edge-gateway, protocols, deploy, docs]
+    validations: { required: true }
+  - type: textarea
+    id: alternatives
+    attributes: { label: Alternatives considered }

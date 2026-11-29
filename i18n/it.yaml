@@ -1,0 +1,106 @@
+# Italian edition of the documentation site. English (docs/en) is the source of truth;
+# docs/it holds tracked translations (front matter source + source_hash, checked by
+# npm run check:docs). Read by scripts/build-docs.ts to generate zensical.it.toml.
+# Not to be confused with src/i18n/locales/, the catalogs of the web console.
+language: it
+name: Italiano
+site_description: "Connettore che raccoglie e cataloga i dati dei PLC industriali"
+copyright: "Copyright &copy; 2026 The PLCLake Authors &middot; Apache License 2.0"
+# Navigation labels: only Home and the section names are labelled; pages take their H1.
+sections:
+  Home: Home
+  Getting started: Per iniziare
+  Guides: Guide
+  Concepts: Concetti
+  Reference: Riferimenti
+  Project: Progetto
+  Decisions (ADR): Decisioni (ADR)
+# Pages that must exist in Italian (glob patterns relative to docs/en).
+required:
+  - index.md
+  - getting-started/*.md
+  - guides/*.md
+  - concepts/*.md
+  - reference/*.md
+  - disclaimer.md
+# Pages kept in English only: the Italian navigation links to the English site.
+english_only:
+  - project/*.md
+  - project/adr/*.md
+# Published Italian URLs before the move (/plclake/it/...), redirected to their new home.
+redirects:
+  architecture/ot-it-topology.md: concepts/ot-it-topology.md
+  architecture/hot-cold-lakehouse.md: concepts/hot-cold-storage.md
+  guides/plc-catalog-and-output.md: guides/plc-catalog.md
+  guides/grafana-powerbi.md: guides/grafana-and-power-bi.md
+  guides/i18n-and-docs-governance.md: https://salvo8519.github.io/plclake/project/maintainers/
+  security/api-auth-and-hardening.md: concepts/security-model.md
+  api/reference.md: reference/api.md
+# Italian labels of the generated reference sections (scripts/gen-reference.ts): table headers,
+# fixed words and the section titles of the .env.example files. Data stays as in the code.
+labels:
+  yes: sì
+  no: "no"
+  none: nessuno
+  Method: Metodo
+  Path: Percorso
+  Scope: Scope
+  Role capability: Permesso del ruolo
+  Rate limit: Limite di frequenza
+  Summary: Descrizione
+  (admin keys only): (solo chiavi admin)
+  Operations: Operazioni
+  Permission: Permesso
+  API scope: Scope API
+  Console views: Viste della console
+  Editable by administrators: Modificabile dagli amministratori
+  Variable: Variabile
+  Value in the example: Valore nell'esempio
+  Description: Descrizione
+  (commented out): (commentata)
+  Type: Tipo
+  Label: Nome
+  Vendor family: Famiglia del produttore
+  Domain: Dominio
+  Default protocol: Protocollo predefinito
+  Default port: Porta predefinita
+  Primary channel: Canale principale
+  Secondary channel: Canale secondario
+  Extra channels: Canali aggiuntivi
+  Business formula: Formula di business
+  Field: Campo
+  Allowed values: Valori ammessi
+  Protocol: Protocollo
+  Network topology: Topologia di rete
+  Authentication mode: Modalità di autenticazione
+  Output field: Campo di output
+  Required: Obbligatorio
+  Constraints: Vincoli
+  Column: Colonna
+  Primary key: Chiave primaria
+  Nullable: Può essere nullo
+  Default: Predefinito
+  View: Vista
+  Built from: Basata su
+  Columns: Colonne
+  Metric: Metrica
+  Labels: Etichette
+  # .env.example (server)
+  Server: Server
+  PostgreSQL: PostgreSQL
+  API authentication: Autenticazione API
+  Network and probes: Rete e verifiche di raggiungibilità
+  Edge collector field credentials: Credenziali di campo dell'edge collector
+  Alerting channels: Canali di notifica
+  Users and identity proxy: Utenti e proxy di identità
+  Observability and logging: Osservabilità e log
+  Offline plant networks: Reti di impianto offline
+  Docker Compose stack: Stack Docker Compose
+  # project_repo/machine-logs-ml-pipeline/.env.example (edge gateway)
+  Stack: Stack
+  Hot edge object buffer (RustFS, S3-compatible): Buffer di oggetti sull'edge (RustFS, compatibile S3)
+  Cold object storage (Garage, S3-compatible): Archivio storico a oggetti (Garage, compatibile S3)
+  Grafana: Grafana
+  Simulator: Simulatore
+  Dataset builder: Dataset builder
+  Edge gateway collector: Collector dell'edge gateway

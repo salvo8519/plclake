@@ -1,13 +1,37 @@
 /**
- * CI Quality Gate: Validates bilingual i18n parity, placeholder integrity,
- * OpenAPI route translation coverage, 1:1 EN/IT Zensical documentation mirror,
- * relative markdown link integrity, and code-derived README badge alignment.
+ * Documentation gate (npm run check:docs; npm run check:i18n is an alias):
+ * - app metadata: package.json and the Helm chart agree with config/app.json;
+ * - UI locales: EN/IT key parity, non-empty values, placeholder integrity;
+ * - OpenAPI: EN/IT summary for every operation; static specs in docs/_shared/api equal to
+ *   the generated ones (never regenerated here: the check must fail, not repair);
+ * - generated reference sections current, every environment variable read by the code
+ *   listed in its .env.example (scripts/gen-reference.ts);
+ * - site structure: nav and pages agree, EN/IT parity outside project/ (i18n/it.yaml);
+ * - translation freshness: each Italian page carries the source_hash of its current English
+ *   source (skip with --skip-translation-freshness, used by CI for the translation-pending label);
+ * - relative links in pages and READMEs; README badges in sync with the code.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { generateOpenApiSpec } from '../src/apiSchemas.ts';
 import { APP_META } from '../src/config/appMeta.ts';
+import { parse as parseToml } from 'smol-toml';
+import { runGenerators } from './gen-reference.ts';
+import {
+  EN_DIR,
+  IT_DIR,
+  type ItalianConfig,
+  listPages,
+  loadItalianConfig,
+  type NavEntry,
+  navPages,
+  readTranslationMeta,
+  requiredPairs,
+  SHARED_DIR,
+  sharedEntries,
+  sourceHash,
+} from './lib/docs-i18n.ts';
 import {
   buildBadgesBlock,
   collectCodeMetrics,
@@ -50,20 +74,6 @@ function extractPlaceholders(value: string | string[]): string[] {
   const text = Array.isArray(value) ? value.join('\n') : value;
   const matches = text.match(/\{\{\s*[a-zA-Z0-9_]+\s*\}\}/g) ?? [];
   return Array.from(new Set(matches.map((m) => m.replace(/\s+/g, '')))).sort();
-}
-
-function walkRelativeMarkdown(baseDir: string, currentDir = baseDir): string[] {
-  if (!fs.existsSync(currentDir)) return [];
-  const results: string[] = [];
-  for (const entry of fs.readdirSync(currentDir, { withFileTypes: true })) {
-    const full = path.join(currentDir, entry.name);
-    if (entry.isDirectory()) {
-      results.push(...walkRelativeMarkdown(baseDir, full));
-    } else if (entry.isFile() && entry.name.endsWith('.md')) {
-      results.push(path.relative(baseDir, full).replace(/\\/g, '/'));
-    }
-  }
-  return results.sort();
 }
 
 function checkLocales() {
@@ -151,7 +161,7 @@ function checkOpenApiTranslations() {
 }
 
 function checkOpenApiStaticDrift() {
-  const apiDir = path.join(ROOT_DIR, 'docs/api');
+  const apiDir = path.join(ROOT_DIR, 'docs/_shared/api');
   const expectedFiles: Array<{ file: string; lang: 'en' | 'it' }> = [
     { file: 'openapi.en.json', lang: 'en' },
     { file: 'openapi.it.json', lang: 'it' },
@@ -161,7 +171,7 @@ function checkOpenApiStaticDrift() {
   for (const { file, lang } of expectedFiles) {
     const fullPath = path.join(apiDir, file);
     if (!fs.existsSync(fullPath)) {
-      fail('openapi:drift', `Missing static spec docs/api/${file}. Run "npm run docs:openapi".`);
+      fail('openapi:drift', `Missing static spec docs/_shared/api/${file}. Run "npm run docs:openapi".`);
       continue;
     }
     const expected = `${JSON.stringify(generateOpenApiSpec(undefined, lang), null, 2)}\n`;
@@ -169,80 +179,124 @@ function checkOpenApiStaticDrift() {
     if (actual !== expected) {
       fail(
         'openapi:drift',
-        `Static spec docs/api/${file} is out of sync with src/apiSchemas.ts (Scalar live spec). Run "npm run docs:openapi".`
+        `Static spec docs/_shared/api/${file} is out of sync with src/apiSchemas.ts (Scalar live spec). Run "npm run docs:openapi".`
       );
     }
   }
 }
 
-function checkBilingualDocsAndNav() {
-  const enDocsDir = path.join(ROOT_DIR, 'docs/en');
-  const itDocsDir = path.join(ROOT_DIR, 'docs/it');
+/**
+ * Structure of the bilingual site: every page listed in zensical.toml exists in docs/en and every
+ * English page is in the nav; every required page (i18n/it.yaml) has an Italian twin; no Italian
+ * page lacks an English source; English-only pages (project/**) have no Italian copy.
+ */
+function checkDocsStructure(cfg: ItalianConfig) {
+  const enPages = listPages(EN_DIR);
+  const itPages = listPages(IT_DIR);
+  if (enPages.length === 0) fail('docs:structure', 'No English documentation pages found in docs/en/.');
 
-  const enPages = walkRelativeMarkdown(enDocsDir);
-  const itPages = walkRelativeMarkdown(itDocsDir);
-
-  if (enPages.length === 0) {
-    fail('docs:mirror', 'No English documentation pages found in docs/en/.');
+  const config = parseToml(fs.readFileSync(path.join(ROOT_DIR, 'zensical.toml'), 'utf-8')) as {
+    project?: { nav?: NavEntry[] };
+  };
+  const nav = navPages(config.project?.nav ?? []);
+  for (const page of nav) {
+    if (!enPages.includes(page)) fail('docs:nav', `zensical.toml lists a missing page: docs/en/${page}`);
+  }
+  for (const page of enPages) {
+    if (!nav.includes(page)) fail('docs:nav', `docs/en/${page} is not in the zensical.toml nav.`);
   }
 
-  for (const page of enPages) {
-    if (!itPages.includes(page)) fail('docs:mirror', `Missing Italian twin page: docs/it/${page}`);
+  const required = new Set(requiredPairs(cfg).filter((p) => p.kind === 'page').map((p) => p.sourceRef));
+  for (const page of required) {
+    if (!itPages.includes(page)) {
+      fail('docs:parity', `Missing Italian page docs/it/${page} (required by i18n/it.yaml).`);
+    }
   }
   for (const page of itPages) {
-    if (!enPages.includes(page)) fail('docs:mirror', `Missing English twin page: docs/en/${page}`);
-  }
-
-  const zensicalPath = path.join(ROOT_DIR, 'zensical.toml');
-  if (!fs.existsSync(zensicalPath)) {
-    fail('docs:zensical', 'Missing zensical.toml at workspace root.');
-    return;
-  }
-
-  const toml = fs.readFileSync(zensicalPath, 'utf-8');
-  for (const match of toml.matchAll(/=\s*"([^"]+\.md)"/g)) {
-    const relDocPath = match[1];
-    const absPath = path.join(ROOT_DIR, 'docs', relDocPath);
-    if (!fs.existsSync(absPath)) {
-      fail('docs:zensical', `zensical.toml references non-existent doc: docs/${relDocPath}`);
+    if (!enPages.includes(page)) {
+      fail('docs:parity', `docs/it/${page} has no English source docs/en/${page}.`);
+    } else if (!required.has(page)) {
+      fail('docs:parity', `docs/it/${page} is English-only (i18n/it.yaml english_only): remove the Italian copy.`);
     }
   }
 }
 
-function checkMarkdownLinks() {
-  const mdFiles = [
-    path.join(ROOT_DIR, 'README.md'),
-    path.join(ROOT_DIR, 'README.it.md'),
-    ...walkRelativeMarkdown(path.join(ROOT_DIR, 'docs')).map((rel) =>
-      path.join(ROOT_DIR, 'docs', rel)
-    ),
-  ].filter((f) => fs.existsSync(f));
+/** Every Italian page and root translation names its source and the hash of its current text. */
+function checkTranslationFreshness(cfg: ItalianConfig) {
+  for (const pair of requiredPairs(cfg)) {
+    if (!fs.existsSync(pair.translation)) {
+      if (pair.kind === 'root') fail('i18n:stale', `Missing ${pair.label} (translation of ${pair.sourceRef}).`);
+      continue;
+    }
+    const meta = readTranslationMeta(pair.translation);
+    const current = sourceHash(pair.source);
+    const sourceLabel = pair.kind === 'page' ? `docs/en/${pair.sourceRef}` : pair.sourceRef;
+    if (!meta.source_hash) {
+      fail(
+        'i18n:stale',
+        `${pair.label} has no source_hash. Translate it from ${sourceLabel}, then run "npm run docs:rehash -- ${pair.label}".`
+      );
+    } else if (meta.source !== pair.sourceRef) {
+      fail('i18n:stale', `${pair.label} names source "${meta.source ?? ''}", expected "${pair.sourceRef}".`);
+    } else if (meta.source_hash !== current) {
+      fail(
+        'i18n:stale',
+        `${pair.label} is out of date: ${sourceLabel} changed since it was translated (hash ${meta.source_hash}, now ${current}). Review the Italian page against the English source, update it, then run "npm run docs:rehash -- ${pair.label}".`
+      );
+    }
+  }
+}
 
-  const linkRegex = /(?:\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)|href="([^"]+)")/g;
+/** Generated reference sections are current; every variable read by the code is documented. */
+function checkGeneratedSections() {
+  for (const message of runGenerators('check')) fail('docs:generated', message);
+}
+
+/**
+ * Relative links in the documentation pages and the READMEs resolve on disk. Links into the
+ * directories copied from docs/_shared at build time (assets/, api/, stylesheets/) are resolved
+ * against docs/_shared.
+ */
+function checkMarkdownLinks() {
+  const shared = new Set(sharedEntries());
+  const pages = [
+    ...listPages(EN_DIR).map((rel) => path.join(EN_DIR, rel)),
+    ...listPages(IT_DIR).map((rel) => path.join(IT_DIR, rel)),
+  ];
+  const mdFiles = [path.join(ROOT_DIR, 'README.md'), path.join(ROOT_DIR, 'README.it.md'), ...pages].filter(
+    (f) => fs.existsSync(f)
+  );
+
+  const linkRegex = /(?:\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)|(?:href|src|srcset)="([^"]+)")/g;
 
   for (const filePath of mdFiles) {
     const raw = fs.readFileSync(filePath, 'utf-8');
-    const withoutCode = raw.replace(/```[\s\S]*?```/g, '');
+    const withoutCode = raw.replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]*`/g, '');
     const fileDir = path.dirname(filePath);
     const relFile = path.relative(ROOT_DIR, filePath).replace(/\\/g, '/');
 
     for (const match of withoutCode.matchAll(linkRegex)) {
       const target = (match[1] ?? match[2] ?? '').trim();
-      if (
-        !target ||
-        target.startsWith('http://') ||
-        target.startsWith('https://') ||
-        target.startsWith('mailto:') ||
-        target.startsWith('#') ||
-        target.startsWith('/api/')
-      ) {
-        continue;
-      }
+      if (!target || /^(https?:|mailto:|#|\/api\/)/.test(target)) continue;
 
       const cleanTarget = target.split('#')[0].split('?')[0];
       if (!cleanTarget) continue;
 
-      const resolved = path.resolve(fileDir, cleanTarget);
+      // Markdown links are rewritten by Zensical relative to the file. Raw HTML attributes in a
+      // site page are resolved by the browser against the page URL (directory URLs: x.md is
+      // served at x/), so they start one level deeper unless the page is an index.
+      const isSitePage = pages.includes(filePath);
+      const htmlBase =
+        isSitePage && match[2] !== undefined && path.basename(filePath) !== 'index.md'
+          ? path.join(fileDir, path.basename(filePath, '.md'))
+          : fileDir;
+      let resolved = path.resolve(match[2] !== undefined ? htmlBase : fileDir, cleanTarget);
+      for (const langDir of [EN_DIR, IT_DIR]) {
+        const rel = path.relative(langDir, resolved);
+        if (!rel.startsWith('..') && shared.has(rel.split(path.sep)[0])) {
+          resolved = path.join(SHARED_DIR, rel);
+        }
+      }
       if (!fs.existsSync(resolved)) {
         fail('docs:links', `Broken relative link in ${relFile} -> "${target}"`);
       }
@@ -314,25 +368,28 @@ function checkCentralizedAppMeta() {
 }
 
 function main() {
+  const cfg = loadItalianConfig();
+  const skipFreshness = process.argv.includes('--skip-translation-freshness');
   checkCentralizedAppMeta();
   checkLocales();
   checkOpenApiTranslations();
   checkOpenApiStaticDrift();
-  checkBilingualDocsAndNav();
+  checkGeneratedSections();
+  checkDocsStructure(cfg);
+  if (!skipFreshness) checkTranslationFreshness(cfg);
   checkMarkdownLinks();
   checkReadmeBadges();
 
   if (errors.length > 0) {
-    console.error(`\n[check:i18n] FAILED with ${errors.length} issue(s):\n`);
+    console.error(`\n[check:docs] FAILED with ${errors.length} issue(s):\n`);
     for (const err of errors) {
       console.error(`  - ${err}`);
     }
     process.exit(1);
   }
 
-  const metrics = collectCodeMetrics();
   console.log(
-    `[check:i18n] PASSED — 100% EN/IT parity (${metrics.i18nKeyCount} keys, ${metrics.endpointCount} OpenAPI routes, static Scalar specs in sync, ${metrics.bilingualDocPages}×2 doc pages, links & README badges verified).`
+    `[check:docs] PASSED: app metadata, UI locales, OpenAPI summaries and static specs, generated reference sections, configuration coverage, site structure, EN/IT parity${skipFreshness ? '' : ' and translation freshness'}, links and README badges.`
   );
 }
 

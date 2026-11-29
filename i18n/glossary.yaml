@@ -1,0 +1,24 @@
+# Terminology for the Italian edition. Translators (human or agent) must use these terms.
+# Rule: use terms in use in Italian industrial and software practice; never invent Italian
+# words from English roots. Where Italian practice keeps the English term, keep it.
+# Seed list from the documentation review; the owner confirms or changes each entry.
+terms:
+  connector: connettore
+  edge gateway: edge gateway
+  store-and-forward: store-and-forward
+  spool: spool (buffer locale)
+  reading: lettura
+  channel: canale
+  PLC catalog: catalogo PLC
+  quarantine: quarantena
+  envelope: envelope (busta dati)
+  hot tier: hot tier (archivio operativo)
+  cold tier: cold tier (archivio storico)
+  dataset: dataset
+  feature window: finestra di feature
+  scope: scope
+  API key: chiave API
+  audit log: registro di audit
+  route: route
+  pull request: pull request
+  merge request: merge request

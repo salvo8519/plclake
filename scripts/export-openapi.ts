@@ -4,7 +4,7 @@ import { generateOpenApiSpec } from '../src/apiSchemas.ts';
 import { SUPPORTED_LANGUAGES } from '../src/i18n/types.ts';
 
 async function main() {
-  const apiDir = path.resolve(process.cwd(), 'docs', 'api');
+  const apiDir = path.resolve(process.cwd(), 'docs', '_shared', 'api');
   await fs.mkdir(apiDir, { recursive: true });
 
   for (const lang of SUPPORTED_LANGUAGES) {

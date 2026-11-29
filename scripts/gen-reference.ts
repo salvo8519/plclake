@@ -1,0 +1,746 @@
+/**
+ * Generates the reference sections of the documentation from the code, in English and Italian.
+ *
+ *   npm run docs:gen              # rewrite every generated section in docs/en and docs/it
+ *   npm run docs:gen -- --check   # fail if a committed section differs (run by check:docs)
+ *
+ * A generated section sits between HTML comment markers, invisible on the site:
+ *
+ *   <!-- BEGIN GENERATED: api-endpoints -->
+ *   ...
+ *   <!-- END GENERATED -->
+ *
+ * Markers on one line produce inline text (used for the version). Each generator has a home
+ * page where its section must exist; the same section may also appear on other pages. The
+ * data is language-neutral; table headers and fixed words come from i18n/it.yaml (labels).
+ * Generated sections are excluded from the source_hash of the Italian pages, because both
+ * languages are written here.
+ *
+ * Sources:
+ * - api-endpoints, scope-operations: generateOpenApiSpec() (summaries, in each language) and
+ *   tests/__snapshots__/route-table.txt (scopes, capabilities, rate limits; kept equal to the
+ *   live router by tests/route_table.test.ts).
+ * - role-policy: DEFAULT_ROLE_PERMISSIONS, ADMIN_FULL_POLICY and roleToApiScope (src/authAudit.ts).
+ * - env-server, env-edge: .env.example and project_repo/machine-logs-ml-pipeline/.env.example,
+ *   with a coverage check against the variables the code reads.
+ * - plc-types, plc-enums: BUILTIN_MACHINE_CATALOG, AVAILABLE_OUTPUT_FIELDS (src/machineCatalog.ts)
+ *   and the enums of src/apiSchemas.ts.
+ * - telemetry-envelope: the TelemetryEnvelopeStrict schema of the OpenAPI document.
+ * - feature-table, bi-views: BOOTSTRAP_DDL (src/db.ts).
+ * - metrics: the Prometheus exposition of PlatformMetricsRegistry (src/observability.ts).
+ * - version, api-operation-count: config/app.json and the OpenAPI document.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  AUTH_MODES,
+  BA_FORMULAS,
+  DOMAINS,
+  generateOpenApiSpec,
+  PROTOCOLS,
+  TOPOLOGIES,
+} from '../src/apiSchemas.ts';
+import { ADMIN_FULL_POLICY, DEFAULT_ROLE_PERMISSIONS, roleToApiScope } from '../src/authAudit.ts';
+import { APP_META } from '../src/config/appMeta.ts';
+import { BOOTSTRAP_DDL } from '../src/db.ts';
+import { AVAILABLE_OUTPUT_FIELDS, BUILTIN_MACHINE_CATALOG } from '../src/machineCatalog.ts';
+import { PlatformMetricsRegistry } from '../src/observability.ts';
+import type { UserRole } from '../src/types/pipeline.ts';
+import { DOCS_DIR, listPages, loadItalianConfig, ROOT_DIR } from './lib/docs-i18n.ts';
+
+type Lang = 'en' | 'it';
+
+const BLOCK = /<!-- BEGIN GENERATED: ([a-z0-9-]+) -->([\s\S]*?)<!-- END GENERATED -->/g;
+const SERVER_ENV_EXAMPLE = '.env.example';
+const EDGE_ENV_EXAMPLE = 'project_repo/machine-logs-ml-pipeline/.env.example';
+const EDGE_SRC = 'project_repo/machine-logs-ml-pipeline/src';
+
+/** Variables read by the server that are not configuration, with the reason. */
+const SERVER_ENV_ALLOWLIST: Record<string, string> = {
+  VITEST: 'set by the test runner',
+  LOG_IN_TEST: 'test-only switch for log output',
+  APP_BUILD_SHA: 'set by the container image build (Dockerfile ARG)',
+  APP_BUILD_TIME: 'set by the container image build (Dockerfile ARG)',
+};
+
+// ---------------------------------------------------------------------------------------------
+// Labels
+
+let itLabels: Record<string, string> | null = null;
+const missingLabels = new Set<string>();
+
+function t(lang: Lang, text: string): string {
+  if (lang === 'en') return text;
+  itLabels ??= (loadItalianConfig() as unknown as { labels?: Record<string, string> }).labels ?? {};
+  const translated = itLabels[text];
+  if (translated === undefined) {
+    missingLabels.add(text);
+    return text;
+  }
+  return translated;
+}
+
+function cell(value: string): string {
+  return value.replace(/\|/g, '\\|').replace(/\n/g, ' ');
+}
+
+function table(headers: string[], rows: string[][]): string {
+  return [
+    `| ${headers.map(cell).join(' | ')} |`,
+    `| ${headers.map(() => '---').join(' | ')} |`,
+    ...rows.map((r) => `| ${r.map(cell).join(' | ')} |`),
+  ].join('\n');
+}
+
+const code = (s: string) => (s ? `\`${s}\`` : '');
+const yesNo = (lang: Lang, v: boolean) => t(lang, v ? 'yes' : 'no');
+
+// ---------------------------------------------------------------------------------------------
+// Data sources
+
+interface RouteInfo {
+  scope: string | null;
+  capabilities: string[];
+  conditionalCapabilities: string[];
+  rateLimit: string | null;
+}
+
+/** Scope, capability and rate limit of every mounted route, from the route-table snapshot. */
+function loadRouteTable(): Map<string, RouteInfo> {
+  const file = path.join(ROOT_DIR, 'tests/__snapshots__/route-table.txt');
+  const routes = new Map<string, RouteInfo>();
+  let prefix: string | null = null;
+  for (const line of fs.readFileSync(file, 'utf-8').split('\n')) {
+    const router = line.match(/^ROUTER \/\^(.*)\\\/\?\(\?=\\\/\|\$\)\/i$/);
+    if (router) {
+      prefix = router[1].replace(/\\\//g, '/');
+      continue;
+    }
+    if (line === 'ROUTER /^\\/?(?=\\/|$)/i') {
+      prefix = '';
+      continue;
+    }
+    if (!line.startsWith(' ')) {
+      if (!line.startsWith('ROUTER')) prefix = null;
+      continue;
+    }
+    const route = line.match(/^ {2}([A-Z,]+) (\S+) {2}\[(.*)\]$/);
+    if (!route || prefix === null) continue;
+    const [, methods, routePath, chain] = route;
+    const info: RouteInfo = { scope: null, capabilities: [], conditionalCapabilities: [], rateLimit: null };
+    for (const step of chain.split(' > ')) {
+      const scope = step.match(/^requireScope\(([a-z]+)(?:, ([A-Za-z]+))?\)( if scope=admin)?$/);
+      if (scope) {
+        if (scope[3]) {
+          if (scope[2]) info.conditionalCapabilities.push(scope[2]);
+        } else {
+          info.scope ??= scope[1];
+          if (scope[2]) info.capabilities.push(scope[2]);
+        }
+      }
+      const limit = step.match(/^rateLimit\(([a-z-]+)\)$/);
+      if (limit) info.rateLimit = limit[1];
+    }
+    const openApiPath = `${prefix}${routePath}`.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
+    for (const method of methods.split(',')) routes.set(`${method} ${openApiPath}`, info);
+  }
+  return routes;
+}
+
+interface Operation {
+  key: string;
+  method: string;
+  path: string;
+  summary: string;
+}
+
+function operations(lang: Lang): Operation[] {
+  const spec = generateOpenApiSpec(undefined, lang) as {
+    paths?: Record<string, Record<string, { summary?: string }>>;
+  };
+  const out: Operation[] = [];
+  for (const [p, item] of Object.entries(spec.paths ?? {})) {
+    for (const [method, op] of Object.entries(item ?? {})) {
+      const m = method.toUpperCase();
+      out.push({ key: `${m} ${p}`, method: m, path: p, summary: op?.summary ?? '' });
+    }
+  }
+  return out;
+}
+
+interface EnvEntry {
+  name: string;
+  value: string;
+  optional: boolean;
+  description: string;
+}
+
+interface EnvSection {
+  title: string;
+  entries: EnvEntry[];
+}
+
+/** Parses the documented .env.example format (see the header of the file). */
+export function parseEnvExample(file: string): EnvSection[] {
+  const lines = fs.readFileSync(path.join(ROOT_DIR, file), 'utf-8').split('\n');
+  const sections: EnvSection[] = [];
+  let current: EnvSection | null = null;
+  let comments: string[] = [];
+  const assignment = /^([A-Z][A-Z0-9_]*)=(.*)$/;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i].trim();
+    if (line === '') {
+      comments = [];
+      continue;
+    }
+    if (line.startsWith('## ')) {
+      current = { title: line.slice(3).trim(), entries: [] };
+      sections.push(current);
+      comments = [];
+      continue;
+    }
+    if (line.startsWith('#')) {
+      const body = line.replace(/^#\s?/, '');
+      const commented = body.match(assignment);
+      if (commented) {
+        // A commented assignment followed by the same variable is an example value.
+        const next = lines.slice(i + 1).find((l) => !l.trim().startsWith('#') || l.trim() === '');
+        if (next?.trim().match(assignment)?.[1] === commented[1]) {
+          comments.push(`Example: \`${commented[2]}\``);
+          continue;
+        }
+        if (current) {
+          current.entries.push({
+            name: commented[1],
+            value: commented[2],
+            optional: true,
+            description: comments.join(' '),
+          });
+        }
+        comments = [];
+        continue;
+      }
+      comments.push(body);
+      continue;
+    }
+    const set = line.match(assignment);
+    if (set && current) {
+      current.entries.push({ name: set[1], value: set[2], optional: false, description: comments.join(' ') });
+    }
+    comments = [];
+  }
+  return sections;
+}
+
+function walk(dir: string, ext: RegExp): string[] {
+  if (!fs.existsSync(dir)) return [];
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (!['node_modules', '__pycache__'].includes(entry.name)) out.push(...walk(full, ext));
+    } else if (ext.test(entry.name)) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+/** Environment variables read by the server code (src/**, server.ts). */
+export function serverEnvReads(): Map<string, string> {
+  const files = [...walk(path.join(ROOT_DIR, 'src'), /\.ts$/), path.join(ROOT_DIR, 'server.ts')];
+  const patterns = [
+    /\bprocess\.env\.([A-Z][A-Z0-9_]*)/g,
+    /\bprocess\.env\[['"]([A-Z][A-Z0-9_]*)['"]\]/g,
+    /(?<![.\w])env\.([A-Z][A-Z0-9_]*)/g,
+    /\b[a-zA-Z]*Env:\s*['"]([A-Z][A-Z0-9_]*)['"]/g,
+  ];
+  const found = new Map<string, string>();
+  for (const file of files) {
+    const text = fs.readFileSync(file, 'utf-8');
+    for (const re of patterns) {
+      for (const m of text.matchAll(re)) {
+        if (!found.has(m[1])) found.set(m[1], path.relative(ROOT_DIR, file));
+      }
+    }
+  }
+  return found;
+}
+
+/** Environment variables read by the Python edge gateway, simulator and dataset builder. */
+export function edgeEnvReads(): Map<string, string> {
+  const found = new Map<string, string>();
+  const re = /os\.(?:getenv\(|environ\.get\(|environ\[)\s*['"]([A-Z][A-Z0-9_]*)['"]/g;
+  for (const file of walk(path.join(ROOT_DIR, EDGE_SRC), /\.py$/)) {
+    for (const m of fs.readFileSync(file, 'utf-8').matchAll(re)) {
+      if (!found.has(m[1])) found.set(m[1], path.relative(ROOT_DIR, file));
+    }
+  }
+  return found;
+}
+
+/** Every variable the code reads is listed in its .env.example (or allowlisted with a reason). */
+export function checkEnvCoverage(): string[] {
+  const errors: string[] = [];
+  const listed = (file: string) =>
+    new Set(parseEnvExample(file).flatMap((s) => s.entries.map((e) => e.name)));
+  const server = listed(SERVER_ENV_EXAMPLE);
+  for (const [name, file] of serverEnvReads()) {
+    if (!server.has(name) && !(name in SERVER_ENV_ALLOWLIST)) {
+      errors.push(`${name} is read in ${file} but not listed in ${SERVER_ENV_EXAMPLE}. Add it with a comment.`);
+    }
+  }
+  const edge = listed(EDGE_ENV_EXAMPLE);
+  for (const [name, file] of edgeEnvReads()) {
+    if (!edge.has(name)) {
+      errors.push(`${name} is read in ${file} but not listed in ${EDGE_ENV_EXAMPLE}. Add it with a comment.`);
+    }
+  }
+  return errors;
+}
+
+interface DdlColumn {
+  name: string;
+  type: string;
+  nullable: boolean;
+  defaultValue: string;
+  primaryKey: boolean;
+  description: string;
+}
+
+function ddlTable(name: string): DdlColumn[] {
+  const start = BOOTSTRAP_DDL.indexOf(`CREATE TABLE IF NOT EXISTS ${name} (`);
+  if (start < 0) throw new Error(`Table ${name} not found in BOOTSTRAP_DDL (src/db.ts).`);
+  const body = BOOTSTRAP_DDL.slice(BOOTSTRAP_DDL.indexOf('(', start) + 1, BOOTSTRAP_DDL.indexOf('\n);', start));
+  const columns: DdlColumn[] = [];
+  let primary: string[] = [];
+  for (const raw of body.split('\n')) {
+    const [sql, comment = ''] = raw.split('--');
+    const line = sql.trim().replace(/,$/, '');
+    if (!line) continue;
+    const pk = line.match(/^PRIMARY KEY \((.+)\)$/);
+    if (pk) {
+      primary = pk[1].split(',').map((c) => c.trim());
+      continue;
+    }
+    const col = line.match(/^([a-z_][a-z0-9_]*) (.+?)(?: (NOT NULL))?(?: DEFAULT (.+))?$/);
+    if (!col) continue;
+    let type = col[2];
+    let notNull = Boolean(col[3]);
+    if (/ NOT NULL$/.test(type)) {
+      type = type.replace(/ NOT NULL$/, '');
+      notNull = true;
+    }
+    columns.push({
+      name: col[1],
+      type,
+      nullable: !notNull,
+      defaultValue: col[4] ?? '',
+      primaryKey: false,
+      description: comment.trim(),
+    });
+  }
+  for (const c of columns) c.primaryKey = primary.includes(c.name);
+  return columns;
+}
+
+function splitTopLevel(text: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let current = '';
+  for (const ch of text) {
+    if (ch === '(') depth += 1;
+    if (ch === ')') depth -= 1;
+    if (ch === ',' && depth === 0) {
+      parts.push(current);
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  if (current.trim()) parts.push(current);
+  return parts.map((p) => p.trim());
+}
+
+function ddlViews(): Array<{ name: string; source: string; columns: string[] }> {
+  const views: Array<{ name: string; source: string; columns: string[] }> = [];
+  for (const m of BOOTSTRAP_DDL.matchAll(/CREATE OR REPLACE VIEW ([a-z_]+) AS\s+SELECT([\s\S]*?)\nFROM ([a-z_]+)/g)) {
+    const columns = splitTopLevel(m[2]).map((item) => {
+      const alias = item.match(/\bAS ([a-z_][a-z0-9_]*)$/);
+      return alias ? alias[1] : item.trim();
+    });
+    views.push({ name: m[1], source: m[3], columns });
+  }
+  return views;
+}
+
+interface MetricFamily {
+  name: string;
+  type: string;
+  help: string;
+  labels: string[];
+}
+
+function metricFamilies(): MetricFamily[] {
+  const registry = new PlatformMetricsRegistry();
+  registry.recordHttpRequest('GET', '/api/v1/health', 200, 1);
+  registry.recordAlertDelivery('email', 'sent');
+  registry.recordIngestionBatch(1, 1);
+  const text = registry.renderPrometheusText({
+    dbConnected: true,
+    activeConnectionsCount: 1,
+    featureRowsStored: 1,
+    plantOeeAvailabilityPct: 100,
+    plantFaultWindows: 0,
+  });
+  const families = new Map<string, MetricFamily>();
+  for (const line of text.split('\n')) {
+    const help = line.match(/^# HELP (\S+) (.*)$/);
+    if (help) {
+      families.set(help[1], { name: help[1], type: '', help: help[2], labels: [] });
+      continue;
+    }
+    const type = line.match(/^# TYPE (\S+) (\S+)$/);
+    if (type) {
+      const fam = families.get(type[1]);
+      if (fam) fam.type = type[2];
+      continue;
+    }
+    const sample = line.match(/^([a-z_:][a-z0-9_:]*)(?:\{(.*)\})? /);
+    if (!sample) continue;
+    const fam =
+      families.get(sample[1]) ?? families.get(sample[1].replace(/_(bucket|sum|count)$/, ''));
+    if (!fam || !sample[2]) continue;
+    for (const label of sample[2].matchAll(/([a-z_]+)="/g)) {
+      if (!fam.labels.includes(label[1])) fam.labels.push(label[1]);
+    }
+  }
+  return [...families.values()];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Renderers
+
+function renderApiEndpoints(lang: Lang): string {
+  const routes = loadRouteTable();
+  const rows = operations(lang).map((op) => {
+    const info = routes.get(op.key);
+    if (!info) throw new Error(`${op.key} is in the OpenAPI spec but not in the route table snapshot.`);
+    const caps = [
+      ...info.capabilities.map(code),
+      ...info.conditionalCapabilities.map((c) => `${code(c)} ${t(lang, '(admin keys only)')}`),
+    ].join(', ');
+    return [
+      op.method,
+      code(op.path),
+      info.scope ? code(info.scope) : t(lang, 'none'),
+      caps,
+      info.rateLimit ? code(info.rateLimit) : '',
+      op.summary,
+    ];
+  });
+  return table(
+    ['Method', 'Path', 'Scope', 'Role capability', 'Rate limit', 'Summary'].map((h) => t(lang, h)),
+    rows
+  );
+}
+
+function renderScopeOperations(lang: Lang): string {
+  const routes = loadRouteTable();
+  const groups = new Map<string, string[]>();
+  for (const op of operations('en')) {
+    const info = routes.get(op.key);
+    if (!info) continue;
+    const key = `${info.scope ?? ''}|${info.capabilities.join(',')}`;
+    groups.set(key, [...(groups.get(key) ?? []), `${op.method} ${op.path}`]);
+  }
+  const order = ['', 'edge', 'read', 'admin'];
+  const rows = [...groups.entries()]
+    .sort(([a], [b]) => {
+      const [sa, ca] = a.split('|');
+      const [sb, cb] = b.split('|');
+      return order.indexOf(sa) - order.indexOf(sb) || ca.localeCompare(cb);
+    })
+    .map(([key, ops]) => {
+      const [scope, caps] = key.split('|');
+      return [
+        scope ? code(scope) : t(lang, 'none'),
+        caps ? caps.split(',').map(code).join(', ') : '',
+        ops.map(code).join('<br>'),
+      ];
+    });
+  return table(['Scope', 'Role capability', 'Operations'].map((h) => t(lang, h)), rows);
+}
+
+function renderRolePolicy(lang: Lang): string {
+  const roles: UserRole[] = ['admin', 'operator', 'viewer'];
+  const capabilities = Object.keys(ADMIN_FULL_POLICY).filter((k) => k !== 'allowedViews') as Array<
+    Exclude<keyof typeof ADMIN_FULL_POLICY, 'allowedViews'>
+  >;
+  const rows: string[][] = [
+    [t(lang, 'API scope'), ...roles.map((r) => code(roleToApiScope(r)))],
+    ...capabilities.map((cap) => [code(cap), ...roles.map((r) => yesNo(lang, DEFAULT_ROLE_PERMISSIONS[r][cap]))]),
+    [t(lang, 'Console views'), ...roles.map((r) => DEFAULT_ROLE_PERMISSIONS[r].allowedViews.map(code).join(', '))],
+    [t(lang, 'Editable by administrators'), ...roles.map((r) => yesNo(lang, r !== 'admin'))],
+  ];
+  return table([t(lang, 'Permission'), ...roles.map(code)], rows);
+}
+
+function renderEnv(lang: Lang, file: string): string {
+  return parseEnvExample(file)
+    .map((section) =>
+      [
+        `**${t(lang, section.title)}**`,
+        '',
+        table(
+          ['Variable', 'Value in the example', 'Description'].map((h) => t(lang, h)),
+          section.entries.map((e) => [
+            code(e.name),
+            e.optional ? `${code(e.value)} ${t(lang, '(commented out)')}`.trim() : code(e.value),
+            e.description,
+          ])
+        ),
+      ].join('\n')
+    )
+    .join('\n\n');
+}
+
+function renderPlcTypes(lang: Lang): string {
+  const rows = Object.values(BUILTIN_MACHINE_CATALOG).map((p) => [
+    code(p.typeId),
+    p.label,
+    p.vendorFamily,
+    code(p.domain),
+    code(p.defaultProtocol),
+    String(p.defaultPort),
+    `${code(p.primaryKey)} (${p.primaryUnit})`,
+    `${code(p.secondaryKey)} (${p.secondaryUnit})`,
+    p.extraChannels.map((c) => code(c.key)).join(', '),
+    code(p.baFormula),
+  ]);
+  return table(
+    [
+      'Type',
+      'Label',
+      'Vendor family',
+      'Domain',
+      'Default protocol',
+      'Default port',
+      'Primary channel',
+      'Secondary channel',
+      'Extra channels',
+      'Business formula',
+    ].map((h) => t(lang, h)),
+    rows
+  );
+}
+
+function renderPlcEnums(lang: Lang): string {
+  const rows: Array<[string, readonly string[]]> = [
+    ['Protocol', PROTOCOLS],
+    ['Network topology', TOPOLOGIES],
+    ['Authentication mode', AUTH_MODES],
+    ['Domain', DOMAINS],
+    ['Business formula', BA_FORMULAS],
+    ['Output field', AVAILABLE_OUTPUT_FIELDS],
+  ];
+  return table(
+    ['Field', 'Allowed values'].map((h) => t(lang, h)),
+    rows.map(([name, values]) => [t(lang, name), values.map(code).join(', ')])
+  );
+}
+
+interface JsonSchema {
+  type?: string | string[];
+  format?: string;
+  enum?: unknown[];
+  minLength?: number;
+  maxLength?: number;
+  minimum?: number;
+  maximum?: number;
+  pattern?: string;
+  description?: string;
+  nullable?: boolean;
+  properties?: Record<string, JsonSchema>;
+  required?: string[];
+  additionalProperties?: JsonSchema | boolean;
+  anyOf?: JsonSchema[];
+}
+
+function schemaType(s: JsonSchema): string {
+  if (s.anyOf) return s.anyOf.map(schemaType).join(' | ');
+  const base = Array.isArray(s.type) ? s.type.join(' | ') : (s.type ?? '');
+  return s.format ? `${base} (${s.format})` : base;
+}
+
+function schemaConstraints(s: JsonSchema): string[] {
+  const out: string[] = [];
+  const inner = s.anyOf?.find((x) => x.type !== 'null') ?? s;
+  if (inner.enum) out.push(`enum: ${inner.enum.join(', ')}`);
+  if (inner.minLength !== undefined) out.push(`minLength: ${inner.minLength}`);
+  if (inner.maxLength !== undefined) out.push(`maxLength: ${inner.maxLength}`);
+  if (inner.minimum !== undefined) out.push(`minimum: ${inner.minimum}`);
+  if (inner.maximum !== undefined) out.push(`maximum: ${inner.maximum}`);
+  if (inner.pattern) out.push(`pattern: ${inner.pattern}`);
+  for (const [name, prop] of Object.entries(inner.properties ?? {})) {
+    out.push(`${name}: ${[schemaType(prop), ...schemaConstraints(prop)].join(', ')}`);
+  }
+  if (typeof inner.additionalProperties === 'object') {
+    out.push(`additionalProperties: ${schemaType(inner.additionalProperties)}`);
+  }
+  return out;
+}
+
+function renderEnvelope(lang: Lang): string {
+  const spec = generateOpenApiSpec(undefined, 'en') as {
+    components?: { schemas?: Record<string, JsonSchema> };
+  };
+  const schema = spec.components?.schemas?.TelemetryEnvelopeStrict;
+  if (!schema?.properties) throw new Error('TelemetryEnvelopeStrict schema not found in the OpenAPI document.');
+  const required = new Set(schema.required ?? []);
+  return table(
+    ['Field', 'Type', 'Required', 'Constraints', 'Description'].map((h) => t(lang, h)),
+    Object.entries(schema.properties).map(([name, prop]) => [
+      code(name),
+      schemaType(prop),
+      yesNo(lang, required.has(name)),
+      schemaConstraints(prop).map(code).join('<br>'),
+      prop.description ?? '',
+    ])
+  );
+}
+
+function renderFeatureTable(lang: Lang): string {
+  return table(
+    ['Column', 'Type', 'Primary key', 'Nullable', 'Default', 'Description'].map((h) => t(lang, h)),
+    ddlTable('ml_machine_features').map((c) => [
+      code(c.name),
+      c.type,
+      c.primaryKey ? t(lang, 'yes') : '',
+      yesNo(lang, c.nullable),
+      code(c.defaultValue),
+      c.description,
+    ])
+  );
+}
+
+function renderBiViews(lang: Lang): string {
+  return table(
+    ['View', 'Built from', 'Columns'].map((h) => t(lang, h)),
+    ddlViews().map((v) => [code(v.name), code(v.source), v.columns.map(code).join(', ')])
+  );
+}
+
+function renderMetrics(lang: Lang): string {
+  return table(
+    ['Metric', 'Type', 'Labels', 'Description'].map((h) => t(lang, h)),
+    metricFamilies().map((m) => [code(m.name), m.type, m.labels.map(code).join(', '), m.help])
+  );
+}
+
+function renderOperationCount(): string {
+  return String(operations('en').length);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Registry
+
+interface Generator {
+  /** Page (relative to docs/<lang>) where the section must exist. Null: optional anywhere. */
+  home: string | null;
+  render: (lang: Lang) => string;
+}
+
+export const GENERATORS: Record<string, Generator> = {
+  'api-endpoints': { home: 'reference/api.md', render: renderApiEndpoints },
+  'role-policy': { home: 'reference/credentials-and-scopes.md', render: renderRolePolicy },
+  'scope-operations': { home: 'reference/credentials-and-scopes.md', render: renderScopeOperations },
+  'env-server': { home: 'reference/configuration.md', render: (l) => renderEnv(l, SERVER_ENV_EXAMPLE) },
+  'env-edge': { home: 'reference/configuration.md', render: (l) => renderEnv(l, EDGE_ENV_EXAMPLE) },
+  'plc-types': { home: 'reference/plc-types.md', render: renderPlcTypes },
+  'plc-enums': { home: 'reference/plc-types.md', render: renderPlcEnums },
+  'telemetry-envelope': { home: 'reference/dataset-schema.md', render: renderEnvelope },
+  'feature-table': { home: 'reference/dataset-schema.md', render: renderFeatureTable },
+  'bi-views': { home: 'reference/dataset-schema.md', render: renderBiViews },
+  metrics: { home: 'reference/observability.md', render: renderMetrics },
+  version: { home: null, render: () => APP_META.version },
+  'api-operation-count': { home: null, render: renderOperationCount },
+};
+
+function fillBlocks(text: string, lang: Lang, file: string, errors: string[]): string {
+  return text.replace(BLOCK, (whole, name: string, inner: string) => {
+    const gen = GENERATORS[name];
+    if (!gen) {
+      errors.push(`${file}: unknown generated section "${name}".`);
+      return whole;
+    }
+    const body = gen.render(lang);
+    return inner.includes('\n')
+      ? `<!-- BEGIN GENERATED: ${name} -->\n\n${body}\n\n<!-- END GENERATED -->`
+      : `<!-- BEGIN GENERATED: ${name} -->${body}<!-- END GENERATED -->`;
+  });
+}
+
+/**
+ * Regenerates every section (write) or compares it with the committed text (check). Missing
+ * home sections are appended to their page in write mode and reported in check mode.
+ */
+export function runGenerators(mode: 'write' | 'check'): string[] {
+  const errors: string[] = [];
+  missingLabels.clear();
+  const itRequired = new Set(listPages(path.join(DOCS_DIR, 'it')));
+  for (const lang of ['en', 'it'] as const) {
+    const langDir = path.join(DOCS_DIR, lang);
+    const pages = new Set(listPages(langDir));
+    for (const [name, gen] of Object.entries(GENERATORS)) {
+      if (!gen.home) continue;
+      if (lang === 'it' && !itRequired.has(gen.home)) continue;
+      if (!pages.has(gen.home)) {
+        errors.push(`docs/${lang}/${gen.home}: page missing (home of generated section "${name}").`);
+      }
+    }
+    for (const rel of pages) {
+      const file = path.join(langDir, rel);
+      const label = `docs/${lang}/${rel}`;
+      const original = fs.readFileSync(file, 'utf-8');
+      let updated = fillBlocks(original, lang, label, errors);
+      const present = new Set([...updated.matchAll(BLOCK)].map((m) => m[1]));
+      for (const [name, gen] of Object.entries(GENERATORS)) {
+        if (gen.home !== rel || present.has(name)) continue;
+        if (mode === 'check') {
+          errors.push(`${label}: generated section "${name}" is missing. Run "npm run docs:gen".`);
+        } else {
+          updated = `${updated.trimEnd()}\n\n<!-- BEGIN GENERATED: ${name} -->\n\n${gen.render(lang)}\n\n<!-- END GENERATED -->\n`;
+        }
+      }
+      if (updated === original) continue;
+      if (mode === 'check') {
+        errors.push(`${label}: generated sections are out of date. Run "npm run docs:gen".`);
+      } else {
+        fs.writeFileSync(file, updated, 'utf-8');
+        console.log(`[docs:gen] updated ${label}`);
+      }
+    }
+  }
+  for (const label of missingLabels) {
+    errors.push(`i18n/it.yaml: missing Italian label "${label}" (labels:).`);
+  }
+  errors.push(...checkEnvCoverage());
+  return errors;
+}
+
+function main(): void {
+  const mode = process.argv.includes('--check') ? 'check' : 'write';
+  const errors = runGenerators(mode);
+  if (errors.length > 0) {
+    console.error(`[docs:gen] ${errors.length} issue(s):`);
+    for (const e of errors) console.error(`  - ${e}`);
+    process.exit(1);
+  }
+  console.log(mode === 'check' ? '[docs:gen] generated sections are current.' : '[docs:gen] done.');
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main();
+}
