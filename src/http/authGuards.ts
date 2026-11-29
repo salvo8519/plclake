@@ -8,6 +8,11 @@ import { extractRequestCredential, type ApiAuthScope } from '../security.ts';
 import { withName } from '../utils/asyncRouter.ts';
 import { getRequestContext } from './requestInput.ts';
 
+/** Drops the `admin` scope from a personal token whose owner no longer holds an admin-level role. */
+export function capScopesToRole<S extends string>(scopes: readonly S[], role: UserRole): S[] {
+  return roleToApiScope(role) === 'admin' ? [...scopes] : scopes.filter((s) => s !== 'admin');
+}
+
 /** Boolean capabilities of the role permission matrix that guard API operations. */
 export type RoleCapability = Exclude<keyof RolePermissionPolicy, 'allowedViews'>;
 
@@ -43,7 +48,7 @@ export function createAuthGuards({ authAuditManager, connectionManager }: AuthGu
       if (tokRes.authorized && tokRes.record) {
         return {
           actor: `token:${tokRes.record.name} (${tokRes.record.ownerEmail})`,
-          actorRole: tokRes.record.ownerRole,
+          actorRole: tokRes.ownerUser?.role ?? tokRes.record.ownerRole,
           sessionUser: tokRes.ownerUser ?? null,
           tokenId: tokRes.record.id,
         };
@@ -132,12 +137,16 @@ export function createAuthGuards({ authAuditManager, connectionManager }: AuthGu
           return;
         }
 
-        const hasScope = resolved.scopes.includes('admin') || resolved.scopes.includes(scope);
+        // A personal token never carries more than its owner holds *now*: a demoted owner's
+        // tokens lose the admin scope and the capabilities of the old role immediately.
+        const ownerRole = resolved.ownerUser?.role ?? resolved.record.ownerRole;
+        const grantedScopes = capScopesToRole(resolved.scopes, ownerRole);
+        const hasScope = grantedScopes.includes('admin') || grantedScopes.includes(scope);
         if (!hasScope) {
           logger.warn('security', `API token insufficient scope (${scope} required)`, {
             event: 'token.scope_denied',
             requiredScope: scope,
-            grantedScopes: resolved.scopes,
+            grantedScopes,
             tokenId: resolved.record.id,
             tokenPrefix: resolved.record.tokenPrefix,
             ownerEmail: resolved.record.ownerEmail,
@@ -145,19 +154,19 @@ export function createAuthGuards({ authAuditManager, connectionManager }: AuthGu
             requestId,
           });
           res.status(403).json({
-            error: `API key '${resolved.record.name}' lacks required '${scope}' scope (granted: ${resolved.scopes.join(', ')}).`,
+            error: `API key '${resolved.record.name}' lacks required '${scope}' scope (granted: ${grantedScopes.join(', ') || 'none'}).`,
             tier,
             requestId,
           });
           return;
         }
 
-        if (lacksCapability(resolved.record.ownerRole, capability)) {
-          denyCapability(res, resolved.record.ownerRole, capability as RoleCapability, { requestId, tier });
+        if (lacksCapability(ownerRole, capability)) {
+          denyCapability(res, ownerRole, capability as RoleCapability, { requestId, tier });
           return;
         }
 
-        const effectiveScope: ApiAuthScope = resolved.scopes.includes('admin') ? 'admin' : scope;
+        const effectiveScope: ApiAuthScope = grantedScopes.includes('admin') ? 'admin' : scope;
         res.setHeader('X-Auth-Scope', effectiveScope);
         res.setHeader('X-Auth-User', resolved.record.ownerEmail);
         res.setHeader('X-Auth-Token-Id', resolved.record.id);

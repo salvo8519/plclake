@@ -62,10 +62,17 @@ describe('Managed X-API-Key Lifecycle, Encrypted Storage, Sandbox Auth & Audit T
     expect(rawFile).not.toContain(plaintextKey);
     expect(rawFile).toContain('enc:v1:');
 
+    // A read-scope key works on read routes but cannot list the API token inventory,
+    // which exposes owners, scopes and last-used IPs (user-management data).
+    const readRes = await request(app).get('/api/v1/connections').set('X-API-Key', plaintextKey);
+    expect(readRes.status).toBe(200);
+    const deniedList = await request(app).get('/api/v1/tokens').set('X-API-Key', plaintextKey);
+    expect(deniedList.status).toBe(403);
+
     // Verify GET /api/v1/tokens returns metadata only (no hash, no secret)
     const listRes = await request(app)
       .get('/api/v1/tokens')
-      .set('X-API-Key', plaintextKey);
+      .set('Authorization', `Bearer ${adminSessionToken}`);
     expect(listRes.status).toBe(200);
     expect(JSON.stringify(listRes.body)).not.toContain(plaintextKey);
     expect(JSON.stringify(listRes.body)).not.toContain('enc:v1:');

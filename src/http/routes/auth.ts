@@ -179,7 +179,7 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
     res.json(updated);
   });
 
-  apiRouter.get('/users', requireScope('read'), (_req, res) => {
+  apiRouter.get('/users', requireScope('admin', 'canManageUsers'), (_req, res) => {
     res.json({ users: authAuditManager.listUsers() });
   });
 
@@ -250,7 +250,7 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
   });
 
   // Managed API Keys (X-API-Key / Bearer, AES-256-GCM encrypted SHA-256 hashes at rest)
-  apiRouter.get('/tokens', requireScope('read'), (_req, res) => {
+  apiRouter.get('/tokens', requireScope('admin', 'canManageUsers'), (_req, res) => {
     const listing = authAuditManager.listApiTokens();
     res.json({
       ...listing,
