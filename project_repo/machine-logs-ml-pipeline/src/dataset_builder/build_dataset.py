@@ -389,6 +389,12 @@ def _normalize_event(item: dict[str, Any], raw_line: str) -> dict[str, Any] | st
 
     line_id = item.get("line_id")
     error_code = item.get("error_code")
+    # Polling interval declared by the gateway (envelope field, as read by the server).
+    raw_interval = item.get("sample_interval_ms")
+    sample_interval_ms: float | None = None
+    if isinstance(raw_interval, (int, float)) and not isinstance(raw_interval, bool):
+        if math.isfinite(raw_interval) and raw_interval > 0:
+            sample_interval_ms = float(raw_interval)
     return {
         "event_id": str(item.get("event_id") or _payload_hash("event", raw_line)),
         "timestamp": ts,
@@ -407,6 +413,7 @@ def _normalize_event(item: dict[str, Any], raw_line: str) -> dict[str, Any] | st
         "secondary_metric_name": spec["secondary_key"],
         "secondary_metric_value": None if secondary is None else round(secondary, 3),
         "secondary_metric_unit": spec["secondary_unit"],
+        "sample_interval_ms": sample_interval_ms,
     }
 
 
@@ -418,6 +425,10 @@ def _coerce_event_dtypes(df: pd.DataFrame) -> pd.DataFrame:
     for column in ("temp_c", "vibration_mm_s", "primary_metric_value", "secondary_metric_value"):
         df[column] = pd.to_numeric(df[column], errors="coerce").astype("float64")
     df["cycle_ms"] = pd.to_numeric(df["cycle_ms"], errors="coerce").astype("Int64")
+    if "sample_interval_ms" in df.columns:
+        df["sample_interval_ms"] = pd.to_numeric(df["sample_interval_ms"], errors="coerce").astype(
+            "float64"
+        )
     return df
 
 
@@ -805,11 +816,19 @@ def build_ml_features(
     work = df.copy()
     work["window_start"] = work["timestamp"].dt.floor(f"{window_minutes}min")
     window_sec = window_minutes * 60.0
-    expected_samples = max(1, int(window_sec / expected_sample_sec))
 
     rows: list[dict[str, Any]] = []
     for (machine_id, window_start), grp in work.groupby(["machine_id", "window_start"], sort=True):
         sample_count = int(len(grp))
+        # The interval the gateway declares for its connection (latest in the window) wins over
+        # the kit-wide expected interval, as on the server: a 1 s Modbus poll and a 10 s meter
+        # are judged against their own cadence.
+        step_sec = float(expected_sample_sec)
+        if "sample_interval_ms" in grp.columns:
+            declared = grp.sort_values("timestamp")["sample_interval_ms"].dropna()
+            if len(declared):
+                step_sec = float(declared.iloc[-1]) / 1000.0
+        expected_samples = max(1, int(window_sec / step_sec))
         fault_count = int((grp["state"] == "FAULT").sum())
         degraded_count = int((grp["state"] == "DEGRADED").sum())
         error_count = int(grp["error_code"].notna().sum())
@@ -831,7 +850,7 @@ def build_ml_features(
         cycle_std = float(cycle.std(ddof=0)) if len(cycle) > 1 else 0.0
 
         transitions = _compute_state_transitions(grp)
-        fault_sec = _compute_time_in_fault_sec(grp, default_step_sec=expected_sample_sec)
+        fault_sec = _compute_time_in_fault_sec(grp, default_step_sec=step_sec)
         missing_hb = max(0, expected_samples - sample_count)
         valid_ratio = round(min(1.0, sample_count / float(expected_samples)), 4)
 
@@ -886,7 +905,7 @@ def build_ml_features(
                 "availability_pct": _availability_pct(
                     window_sec, sample_count, state_known_count, fault_sec
                 ),
-                "expected_sample_interval_sec": round(float(expected_sample_sec), 3),
+                "expected_sample_interval_sec": round(step_sec, 3),
                 "temp_sample_count": int(len(temp)),
                 "secondary_sample_count": int(len(secondary)),
                 "vibration_sample_count": int(len(vib)),
