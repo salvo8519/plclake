@@ -77,7 +77,7 @@ Ogni metrica ha l'etichetta `site_id`, presa da `PLANT_SITE_ID`. Note per la let
 | `telemetry_db_connected` | gauge | `site_id` | Stato della connessione a PostgreSQL (1 = connesso, 0 = fallback su file) |
 | `telemetry_active_connections_total` | gauge | `site_id` | Connessioni OT/PLC configurate |
 | `telemetry_feature_rows_stored` | gauge | `site_id` | Finestre di feature attualmente memorizzate |
-| `telemetry_plant_oee_availability_pct` | gauge | `site_id` | Ultima percentuale aggregata di disponibilità OEE dell'impianto |
+| `telemetry_plant_oee_availability_pct` | gauge | `site_id` | Disponibilità sulle ultime finestre, calcolata dalle letture con uno stato macchina noto (assente quando nessuno stato è noto) |
 | `telemetry_plant_fault_windows_total` | gauge | `site_id` | Ultime finestre di feature anomale o in guasto osservate |
 | `telemetry_events_ingested_total` | counter | `site_id` | Totale degli eventi di telemetria validi acquisiti tramite API |
 | `telemetry_events_quarantined_total` | counter | `site_id` | Totale degli eventi di telemetria malformati messi in quarantena |

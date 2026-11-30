@@ -16,7 +16,11 @@
  * Descriptions written in the code (DDL comments, schema descriptions, metric help, .env.example
  * comments) are English; their Italian text comes from i18n/it.yaml (descriptions), keyed by a
  * stable id (see describedItems), with the English text as fallback. An Italian description
- * whose id no longer exists fails the run; items without one are only counted.
+ * whose id no longer exists fails the run; items without one are only counted. Each Italian
+ * description is locked to the hash of the English text it translates
+ * (i18n/it.descriptions.lock.json): when the English text changes the run fails until the
+ * Italian text is reviewed and `npm run docs:rehash -- --descriptions <id>` updates the lock.
+ * Every .env.example variable needs its own description (checkEnvDescriptions).
  * Generated sections are excluded from the source_hash of the Italian pages, because both
  * languages are written here.
  *
@@ -35,6 +39,7 @@
  * - metrics: the Prometheus exposition of PlatformMetricsRegistry (src/observability.ts).
  * - version, api-operation-count: config/app.json and the OpenAPI document.
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -204,10 +209,24 @@ interface EnvEntry {
 
 interface EnvSection {
   title: string;
+  /** Comment block right under the `## Title` line, closed by a blank line ('' when absent). */
+  intro: string;
   entries: EnvEntry[];
 }
 
-/** Parses the documented .env.example format (see the header of the file). */
+/** Stable slug of a section title, used in the description id of its introduction. */
+export function envSectionSlug(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+/**
+ * Parses the documented .env.example format (see the header of the file): `## Title` opens a
+ * section; a comment block before its first variable, closed by a blank line, is the section
+ * introduction; the comment lines directly above a variable are its description.
+ */
 export function parseEnvExample(file: string): EnvSection[] {
   const lines = fs.readFileSync(path.join(ROOT_DIR, file), 'utf-8').split('\n');
   const sections: EnvSection[] = [];
@@ -217,11 +236,14 @@ export function parseEnvExample(file: string): EnvSection[] {
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i].trim();
     if (line === '') {
+      if (current && current.entries.length === 0 && current.intro === '' && comments.length > 0) {
+        current.intro = comments.join(' ');
+      }
       comments = [];
       continue;
     }
     if (line.startsWith('## ')) {
-      current = { title: line.slice(3).trim(), entries: [] };
+      current = { title: line.slice(3).trim(), intro: '', entries: [] };
       sections.push(current);
       comments = [];
       continue;
@@ -541,12 +563,18 @@ function envIdPrefix(file: string): string {
   return file === SERVER_ENV_EXAMPLE ? 'env.server' : 'env.edge';
 }
 
+/** Description id of the introduction of a section of an .env.example file. */
+function envSectionId(file: string, title: string): string {
+  return `${envIdPrefix(file)}.section.${envSectionSlug(title)}`;
+}
+
 function renderEnv(lang: Lang, file: string): string {
   return parseEnvExample(file)
     .map((section) =>
       [
         `**${t(lang, section.title)}**`,
         '',
+        ...(section.intro ? [describe(lang, envSectionId(file, section.title), section.intro), ''] : []),
         table(
           ['Variable', 'Value in the example', 'Description'].map((h) => t(lang, h)),
           section.entries.map((e) => [
@@ -721,7 +749,8 @@ function renderOperationCount(): string {
  * - `column.ml_machine_features.<column>`, `view.<view>`: BOOTSTRAP_DDL comments;
  * - `envelope.<field>`: the TelemetryEnvelopeStrict schema;
  * - `metric.<family>`: Prometheus HELP text;
- * - `env.server.<VAR>`, `env.edge.<VAR>`: comments of the two .env.example files.
+ * - `env.server.<VAR>`, `env.edge.<VAR>`: comments of the two .env.example files;
+ * - `env.server.section.<slug>`, `env.edge.section.<slug>`: section introductions of those files.
  */
 export function describedItems(): Map<string, string> {
   const items = new Map<string, string>();
@@ -733,10 +762,121 @@ export function describedItems(): Map<string, string> {
   for (const m of metricFamilies()) items.set(`metric.${m.name}`, m.help);
   for (const file of [SERVER_ENV_EXAMPLE, EDGE_ENV_EXAMPLE]) {
     for (const section of parseEnvExample(file)) {
+      if (section.intro) items.set(envSectionId(file, section.title), section.intro);
       for (const e of section.entries) items.set(`${envIdPrefix(file)}.${e.name}`, e.description);
     }
   }
   return items;
+}
+
+/** Wording that only makes sense next to the file layout, not in the reference table. */
+const POSITIONAL_WORDING = /\b(next|previous|following|preceding) (line|flag|variable|entry|setting)s?\b|\b(below|above)\b/i;
+
+/**
+ * Every variable of both .env.example files has its own description (the comment lines right
+ * above it), readable on its own in the reference table.
+ */
+export function checkEnvDescriptions(): string[] {
+  const errors: string[] = [];
+  for (const file of [SERVER_ENV_EXAMPLE, EDGE_ENV_EXAMPLE]) {
+    for (const section of parseEnvExample(file)) {
+      for (const e of section.entries) {
+        if (e.description.trim() === '') {
+          errors.push(
+            `${file}: ${e.name} has no description. Add a "#" comment line directly above it: what it does, its default and its constraints.`
+          );
+        } else if (POSITIONAL_WORDING.test(e.description)) {
+          errors.push(
+            `${file}: the description of ${e.name} refers to its position in the file ("${e.description.match(POSITIONAL_WORDING)?.[0]}"). Name the variable instead.`
+          );
+        }
+      }
+    }
+  }
+  return errors;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Italian description lock
+
+/** Hash of the English text each Italian description was translated from, by description id. */
+export const DESCRIPTIONS_LOCK_FILE = 'i18n/it.descriptions.lock.json';
+
+/** 12-hex SHA-256 of an English description (same length as the source_hash of the pages). */
+export function descriptionHash(english: string): string {
+  return crypto.createHash('sha256').update(english, 'utf-8').digest('hex').slice(0, 12);
+}
+
+export function readDescriptionsLock(): Record<string, string> {
+  const file = path.join(ROOT_DIR, DESCRIPTIONS_LOCK_FILE);
+  if (!fs.existsSync(file)) return {};
+  return JSON.parse(fs.readFileSync(file, 'utf-8')) as Record<string, string>;
+}
+
+function writeDescriptionsLock(lock: Record<string, string>): void {
+  const sorted = Object.fromEntries(Object.entries(lock).sort(([a], [b]) => a.localeCompare(b)));
+  fs.writeFileSync(path.join(ROOT_DIR, DESCRIPTIONS_LOCK_FILE), `${JSON.stringify(sorted, null, 2)}\n`, 'utf-8');
+}
+
+/**
+ * Each Italian description has a lock entry equal to the hash of the current English text: a
+ * changed English description, or an Italian one never reviewed, fails until a maintainer
+ * reviews the Italian text and runs `npm run docs:rehash -- --descriptions <id>`.
+ */
+export function checkDescriptionFreshness(): string[] {
+  const items = describedItems();
+  const italian = italianDescriptions();
+  const lock = readDescriptionsLock();
+  const errors: string[] = [];
+  for (const id of Object.keys(italian)) {
+    const english = items.get(id);
+    if (english === undefined) continue; // reported by checkItalianDescriptions
+    const locked = lock[id];
+    if (locked === undefined) {
+      errors.push(
+        `Italian description of ${id} has no entry in ${DESCRIPTIONS_LOCK_FILE}: review it against the English text, then run npm run docs:rehash -- --descriptions ${id}`
+      );
+    } else if (locked !== descriptionHash(english)) {
+      errors.push(
+        `English description of ${id} changed: review the Italian text in i18n/it.yaml, then run npm run docs:rehash -- --descriptions ${id}`
+      );
+    }
+  }
+  for (const id of Object.keys(lock)) {
+    if (!(id in italian)) {
+      errors.push(
+        `${DESCRIPTIONS_LOCK_FILE}: entry ${id} has no Italian description in i18n/it.yaml. Any npm run docs:rehash -- --descriptions run removes it.`
+      );
+    }
+  }
+  return errors;
+}
+
+/**
+ * Records that the Italian descriptions `ids` (or all of them) translate the current English
+ * text. Lock entries without an Italian description are dropped. Nothing is written when an id
+ * is invalid. Run only after review.
+ */
+export function rehashDescriptions(ids: string[] | 'all'): { stamped: Array<[string, string]>; errors: string[] } {
+  const items = describedItems();
+  const italian = italianDescriptions();
+  const lock = Object.fromEntries(Object.entries(readDescriptionsLock()).filter(([id]) => id in italian));
+  const targets = ids === 'all' ? Object.keys(italian) : ids;
+  const stamped: Array<[string, string]> = [];
+  const errors: string[] = [];
+  for (const id of targets) {
+    const english = items.get(id);
+    if (!(id in italian)) {
+      errors.push(`${id} has no Italian description in i18n/it.yaml (descriptions:).`);
+    } else if (english === undefined) {
+      errors.push(`${id} matches no generated item (renamed or removed): fix i18n/it.yaml first.`);
+    } else {
+      lock[id] = descriptionHash(english);
+      stamped.push([id, lock[id]]);
+    }
+  }
+  if (errors.length === 0) writeDescriptionsLock(lock);
+  return { stamped, errors };
 }
 
 /**
@@ -810,7 +950,10 @@ function fillBlocks(text: string, lang: Lang, file: string, errors: string[]): s
  * Regenerates every section (write) or compares it with the committed text (check). Missing
  * home sections are appended to their page in write mode and reported in check mode.
  */
-export function runGenerators(mode: 'write' | 'check'): string[] {
+export function runGenerators(
+  mode: 'write' | 'check',
+  options: { skipDescriptionFreshness?: boolean } = {}
+): string[] {
   const errors: string[] = [];
   missingLabels.clear();
   const itRequired = new Set(listPages(path.join(DOCS_DIR, 'it')));
@@ -851,9 +994,11 @@ export function runGenerators(mode: 'write' | 'check'): string[] {
     errors.push(`i18n/it.yaml: missing Italian label "${label}" (labels:).`);
   }
   errors.push(...checkEnvCoverage());
+  errors.push(...checkEnvDescriptions());
   errors.push(...checkViewComments());
   const descriptions = checkItalianDescriptions();
   errors.push(...descriptions.errors);
+  if (!options.skipDescriptionFreshness) errors.push(...checkDescriptionFreshness());
   if (descriptions.untranslated.length > 0) {
     console.log(
       `[docs:gen] ${descriptions.untranslated.length} generated item(s) have no Italian description yet (i18n/it.yaml descriptions:); the English text is used.`
