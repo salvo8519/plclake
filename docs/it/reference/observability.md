@@ -1,6 +1,6 @@
 ---
 source: reference/observability.md
-source_hash: 1d985ad03319
+source_hash: 60d73bd21bc4
 ---
 # Osservabilità
 
@@ -34,12 +34,20 @@ operazioni non mostra uno scope:
 | `true` | Credenziale richiesta | Credenziale richiesta |
 | `false` | Aperto | Aperto |
 
-Quando è richiesta, lo scraper invia una di queste credenziali (come `Authorization: Bearer`,
-l'impostazione abituale di Prometheus, oppure come `X-API-Key`), altrimenti riceve 401:
+Quando è richiesta, l'endpoint accetta le stesse credenziali delle operazioni API con scope
+`read` o `edge`, inviate come `Authorization: Bearer` (l'impostazione abituale di Prometheus)
+oppure come `X-API-Key`:
 
 - una chiave macchina o una chiave d'ambiente di qualsiasi scope (`edge`, `read` o `admin`);
-- una sessione della console;
-- un token API personale con scope `read` o `admin`.
+- una sessione della console di qualsiasi ruolo, o un utente autenticato tramite il proxy di
+  identità;
+- un token API personale con scope `read`, `edge` o `admin`. Come sull'API, il token non ha più
+  di quanto abbia il ruolo attuale del proprietario: un token con il solo scope `admin` smette di
+  funzionare su `/metrics` quando il proprietario perde il ruolo `admin` o `operator`.
+
+Una credenziale mancante, sconosciuta, scaduta o revocata riceve 401; un token valido senza uno
+scope utilizzabile riceve 403. Con `METRICS_AUTH_REQUIRED=true` la credenziale è richiesta anche
+dove l'autenticazione dell'API è disattivata (fuori produzione).
 
 In produzione imposta `METRICS_AUTH_REQUIRED=false` solo quando l'endpoint è raggiungibile
 soltanto dallo scraper.
@@ -69,7 +77,7 @@ Ogni metrica ha l'etichetta `site_id`, presa da `PLANT_SITE_ID`. Note per la let
 | `telemetry_db_connected` | gauge | `site_id` | Stato della connessione a PostgreSQL (1 = connesso, 0 = fallback su file) |
 | `telemetry_active_connections_total` | gauge | `site_id` | Connessioni OT/PLC configurate |
 | `telemetry_feature_rows_stored` | gauge | `site_id` | Finestre di feature attualmente memorizzate |
-| `telemetry_plant_oee_availability_pct` | gauge | `site_id` | Ultima percentuale aggregata di disponibilità OEE dell'impianto |
+| `telemetry_plant_oee_availability_pct` | gauge | `site_id` | Disponibilità sulle ultime finestre, calcolata dalle letture con uno stato macchina noto (assente quando nessuno stato è noto) |
 | `telemetry_plant_fault_windows_total` | gauge | `site_id` | Ultime finestre di feature anomale o in guasto osservate |
 | `telemetry_events_ingested_total` | counter | `site_id` | Totale degli eventi di telemetria validi acquisiti tramite API |
 | `telemetry_events_quarantined_total` | counter | `site_id` | Totale degli eventi di telemetria malformati messi in quarantena |

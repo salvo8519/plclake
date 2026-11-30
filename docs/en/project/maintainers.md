@@ -47,9 +47,9 @@ PYTHONPATH=project_repo/machine-logs-ml-pipeline/src pytest project_repo/machine
 | Console locales | Same namespaces and keys in `src/i18n/locales/en/` and `it/`, no empty values, matching placeholders |
 | OpenAPI summaries | Every operation in `src/apiSchemas.ts` has an English and an Italian summary |
 | Static OpenAPI documents | The files in `docs/_shared/api/` equal the generated documents byte for byte |
-| Generated reference sections | Every generated section equals the output of `npm run docs:gen`; every variable read by the platform and by the edge gateway is listed in its `.env.example` |
+| Generated reference sections | Every generated section equals the output of `npm run docs:gen`; every variable read by the platform and by the edge gateway is listed in its `.env.example`, and every variable there, like every column of `ml_machine_features` in `src/db.ts`, has its own description |
 | Site structure | The navigation of `zensical.toml` and the pages of `docs/en` agree; every page outside `project/` has an Italian twin; English-only pages have no Italian copy |
-| Translation freshness | Italian pages, `README.it.md` and `DISCLAIMER.it.md` carry the hash of their current English source |
+| Translation freshness | Italian pages, `README.it.md` and `DISCLAIMER.it.md` carry the hash of their current English source; each Italian description of the reference tables matches the hash in `i18n/it.descriptions.lock.json` |
 | Relative links | Links in the pages and in both READMEs resolve |
 | README badges | The badge blocks equal the ones generated from the code |
 
@@ -77,6 +77,12 @@ When an English page changes, review its Italian twin, update it, then run
 `npm run docs:rehash -- docs/it/<page>.md`. If the translation cannot be done in the same pull
 request, label it `translation-pending`: CI then skips the freshness check, and a follow-up
 pull request restores it.
+
+The Italian descriptions of the generated reference tables (`descriptions:` in `i18n/it.yaml`)
+follow the same rule: `i18n/it.descriptions.lock.json` records the hash of the English text
+each one translates, and the documentation gate fails when that text changes or a new Italian
+description has no entry. Review the Italian text, then run
+`npm run docs:rehash -- --descriptions <id>` (`--descriptions --all` after a full review).
 
 ## Releases
 

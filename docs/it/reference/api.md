@@ -5,7 +5,7 @@ source_hash: a5dbd830ce85
 # Riferimento API
 
 Tutte le operazioni dell'API HTTP di PLCLake, dal documento OpenAPI 3.1
-(<!-- BEGIN GENERATED: api-operation-count -->60<!-- END GENERATED --> operazioni), con la
+(<!-- BEGIN GENERATED: api-operation-count -->61<!-- END GENERATED --> operazioni), con la
 credenziale che ciascuna richiede. Per esempi pratici vedi [Estrazione](../data/extraction.md) e
 [Chiavi API e utenti](../guides/api-keys-and-users.md).
 
@@ -120,6 +120,7 @@ uno scope perché la sua protezione dipende da `METRICS_AUTH_REQUIRED` (vedi
 | DELETE | `/api/v1/catalog/machines/{typeId}` | `admin` | `canWriteConfig` |  | Elimina un profilo PLC custom o ripristina un preset di fabbrica (scope: admin) |
 | POST | `/api/v1/catalog/machines/{typeId}/preview-output` | `read` |  |  | Anteprima di envelope telemetrico, finestra di feature e KPI BA di un profilo PLC (scope: read) |
 | POST | `/api/v1/ingest/batch` | `edge` |  | `ingest` | Acquisisce batch normalizzati Common Telemetry Envelope |
+| GET | `/api/v1/ingest/quarantine` | `read` |  |  | Elenca gli eventi di telemetria in quarantena (scope: read) |
 | GET | `/api/v1/edge/config` | `edge` |  |  | Sincronizzazione della configurazione dell'edge gateway (connessioni e impostazioni) |
 | GET | `/api/v1/connections` | `read` |  |  | Elenca gli endpoint PLC e contatori industriali configurati (scope: read) |
 | POST | `/api/v1/connections` | `admin` | `canWriteConfig` |  | Crea o aggiorna un endpoint PLC/contatore (scope: admin) |
@@ -127,7 +128,7 @@ uno scope perché la sua protezione dipende da `METRICS_AUTH_REQUIRED` (vedi
 | POST | `/api/v1/connections/gateway-token/rotate` | `admin` | `canWriteConfig` | `key-rotate` | Emette o ruota il token Bearer dell'Edge Gateway (scope: admin) |
 | POST | `/api/v1/connections/api-keys/rotate` | `admin` | `canWriteConfig`, `canManageUsers` (solo chiavi admin) | `key-rotate` | Emette o ruota una chiave API scoped (`edge`, `read`, `admin`) (scope: admin) |
 | POST | `/api/v1/connections/{id}/probe` | `admin` | `canWriteConfig` | `probe` | Esegue probe TCP/HTTP anti-SSRF di raggiungibilità e latenza RTT (scope: admin) |
-| POST | `/api/v1/connections/{id}/send-test-batch` | `admin` | `canWriteConfig` |  | Invia un envelope di test live nella pipeline di ingestione (scope: admin) |
+| POST | `/api/v1/connections/{id}/send-test-batch` | `admin` | `canWriteConfig` |  | Verifica un envelope di prova con le regole di ingestione, senza salvarlo (scope: admin) |
 | DELETE | `/api/v1/connections/{id}` | `admin` | `canWriteConfig` |  | Rimuove un endpoint PLC/contatore configurato (scope: admin) |
 | GET | `/api/v1/connections/deploy-bundle` | `admin` | `canWriteConfig` |  | Genera Docker Compose On-Premise, config Edge e script di installazione (scope: admin) |
 | GET | `/api/v1/job/config` | `read` |  |  | Recupera la policy attiva di Dataset Builder e archiviazione (scope: read) |
@@ -160,7 +161,7 @@ uno scope perché la sua protezione dipende da `METRICS_AUTH_REQUIRED` (vedi
 | GET | `/api/v1/users` | `admin` | `canManageUsers` |  | Elenca gli account operatori RBAC (scope: admin) |
 | POST | `/api/v1/users` | `admin` | `canManageUsers` |  | Crea un nuovo utente RBAC (admin / operator / viewer) (scope: admin) |
 | PATCH | `/api/v1/users/{id}` | `admin` | `canManageUsers` |  | Aggiorna ruolo, stato, nome o password di un utente (scope: admin) |
-| GET | `/api/v1/audit/logs` | `read` |  |  | Interroga il registro di audit (JSON o CSV) (scope: read) |
+| GET | `/api/v1/audit/logs` | `read` | `view:audit` |  | Interroga il registro di audit (JSON o CSV) (scope: read) |
 | GET | `/api/v1/roles/permissions` | `read` |  |  | Ottiene la matrice dei permessi dei ruoli configurabile (viste di menu e capacità per ruolo) (scope: read) |
 | PUT | `/api/v1/roles/permissions` | `admin` | `canManageUsers` |  | Aggiorna la matrice dei permessi per i ruoli operator e viewer (admin resta bloccato su accesso completo) (scope: admin) |
 | GET | `/api/v1/tokens` | `admin` | `canManageUsers` |  | Elenca le chiavi API gestite e la telemetria d'uso (segreti mai restituiti) (scope: admin) |

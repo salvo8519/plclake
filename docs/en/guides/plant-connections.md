@@ -45,8 +45,8 @@ Click **Add Endpoint**. One connection is one device read by the gateway.
 | Display Name | Up to 80 characters |
 | PLC / Machine Catalog Profile | The machine type of the [PLC catalog](../data/catalog.md). It sets the domain and the default tag bindings |
 | Machine ID, Line ID | Up to 32 characters each. The machine ID identifies the device in every table |
-| Industrial Protocol | `opcua`, `modbus-tcp`, `mqtt-sparkplug` (JSON payloads) or `http-rest-meter` |
-| Poll Interval | 1, 2, 5, 10 or 30 seconds |
+| Industrial Protocol | `opcua`, `modbus-tcp`, `mqtt-sparkplug` (shown as **MQTT, JSON payloads**: binary Sparkplug B is not decoded) or `http-rest-meter` |
+| Poll Interval | 1, 2, 5, 10 or 30 seconds. Sent with every reading as `sample_interval_ms` |
 | PLC Host / IP, Port | The address the gateway connects to |
 | Endpoint URL / Modbus Registers / MQTT Topic | OPC UA: the `opc.tcp://` endpoint URL or a path. Modbus: the unit id, for example `unit=1`. MQTT: the topic to subscribe to. HTTP: the URL path |
 | Use HTTPS (TLS) | HTTP meters only. Required to send a meter bearer token |
@@ -56,20 +56,35 @@ Click **Add Endpoint**. One connection is one device read by the gateway.
 Only enabled connections are sent to the gateways. Disabling a connection stops its polling at
 the next configuration sync; deleting it removes it from the list.
 
-A new installation contains three example connections with addresses that do not exist on your
-network. Disable or delete them before you install a gateway.
+A new installation starts with no connections. For a demonstration, `SEED_DEMO_CONNECTIONS=true`
+on the platform adds three example connections, with addresses that do not exist on a real
+network, when the platform starts without a saved connection store. The variable is ignored
+in production and once the connection store has been saved. Installations upgraded from an
+earlier release can still contain the examples: disable or delete them before you install a
+gateway.
 
 ## Tag bindings
 
 A tag binding maps one source on the device to one measure of the
-[telemetry envelope](../concepts/telemetry-envelope.md): source address, target measure, scale
+[telemetry envelope](../concepts/telemetry-envelope.md): source address, target field, scale
 factor and unit. A connection has at most 16 bindings; the scale factor must be greater than
 zero.
 
-The console form lets you edit the source addresses of the bindings proposed by the catalog
-profile. The target measure, scale and unit of each binding come from the profile. To set them
-freely, send the whole connection through the API with a personal API token of an
-administrator (`admin` scope):
+The catalog profile proposes the bindings. In the form each binding has these fields:
+
+| Field | Meaning |
+| --- | --- |
+| Source address | Register, node id or JSON path, see [Edge gateway](edge-gateway.md#tag-addressing) |
+| Target field | The measure in `metrics` (for example `temp_c`), or `state` or `error_code` |
+| Scale factor | The raw value is multiplied by it. Not used for `state` and `error_code` |
+| Unit | Shown in the console. Not used for `state` and `error_code` |
+| Value map | Only for `state` and `error_code`: pairs `value=text` separated by commas, ranges as `low..high`, for example `0=IDLE, 1=RUNNING, 2..9=FAULT` |
+
+Bind the machine state and, if the PLC has one, the alarm number: without a `state` binding the
+readings carry no state and do not count in availability. The rules are in
+[Edge gateway](edge-gateway.md#machine-state-and-error-code). The form edits the bindings the
+profile proposed; to add or remove bindings, send the whole connection through the API with a
+personal API token of an administrator (`admin` scope):
 
 ```bash
 curl -fsS -X POST https://plclake.plant.local/api/v1/connections \
@@ -90,7 +105,9 @@ curl -fsS -X POST https://plclake.plant.local/api/v1/connections \
     "tagBindings": [
       { "sourceTag": "HR:40001", "targetMetric": "flow_nm3_h", "scaleFactor": 0.1, "unit": "Nm3/h" },
       { "sourceTag": "HR:40003:float32", "targetMetric": "pressure_bar", "scaleFactor": 1, "unit": "bar" },
-      { "sourceTag": "HR:40005", "targetMetric": "temp_c", "scaleFactor": 0.1, "unit": "C" }
+      { "sourceTag": "HR:40005", "targetMetric": "temp_c", "scaleFactor": 0.1, "unit": "C" },
+      { "sourceTag": "HR:40010", "targetMetric": "state", "scaleFactor": 1, "unit": "",
+        "valueMap": { "0": "IDLE", "1": "RUNNING", "2": "FAULT" } }
     ]
   }'
 ```
@@ -98,8 +115,9 @@ curl -fsS -X POST https://plclake.plant.local/api/v1/connections \
 With an existing `id` the call updates that connection and replaces its bindings. The address
 syntax for each protocol is in [Edge gateway](edge-gateway.md#tag-addressing).
 
-Every reading must include `temp_c`, between -50 and 250 °C: the server quarantines events
-without it. Bind a temperature of the device to `temp_c`.
+Every reading must include the primary measure of its machine type (see
+[PLC types](../reference/plc-types.md)): the server quarantines readings without it. The other
+channels are optional; `temp_c`, when bound, must stay between -50 and 250 °C.
 
 ## Probe a connection
 
@@ -142,15 +160,21 @@ enabled connections. Save the four files into one directory on the gateway host.
 | File | Content |
 | --- | --- |
 | `connections.json` | The connection list at generation time, used at start when the platform cannot be reached |
-| `edge-gateway.env` | Ingest URL, configuration URL, spool settings and `EDGE_GATEWAY_TOKEN` (empty or a placeholder: paste the key) |
-| `docker-compose.onprem.yml` | The gateway service (host networking, persistent spool volume) and an optional local PostgreSQL started only with `--profile local-db` |
-| `install-onprem.sh` | Checks the files and the token, creates the local `.env`, checks the image, starts the gateway and calls the platform health endpoint |
+| `edge-gateway.env` | Ingest URL, configuration URL, spool settings, `EDGE_MAX_FLUSH_SEC`, `EDGE_GATEWAY_TOKEN` and the device credential variables, commented out, with the ones each connection needs |
+| `docker-compose.onprem.yml` | The gateway service (host networking, persistent spool volume, `./certs` mounted read-only) and an optional local PostgreSQL started only with `--profile local-db` |
+| `install-onprem.sh` | Checks the files and the token, creates the local `.env` and the `certs` directory, checks the image, starts the gateway and calls the platform health endpoint |
+
+`EDGE_GATEWAY_TOKEN` holds the placeholder `<PASTE_ROTATED_TOKEN>` whenever the platform
+enforces authentication (always in production): paste the key in its place, or the install
+script stops. When the platform does not require a key, the variable is left out and a comment
+says so.
 
 The bundle refers to the image `plclake-edge-gateway:local`, which you build from the
 repository or load from an archive: see [Edge gateway](edge-gateway.md#install-the-gateway).
 
 The bundle sets `EDGE_INGEST_URL`, which pins the ingest URL on that gateway: a later change of
-**Batch Ingest API Target** in the console is then ignored and reported in the gateway log.
-Remove the line from `edge-gateway.env` if the gateway should follow the console. Connections,
-the spool cap and the sync interval always follow the console; you do not need a new bundle
-when you add or change a connection.
+**Batch Ingest API Target** in the console is then ignored and reported in the gateway log. To
+move an installed gateway to another URL, edit `EDGE_INGEST_URL` in `edge-gateway.env` on the
+gateway host and run `docker compose -f docker-compose.onprem.yml up -d`; remove the line if
+the gateway should follow the console. Connections and the spool cap always follow the
+console; you do not need a new bundle when you add or change a connection.

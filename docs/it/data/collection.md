@@ -1,6 +1,6 @@
 ---
 source: data/collection.md
-source_hash: 7aa7b51f342d
+source_hash: af287d33bcc0
 ---
 # Raccolta
 
@@ -22,18 +22,29 @@ sono:
 | `timestamp` | Istante della lettura (vedi [Timestamp di origine](#timestamp-di-origine)) |
 | `machine_id`, `line_id`, `machine_type` | La connessione in Connessioni Impianto |
 | `domain` | Il profilo di catalogo del tipo di macchina |
-| `state`, `level`, `error_code` | Sempre `RUNNING`, `INFO` e vuoto quando li invia l'edge gateway |
+| `state`, `error_code` | Dai tag associati alle destinazioni `state` ed `error_code`, attraverso la loro tabella di valori. Senza un tag associato a `state` il campo non viene inviato: lo stato è sconosciuto e il server non conta la lettura come macchina in marcia o disponibile |
+| `level` | Ricavato dallo stato e dal codice di errore |
 | `metrics` | Un numero per ogni tag mappato, con il nome del canale di destinazione (`temp_c`, `cycle_ms`, `power_kw`, ...) |
+| `sample_interval_ms` | L'intervallo di polling della connessione, usato dal server per le colonne di qualità del dato |
+| `source_protocol`, `source_host` | Protocollo e indirizzo del dispositivo (non salvati dal server) |
 
 Ogni connessione associa gli indirizzi del PLC (node id OPC UA, registri Modbus, percorsi JSON)
 a nomi di canale, con un fattore di scala facoltativo. Nomi e unità dei canali vengono dal
 [catalogo](catalog.md).
 
-!!! warning "Mappare un canale di temperatura"
-    Il server richiede `metrics.temp_c` (gradi Celsius, tra -50 e 250) in ogni evento e mette in
-    quarantena gli eventi che ne sono privi. Associare un tag di ogni connessione a `temp_c`.
-    Associare anche il canale primario del tipo di macchina: se manca, il server usa al suo posto
-    il valore di temperatura.
+!!! warning "Mappare il canale primario"
+    Il server richiede in ogni evento il canale primario del tipo di catalogo (ad esempio
+    `cycle_ms` per un PLC, `power_kw` per un contatore elettrico) e mette in quarantena con
+    `missing_primary_metric` gli eventi che ne sono privi. Associare un tag di ogni connessione a
+    quel canale. `temp_c` è facoltativo: associarlo quando la macchina ha una temperatura (gradi
+    Celsius, tra -50 e 250).
+
+Gli altri canali sono facoltativi e il server non li completa mai con valori propri. Quando un
+evento non contiene `temp_c`, il canale secondario del tipo di catalogo, `vibration_mm_s` o
+`cycle_ms`, gli aggregati di quel canale nella finestra (ad esempio `temp_mean`,
+`secondary_metric_mean`, `vibration_p95`, `cycle_ms_mean`) sono calcolati sugli eventi che lo
+contengono e restano vuoti (null) quando nessuno lo contiene; la console li mostra come `--`. Un
+`vibration_mm_s` negativo o un `cycle_ms` non maggiore di zero vale come assente.
 
 ### Con quale frequenza
 
@@ -63,21 +74,37 @@ identifica il payload.
 | Motivo | Significato |
 | --- | --- |
 | `invalid_json_object` | L'evento non è un oggetto JSON |
-| `missing_or_invalid_envelope` | Manca `machine_id`, un `timestamp` interpretabile o uno `state` valido |
+| `missing_or_invalid_envelope` | Manca `machine_id` o un `timestamp` interpretabile, oppure `state` è presente ma non è un valore ammesso |
 | `timestamp_in_future` | Il timestamp è avanti di oltre 5 minuti rispetto all'orologio del server |
 | `oversized_machine_id`, `oversized_line_id`, `oversized_site_id` | Identificativo più lungo di 64 caratteri |
 | `oversized_event_id` | Identificativo dell'evento più lungo di 128 caratteri |
 | `oversized_error_code` | Codice di errore più lungo di 64 caratteri |
 | `too_many_metrics` | Più di 64 metriche in un evento |
 | `oversized_metric_key` | Un nome di metrica più lungo di 64 caratteri |
-| `invalid_or_out_of_range_temp` | `temp_c` mancante, non numerico o fuori dall'intervallo da -50 a 250 |
+| `invalid_sample_interval` | `sample_interval_ms` non è un numero da 1 a 86.400.000 |
+| `invalid_or_out_of_range_temp` | `temp_c` presente ma non numerico, o fuori dall'intervallo da -50 a 250 |
+| `missing_primary_metric` | Manca il canale primario del tipo di catalogo |
 | `invalid_primary_metric` | Il canale primario non è un numero o è negativo |
 
 La quarantena è visibile nella console (**Simulazione Live**, scheda **Coda Quarantena**) e
 nello snapshot live dell'API (`quarantineRecords`, gli ultimi 200 record). La risposta
 dell'ingestione comunica al mittente quanti eventi sono finiti in quarantena, e l'edge gateway
-riporta il conteggio nel proprio log. I record in quarantena restano in memoria con la run live;
-non vengono salvati in PostgreSQL.
+riporta il conteggio nel proprio log. Con PostgreSQL, gli eventi in quarantena ricevuti
+dall'API di ingestione vengono salvati anche nella tabella `ingest_quarantine` (motivo, ora, i
+primi 4.096 caratteri del contenuto e il suo hash) per 30 giorni, al massimo 100.000 record;
+senza PostgreSQL restano solo in memoria.
+
+Per leggere la quarantena da uno script, chiamare `GET /api/v1/ingest/quarantine` con un token
+che abbia lo scope `read`. Restituisce i record dal più recente e accetta `limit` (da 1 a 1000,
+100 come impostazione predefinita), `offset`, `reason` (uno dei motivi elencati sopra) e `since`
+(un'ora in formato ISO 8601). Con PostgreSQL la risposta viene da `ingest_quarantine`; senza,
+dagli ultimi 200 record tenuti in memoria, che un riavvio azzera. La descrizione completa è nel
+[riferimento API](../reference/api.md).
+
+```bash
+curl -sS "$PLCLAKE_URL/api/v1/ingest/quarantine?reason=missing_primary_metric&limit=20" \
+  -H "X-API-Key: $PLCLAKE_READ_KEY"
+```
 
 `timestamp_in_future` indica di solito un orologio errato sul PLC o sul gateway: sincronizzarli
 entrambi con NTP. Il gateway sostituisce già con la propria ora un timestamp del dispositivo che
@@ -88,14 +115,14 @@ sia avanti di oltre 60 secondi.
 Un evento la cui chiave è già stata vista viene contato come `deduplicated` e scartato. La
 chiave si imposta in **Configurazione Job**: il solo identificativo dell'evento
 (`event_id_strict`, predefinito) oppure identificativo più timestamp (`event_id_plus_timestamp`).
-Il server ricorda le 50.000 chiavi più recenti della run live. Questo assorbe il caso tipico di
+Il server ricorda le 50.000 chiavi più recenti della run di ingestione. Questo assorbe il caso tipico di
 un lotto inviato due volte, quando il gateway ha perso la risposta del server e ha ritentato.
 
 ### Eventi in ritardo
 
 Le finestre sono tenute in memoria, fino a 5.000 per run (con 20 macchine e finestre di 5
-minuti, circa 19 ore di dati). Raggiunto il limite, le finestre più vecchie vengono chiuse
-definitivamente. Un evento che appartiene a una finestra già chiusa viene accettato ma non può
+minuti, circa 19 ore di dati). Raggiunto il limite, le finestre più vecchie vengono scritte in
+PostgreSQL e chiuse definitivamente. Un evento che appartiene a una finestra già chiusa viene accettato ma non può
 essere aggiunto a nessuna riga di feature: la risposta dell'ingestione lo riporta in
 `lateDropped` e la run lo conta in `lateEventsDropped`. Gli eventi fuori ordine la cui finestra è
 ancora aperta vengono aggregati normalmente.
@@ -158,6 +185,7 @@ SELECT date_trunc('hour', window_start) AS hour,
        ROUND(100.0 * SUM(sample_count) / (3600 / 5), 1) AS completeness_pct
 FROM ml_machine_features
 WHERE window_start >= now() - interval '24 hours'
+  AND NOT is_simulated
 GROUP BY 1, 2
 ORDER BY 1, 2;
 ```
@@ -171,12 +199,15 @@ FROM (
          LEAD(window_start) OVER (PARTITION BY machine_id ORDER BY window_start) AS next_start
   FROM ml_machine_features
   WHERE window_start >= now() - interval '7 days'
+    AND NOT is_simulated
 ) AS w
 WHERE next_start > window_start + make_interval(mins => window_minutes)
 ORDER BY machine_id, gap_after;
 ```
 
-!!! note "Stato"
-    Le colonne `valid_sample_ratio` e `missing_heartbeat_count` confrontano i campioni con
-    l'intervallo di campionamento della run live, non con l'intervallo di polling di ogni
-    connessione. Per i dati dell'edge gateway usare invece le query precedenti.
+Le colonne `valid_sample_ratio` e `missing_heartbeat_count` danno la stessa risposta per
+finestra: confrontano i campioni ricevuti con quelli attesi in base all'intervallo di polling
+inviato dall'edge gateway (`sample_interval_ms`) oppure, per i mittenti che non lo inviano,
+all'intervallo mediano tra le letture della finestra. L'intervallo usato è in
+`expected_sample_interval_sec` (vedi
+[l'envelope di telemetria](../concepts/telemetry-envelope.md#colonne-di-qualita-del-dato)).

@@ -36,8 +36,9 @@ Compose files also stop with an explicit message when a password they need, such
 
 ## Server
 
-From `.env.example` at the root of the repository, read by the server at start. A change takes
-effect after a restart.
+From `.env.example` at the root of the repository. The server reads its process environment at
+start: Docker Compose fills it from `.env`, and `npm run dev` loads `.env` too when the file
+exists, without overriding variables already exported. A change takes effect after a restart.
 
 <!-- BEGIN GENERATED: env-server -->
 
@@ -45,101 +46,98 @@ effect after a restart.
 
 | Variable | Value in the example | Description |
 | --- | --- | --- |
-| `PORT` | `3000` |  |
-| `NODE_ENV` | `development` |  |
+| `PORT` | `3000` | HTTP port the server listens on, on all network interfaces (default 3000). |
+| `NODE_ENV` | `development` | Runtime mode: `production` enforces API authentication and the production start checks and serves the built console from dist/; any other value, or unset, runs development mode with the Vite dev server. |
 
 **PostgreSQL**
 
 | Variable | Value in the example | Description |
 | --- | --- | --- |
-| `DATABASE_URL` |  | Leave empty in local dev to run with automatic atomic .state/*.json fallback. In on-premise / production, point to your PostgreSQL 16+ instance: Example: `postgres://mlops:<strong-password>@localhost:5432/machine_logs` |
-| `DATABASE_SSL` | `false` |  |
-| `DATABASE_POOL_MAX` | `10` |  |
-| `DATABASE_SSL_REJECT_UNAUTHORIZED` | `true` (commented out) | Server certificate verification when TLS is on (default: true). Keep it on; mount the CA instead. |
-| `DATABASE_SSL_CA_FILE` | (commented out) | CA bundle used to verify the PostgreSQL server certificate (private CA, e.g. CloudNativePG). |
-| `DATABASE_CONNECT_RETRIES` | `10` (commented out) | Connection attempts at boot before giving up (default: 10). |
+| `DATABASE_URL` |  | PostgreSQL (16 or later) connection string; empty: the server keeps its state in local .state/*.json files (development); set, the server stops at start if the database stays unreachable. Example: `postgres://mlops:<strong-password>@localhost:5432/machine_logs` |
+| `DATABASE_SSL` | `false` | true: connect to PostgreSQL over TLS, also used when DATABASE_URL carries an sslmode other than disable, allow or prefer (default false). |
+| `DATABASE_POOL_MAX` | `10` | Maximum number of connections in the server's PostgreSQL pool (default 10). |
+| `DATABASE_SSL_REJECT_UNAUTHORIZED` | `true` (commented out) | With TLS on, false disables the verification of the PostgreSQL server certificate (default true); keep it on and set DATABASE_SSL_CA_FILE for a private CA. |
+| `DATABASE_SSL_CA_FILE` | (commented out) | Path of the PEM CA bundle that verifies the PostgreSQL server certificate when TLS is on, for a private CA such as CloudNativePG (unset: the Node.js default CAs). |
+| `DATABASE_CONNECT_RETRIES` | `10` (commented out) | Connection attempts at start, with a backoff of up to 5 seconds between them, before the server stops with an error (default 10). |
 
 **API authentication**
 
+In production every API route that needs a scope requires a credential. Outside production this happens only with API_ENFORCE_AUTH=true or with the strict token setting of the console. The three tokens are environment keys, accepted as "Authorization: Bearer" or X-API-Key next to the API keys managed in the console, which are preferred.
+
 | Variable | Value in the example | Description |
 | --- | --- | --- |
-| `API_ENFORCE_AUTH` | `false` | Authentication is ALWAYS enforced when NODE_ENV=production (this flag cannot disable it). Outside production, set API_ENFORCE_AUTH=true to require Bearer / X-API-Key / X-Gateway-Token on all routes. |
-| `API_ADMIN_TOKEN` |  |  |
-| `API_READ_TOKEN` |  |  |
-| `EDGE_GATEWAY_TOKEN` |  |  |
-| `SECRETS_ENCRYPTION_KEY` |  | Master AES-256-GCM encryption key for persisted secrets (SMTP password, webhook signing secret). Generate in production with: openssl rand -hex 32 Required in production (boot fails without it). In local dev, if left empty, an auto-generated 0600 key is stored in .state/.master.key |
+| `API_ENFORCE_AUTH` | `false` | true: require a credential (Bearer, X-API-Key or X-Gateway-Token) on every API route that needs a scope and lock the console token setting to strict; ignored in production, where this is always the case (default false). |
+| `API_ADMIN_TOKEN` |  | Environment key with the admin scope (empty: none). |
+| `API_READ_TOKEN` |  | Environment key with the read scope (empty: none); the bundled Prometheus sends it to /metrics. |
+| `EDGE_GATEWAY_TOKEN` |  | Environment key with the edge scope, used by edge gateways for ingestion and configuration sync (empty: none). |
+| `SECRETS_ENCRYPTION_KEY` |  | Master key that encrypts stored secrets (SMTP password, webhook signing secret, API token digests): 64 hex characters (openssl rand -hex 32) or a passphrase; required in production and to be kept across restarts; empty outside production: a key is generated in .state/.master.key. |
 
 **Network and probes**
 
 | Variable | Value in the example | Description |
 | --- | --- | --- |
-| `CORS_ORIGIN` |  | Optional comma-separated CORS allowlist (empty = same-origin only) |
-| `ALLOW_LOOPBACK_PROBE` | `false` | Set true only when probing a local PLC simulator on 127.0.0.1 / localhost |
-
-**Edge collector field credentials**
-
-| Variable | Value in the example | Description |
-| --- | --- | --- |
-| `EDGE_OPCUA_USERNAME` |  | Used by the Python edge gateway collector (edge_gateway.collector). |
-| `EDGE_OPCUA_PASSWORD` |  |  |
-| `EDGE_OPCUA_CERT_PATH` |  |  |
-| `EDGE_OPCUA_KEY_PATH` |  |  |
-| `EDGE_MQTT_USERNAME` |  |  |
-| `EDGE_MQTT_PASSWORD` |  |  |
-| `EDGE_MQTT_TLS` | `false` |  |
-| `EDGE_MQTT_CA_CERT` |  |  |
-| `EDGE_HTTP_METER_TOKEN` |  |  |
+| `CORS_ORIGIN` |  | Comma-separated origins allowed for cross-origin requests (empty: same origin only); `*` applies to non-API paths only. |
+| `ALLOW_LOOPBACK_PROBE` | `false` | true: allow connection probes and alert webhooks to reach loopback addresses (localhost, 127.0.0.0/8, ::1), e.g. a local PLC simulator (default false). |
+| `SEED_DEMO_CONNECTIONS` | `false` | true: add three example plant connections, with addresses that do not exist, to a new connection store; ignored in production and once a connection store exists (default false). |
 
 **Alerting channels**
 
+Initial settings of the email and webhook channels. They apply only until the alert state is first stored (a channel, rule or event change in the console, or the first alert raised): from then on the stored settings are used and changes here have no effect. The exception is SMTP_TLS_REJECT_UNAUTHORIZED, read at every connection.
+
 | Variable | Value in the example | Description |
 | --- | --- | --- |
-| `SMTP_HOST` | `127.0.0.1` | Local `npm run dev`: 127.0.0.1 (Mailpit on the host). The Docker quick stack defaults to the `mailpit` service: leave SMTP_HOST unset there. |
-| `SMTP_PORT` | `1025` |  |
-| `SMTP_SECURE` | `false` |  |
-| `SMTP_USER` |  |  |
-| `SMTP_PASS` |  |  |
-| `SMTP_FROM` | `alerts@telemetry.plant.local` |  |
-| `SMTP_TLS_REJECT_UNAUTHORIZED` | `true` (commented out) | TLS certificate verification for implicit TLS and STARTTLS relays (default: true). Set to false only for an internal relay with a self-signed certificate. |
-| `ALERT_EMAIL_TO` | `maintenance@plant.local` |  |
-| `MAILPIT_UI_URL` | `http://localhost:8025` | Docker quick stack: leave unset (defaults to http://mailpit:8025 inside the network). |
-| `ALERT_WEBHOOK_URL` |  |  |
-| `ALERT_WEBHOOK_SECRET` |  |  |
+| `SMTP_HOST` |  | SMTP relay host; a non-empty value enables the email channel (empty: channel disabled). Docker quick stack: leave it empty to use the `mailpit` service; with npm and a local Mailpit, use 127.0.0.1. Example: `127.0.0.1` |
+| `SMTP_PORT` | `1025` | SMTP relay port (default 1025, the Mailpit port). |
+| `SMTP_SECURE` | `false` | true: implicit TLS from the first byte (usually port 465); false: plain connection, upgraded with STARTTLS when the relay offers it (default false). |
+| `SMTP_USER` |  | User name for SMTP authentication (empty: no authentication). |
+| `SMTP_PASS` |  | Password for SMTP authentication, stored encrypted with SECRETS_ENCRYPTION_KEY. |
+| `SMTP_FROM` | `alerts@telemetry.plant.local` | Sender address of alert emails (default alerts@telemetry.plant.local). |
+| `SMTP_TLS_REJECT_UNAUTHORIZED` | `true` (commented out) | false: accept a relay certificate that cannot be verified, for implicit TLS and STARTTLS alike (default true); only for an internal relay with a self-signed certificate. |
+| `ALERT_EMAIL_TO` | `maintenance@plant.local` | Comma-separated recipients of alert emails (default maintenance@plant.local). |
+| `MAILPIT_UI_URL` |  | Base URL of Mailpit (web UI and API), queried by the server for the test mailbox of the console (default http://localhost:8025); Docker quick stack: leave it empty to use http://mailpit:8025. |
+| `ALERT_WEBHOOK_URL` |  | URL that receives each alert event as a JSON POST; a non-empty value enables the webhook channel (empty: channel disabled). |
+| `ALERT_WEBHOOK_SECRET` |  | Secret that signs each webhook body with HMAC-SHA256 in the X-Telemetry-Signature header (empty: unsigned); stored encrypted. |
 
 **Users and identity proxy**
 
+The built-in accounts are created once, when the user store is empty (first start): later changes to AUTH_ADMIN_EMAIL or to the passwords do not alter existing accounts. Passwords generated outside production are written once to .state/initial-credentials.txt (owner-only), never to the log.
+
 | Variable | Value in the example | Description |
 | --- | --- | --- |
-| `AUTH_ADMIN_EMAIL` | `admin@plant.local` |  |
-| `AUTH_ADMIN_PASSWORD` |  | Required in production (min 12 chars). Outside production a random password is generated and printed once at first boot when left empty. |
-| `AUTH_SEED_DEMO_USERS` | `false` | Demo operator/viewer accounts are seeded only outside production and only when set to true. |
-| `AUTH_DEMO_OPERATOR_PASSWORD` | (commented out) | Password of the demo operator account; generated at first boot when unset. |
-| `AUTH_DEMO_VIEWER_PASSWORD` | (commented out) | Password of the demo viewer account; generated at first boot when unset. |
-| `TRUST_PROXY_AUTH_HEADERS` | `false` | Trust identity headers (X-Auth-Request-Email / X-Forwarded-Email) set by an authenticating proxy such as oauth2-proxy. Requires TRUST_PROXY_AUTH_SECRET (32+ characters): the proxy must send it as the X-PLCLake-Proxy-Secret header, so direct clients cannot forge an identity. |
-| `TRUST_PROXY_AUTH_SECRET` | (commented out) | Shared secret (32+ characters) the authenticating proxy sends as X-PLCLake-Proxy-Secret. |
-| `TRUST_PROXY` | `false` | Express trust proxy: number of hops, true/false, or trusted subnets (e.g. loopback,10.0.0.0/8). Set it when running behind an ingress/reverse proxy so rate limits and audit IPs see real clients. |
+| `AUTH_ADMIN_EMAIL` | `admin@plant.local` | Email address, used to sign in, of the built-in admin account (default admin@plant.local). |
+| `AUTH_ADMIN_PASSWORD` |  | Password of the built-in admin account, used only to create it on an empty installation: required there in production; when set, at least 12 characters (checked at every production start); empty outside production: a random password is generated. |
+| `AUTH_SEED_DEMO_USERS` | `false` | true: also create the demo accounts operator@plant.local (operator role) and controller@plant.local (viewer role); ignored in production (default false). |
+| `AUTH_DEMO_OPERATOR_PASSWORD` | (commented out) | Password of the demo operator account (unset: a random password is generated). |
+| `AUTH_DEMO_VIEWER_PASSWORD` | (commented out) | Password of the demo viewer account (unset: a random password is generated). |
+| `TRUST_PROXY_AUTH_HEADERS` | `false` | true: accept the identity in the X-Auth-Request-Email or X-Forwarded-Email header of an authenticating proxy (e.g. oauth2-proxy) on requests that carry TRUST_PROXY_AUTH_SECRET; unknown emails get the viewer role (default false). |
+| `TRUST_PROXY_AUTH_SECRET` | (commented out) | Secret of at least 32 characters that the authenticating proxy sends in the X-PLCLake-Proxy-Secret header; required in production when TRUST_PROXY_AUTH_HEADERS=true. |
+| `TRUST_PROXY` | `false` | Express trust proxy setting: hop count, true/false or trusted subnets (e.g. loopback,10.0.0.0/8); set it behind an ingress or reverse proxy so rate limits, audit IPs and HTTPS detection see the real client (default false). |
 
 **Observability and logging**
 
 | Variable | Value in the example | Description |
 | --- | --- | --- |
-| `PLANT_SITE_ID` | `plant-01` |  |
-| `LOG_LEVEL` | `info` |  |
-| `METRICS_AUTH_REQUIRED` | (commented out) | /metrics requires a credential (any read/edge/admin key, sent as Bearer) when NODE_ENV=production; set METRICS_AUTH_REQUIRED=false only if the endpoint is reachable from the scraper alone. |
+| `PLANT_SITE_ID` | `plant-01` | Site identifier written in logs, metrics, health probes and simulated feature rows (default plant-01, at most 64 characters). |
+| `LOG_LEVEL` | `info` | Minimum level of the JSON logs: debug, info, warn or error (default info, also used for any other value). |
+| `METRICS_AUTH_REQUIRED` | (commented out) | true: /metrics requires a read, edge or admin credential (Bearer or X-API-Key); false: /metrics is open; unset: a credential is required only with NODE_ENV=production. |
 
 **Offline plant networks**
 
 | Variable | Value in the example | Description |
 | --- | --- | --- |
-| `SCALAR_CDN_URL` |  | Optional internal URL hosting @scalar/api-reference standalone JS bundle for /api/docs Leave empty to use the default Scalar CDN. |
+| `SCALAR_CDN_URL` |  | URL of a self-hosted standalone bundle of @scalar/api-reference for the API reference at /api/v1/docs (empty: the default Scalar CDN). |
 
 **Docker Compose stack**
 
+Read by docker-compose.yml at the repository root, not by the server. The stack runs in production mode: Compose stops with a message when POSTGRES_PASSWORD, GRAFANA_ADMIN_PASSWORD, AUTH_ADMIN_PASSWORD or SECRETS_ENCRYPTION_KEY is missing.
+
 | Variable | Value in the example | Description |
 | --- | --- | --- |
-| `POSTGRES_PASSWORD` |  | Root docker-compose.yml, production mode: required before `docker compose up`. |
-| `GRAFANA_ADMIN_PASSWORD` |  |  |
-| `PLCLAKE_BIND_ADDR` | `127.0.0.1` | Internal services (PostgreSQL, Mailpit, Prometheus, Grafana) listen on 127.0.0.1 by default. Set a specific address (e.g. the server LAN IP) only if they must be reachable from other hosts. |
+| `POSTGRES_PASSWORD` |  | Password of the PostgreSQL user mlops, also used in the server connection string and by Grafana; required; applied only when the database volume is created. |
+| `GRAFANA_ADMIN_PASSWORD` |  | Password of the Grafana admin account; required. |
+| `GRAFANA_ADMIN_USER` | `admin` (commented out) | User name of the Grafana admin account (default admin). |
+| `PLCLAKE_BIND_ADDR` | `127.0.0.1` | Address on which every service of the stack publishes its ports (default 127.0.0.1); set the server LAN address only if PostgreSQL, Mailpit, Prometheus and Grafana must be reachable from other hosts. |
+| `PLCLAKE_APP_BIND_ADDR` | (commented out) | Address on which the console alone (port 3000) is published, e.g. 0.0.0.0 or the server LAN address (default: PLCLAKE_BIND_ADDR). |
 
 <!-- END GENERATED -->
 
@@ -156,92 +154,100 @@ its own `deploy/on-premise/.env` (in the same folder) with generated secrets; se
 
 | Variable | Value in the example | Description |
 | --- | --- | --- |
-| `ENV` | `local` |  |
-| `SERVICE_NAME` | `machine-simulator` |  |
+| `PLCLAKE_BIND_ADDR` | `127.0.0.1` (commented out) | Address on which every service of docker-compose.yml publishes its ports (default 127.0.0.1); the stack uses local-dev credentials, so keep it on loopback. |
 
 **Hot edge object buffer (RustFS, S3-compatible)**
 
+Receives the raw telemetry segments and the quarantined records uploaded by the simulator. docker-compose.yml passes the endpoint and the keys to the simulator and the dataset builder itself: S3_ENDPOINT, S3_ACCESS_KEY and S3_SECRET_KEY apply only to the Python modules run outside Compose.
+
 | Variable | Value in the example | Description |
 | --- | --- | --- |
-| `RUSTFS_ACCESS_KEY` |  |  |
-| `RUSTFS_SECRET_KEY` |  |  |
-| `S3_RAW_BUCKET` | `machine-raw` |  |
-| `S3_QUARANTINE_BUCKET` | `machine-quarantine` |  |
-| `S3_ML_BUCKET` | `machine-ml` |  |
-| `S3_ENDPOINT` | (commented out) | S3 endpoint of the hot buffer; docker-compose.yml sets it to http://rustfs:9000. |
+| `RUSTFS_ACCESS_KEY` |  | Root access key of RustFS, also used by the simulator and the dataset builder (docker-compose.yml default rustfsadmin). |
+| `RUSTFS_SECRET_KEY` |  | Root secret key of RustFS, also used by the simulator and the dataset builder (docker-compose.yml default rustfsadmin). |
+| `S3_RAW_BUCKET` | `machine-raw` | Bucket where the simulator uploads the raw telemetry segments (default machine-raw). |
+| `S3_QUARANTINE_BUCKET` | `machine-quarantine` | Bucket of the quarantined records: the simulator writes it on the hot buffer, the dataset builder on the cold tier (default machine-quarantine). |
+| `S3_ENDPOINT` | (commented out) | S3 endpoint of the hot buffer (unset: no upload); docker-compose.yml sets it to http://rustfs:9000. |
 | `S3_ACCESS_KEY` | (commented out) | Access key of the hot buffer; docker-compose.yml sets it from RUSTFS_ACCESS_KEY. |
 | `S3_SECRET_KEY` | (commented out) | Secret key of the hot buffer; docker-compose.yml sets it from RUSTFS_SECRET_KEY. |
 
 **Cold object storage (Garage, S3-compatible)**
 
+Receives the Parquet dataset and the quarantine file uploaded by the dataset builder. docker-compose.yml starts Garage but does not create its layout, key and bucket: deploy/on-premise/install-onprem.sh does that in the on-premise stack.
+
 | Variable | Value in the example | Description |
 | --- | --- | --- |
-| `S3_COLD_ENDPOINT` | `http://garage-cold:3900` |  |
-| `GARAGE_ACCESS_KEY` |  | Garage key format: access key GK + 24 hex chars, secret key 64 hex chars |
-| `GARAGE_SECRET_KEY` |  |  |
-| `GARAGE_RPC_SECRET` |  | Required by Garage (it refuses to start without it): 64 hex chars, openssl rand -hex 32 |
-| `S3_COLD_BUCKET` | `machine-ml-cold` |  |
-| `S3_COLD_ACCESS_KEY` | (commented out) | Access key of the cold tier used by the dataset builder; falls back to S3_ACCESS_KEY when S3_COLD_ENDPOINT is unset. |
-| `S3_COLD_SECRET_KEY` | (commented out) | Secret key of the cold tier used by the dataset builder. |
+| `S3_COLD_ENDPOINT` | `http://garage-cold:3900` | S3 endpoint of the cold tier for the dataset builder (docker-compose.yml default http://garage-cold:3900); unset: the builder uploads to the hot buffer with its keys. |
+| `GARAGE_ACCESS_KEY` |  | Access key of the dataset builder on Garage, passed as S3_COLD_ACCESS_KEY (docker-compose.yml default garageadmin); Garage format: GK followed by 24 hex characters. |
+| `GARAGE_SECRET_KEY` |  | Secret key of the dataset builder on Garage, passed as S3_COLD_SECRET_KEY (docker-compose.yml default garageadmin); Garage format: 64 hex characters. |
+| `GARAGE_RPC_SECRET` |  | Secret of the Garage cluster RPC, 64 hex characters (openssl rand -hex 32); required: Garage refuses to start without it. |
+| `S3_COLD_BUCKET` | `machine-ml-cold` | Bucket of the Parquet dataset on the cold tier (default machine-ml-cold). |
+| `S3_COLD_ACCESS_KEY` | (commented out) | Access key of the cold tier for the dataset builder run outside Compose (docker-compose.yml sets it from GARAGE_ACCESS_KEY); ignored when S3_COLD_ENDPOINT is unset. |
+| `S3_COLD_SECRET_KEY` | (commented out) | Secret key of the cold tier for the dataset builder run outside Compose (docker-compose.yml sets it from GARAGE_SECRET_KEY); ignored when S3_COLD_ENDPOINT is unset. |
 
 **PostgreSQL**
 
 | Variable | Value in the example | Description |
 | --- | --- | --- |
-| `POSTGRES_USER` | `mlops` |  |
-| `POSTGRES_PASSWORD` |  |  |
-| `POSTGRES_DB` | `machine_logs` |  |
-| `PG_DSN` | (commented out) | Connection string used by the dataset builder to upsert feature windows; docker-compose.yml builds it from the POSTGRES_* values. Unset: the builder writes no rows to PostgreSQL. |
+| `POSTGRES_USER` | `mlops` | PostgreSQL user of the stack, also used by Grafana and the dataset builder (default mlops). |
+| `POSTGRES_PASSWORD` |  | Password of POSTGRES_USER (docker-compose.yml default mlops, local development only); applied only when the database volume is created. |
+| `POSTGRES_DB` | `machine_logs` | Database of the feature tables (default machine_logs). |
+| `PG_DSN` | (commented out) | Connection string the dataset builder uses to upsert feature windows; docker-compose.yml builds it from the POSTGRES_* values; unset: the builder writes no rows to PostgreSQL. |
 
 **Grafana**
 
 | Variable | Value in the example | Description |
 | --- | --- | --- |
-| `GF_SECURITY_ADMIN_USER` | `admin` | Provisioning admin (empty = local-dev default) |
-| `GF_SECURITY_ADMIN_PASSWORD` |  |  |
+| `GF_SECURITY_ADMIN_USER` | `admin` | User name of the Grafana admin account (default admin). |
+| `GF_SECURITY_ADMIN_PASSWORD` |  | Password of the Grafana admin account; required: docker-compose.yml stops without it. |
 
 **Simulator**
 
+The simulator service writes synthetic telemetry of four demo machines for development.
+
 | Variable | Value in the example | Description |
 | --- | --- | --- |
-| `SIM_RATE_HZ` | `2.0` |  |
-| `SIM_ROTATE_MAX_LINES` | `2000` |  |
-| `SIM_MACHINES` | `M-01:line-01:plc-controller,M-02:line-01:cnc-mill,M-03:line-02:gas-flow-meter,M-04:line-03:power-meter` |  |
+| `SIM_RATE_HZ` | `2.0` | Events per second the simulator writes across all machines (default 2.0). |
+| `SIM_ROTATE_MAX_LINES` | `2000` | Lines after which the simulator rotates telemetry.jsonl into a segment (default 2000). |
+| `SIM_MACHINES` | `M-01:line-01:plc-controller,M-02:line-01:cnc-mill,M-03:line-02:gas-flow-meter,M-04:line-03:power-meter` | Simulated machines as machine:line:type, comma-separated, passed to the simulator with --machines (default: the four machines of the example value, one per machine type). |
 
 **Dataset builder**
 
+Options of the dataset-builder service, passed as command-line flags by docker-compose.yml. deploy/on-premise/docker-compose.onprem.yml passes only BUILDER_PARTITION_LAYOUT, BUILDER_PARQUET_COMPRESSION and BUILDER_WATCH_INTERVAL_SEC.
+
 | Variable | Value in the example | Description |
 | --- | --- | --- |
-| `BUILDER_WINDOW_MINUTES` | `5` |  |
-| `BUILDER_WATERMARK_LOOKBACK_MIN` | `15` |  |
-| `BUILDER_HORIZON_WINDOWS` | `1` |  |
-| `BUILDER_WATCH_INTERVAL_SEC` | `30` |  |
-| `BUILDER_PARTITION_LAYOUT` | `domain/dt` |  |
-| `BUILDER_PARQUET_COMPRESSION` | `zstd` |  |
-| `BUILDER_SEGMENT_RETENTION_HOURS` | `48` |  |
+| `BUILDER_WINDOW_MINUTES` | `5` | Length of a feature window in minutes (default 5). |
+| `BUILDER_WATERMARK_LOOKBACK_MIN` | `15` | Minutes before the last processed event that every run recomputes, so late events update their windows (default 15). |
+| `BUILDER_HORIZON_WINDOWS` | `1` | Number of windows ahead that the will_fail_next_window label looks at (default 1). |
+| `BUILDER_WATCH_INTERVAL_SEC` | `30` | Seconds between two runs of the builder (docker-compose.yml default 30); 0 runs once and exits. |
+| `BUILDER_PARTITION_LAYOUT` | `domain/dt` | Folder layout of the Parquet output: `domain/dt` gives `domain=<domain>/dt=<date>` (default); any other value gives `dt=<date>/machine_id=<machine>`. |
+| `BUILDER_PARQUET_COMPRESSION` | `zstd` | Parquet compression codec, e.g. zstd (default) or snappy. |
+| `BUILDER_SEGMENT_RETENTION_HOURS` | `48` | Hours after which rotated segments already processed are deleted from the local disk (default 48). |
 
 **Edge gateway collector**
 
+Read by the edge gateway collector, which docker-compose.yml does not run. In the on-premise stack set them in deploy/on-premise/.env; the files they name go in deploy/on-premise/certs/, mounted read-only at /etc/edge-gateway/certs. Device credentials apply to every connection of the gateway; the same name with `__<CONNECTION_ID>` appended (upper case, other characters as _) sets one for a single connection, e.g. `EDGE_OPCUA_USERNAME__CONN_PLC_LINE01`, which the on-premise stack reads from deploy/on-premise/edge-credentials.env.
+
 | Variable | Value in the example | Description |
 | --- | --- | --- |
-| `EDGE_CONFIG_URL` |  | In the on-premise stack these go in deploy/on-premise/.env; files referenced below live in deploy/on-premise/certs/ (mounted read-only at /etc/edge-gateway/certs). |
-| `EDGE_GATEWAY_TOKEN` |  |  |
-| `EDGE_CONFIG_SYNC_SEC` | `30` (commented out) | Seconds between configuration syncs from EDGE_CONFIG_URL (default 30). |
-| `EDGE_INGEST_URL` | (commented out) | URL of the ingestion endpoint the collector pushes batches to. |
-| `EDGE_SPOOL_DB` | `/var/spool/edge-gateway/spool.db` (commented out) | Path of the local SQLite spool (store-and-forward buffer). |
-| `EDGE_SPOOL_MAX_MB` | `1024` (commented out) | Maximum size of the local spool in MB (default 1024). |
-| `EDGE_MAX_FLUSH_SEC` | `2` | Max seconds spent draining the local spool per collection cycle (default 2). |
-| `EDGE_OPCUA_USERNAME` |  | OPC UA auth_mode "username" |
-| `EDGE_OPCUA_PASSWORD` |  |  |
-| `EDGE_OPCUA_CERT_PATH` |  | OPC UA auth_mode "x509-cert": both required, the connection fails closed without them e.g. /etc/edge-gateway/certs/opcua-client.pem and /etc/edge-gateway/certs/opcua-client.key |
-| `EDGE_OPCUA_KEY_PATH` |  |  |
-| `EDGE_OPCUA_SERVER_CERT_PATH` |  | x509-cert mode: the OPC UA server certificate (.der or .pem) is pinned and required. |
-| `EDGE_OPCUA_ALLOW_UNPINNED_SERVER_CERT` | `false` | Explicit, discouraged opt-out: accept any server certificate (man-in-the-middle possible). |
-| `EDGE_MQTT_USERNAME` |  | MQTT broker credentials; TLS is used on port 8883 or when EDGE_MQTT_TLS=true |
-| `EDGE_MQTT_PASSWORD` |  |  |
-| `EDGE_MQTT_TLS` | `false` |  |
-| `EDGE_MQTT_CA_CERT` |  | CA bundle for a broker with a private CA, e.g. /etc/edge-gateway/certs/mqtt-ca.pem |
-| `EDGE_HTTP_METER_TOKEN` |  | HTTP REST meter bearer token (sent only over HTTPS unless the next flag is true) |
-| `EDGE_HTTP_METER_ALLOW_PLAINTEXT_TOKEN` | `false` |  |
+| `EDGE_CONFIG_URL` |  | URL of the console edge configuration, `https://<server>/api/v1/edge/config` (empty: no sync, the gateway polls the connections of its local connections.json). |
+| `EDGE_GATEWAY_TOKEN` |  | API key with the edge scope, sent as Bearer token on configuration sync and ingest requests. |
+| `EDGE_CONFIG_SYNC_SEC` | `30` (commented out) | Seconds between configuration syncs from EDGE_CONFIG_URL (default 30); the console has no setting for it. |
+| `EDGE_INGEST_URL` | (commented out) | Ingest endpoint of the batches, `https://<server>/api/v1/ingest/batch`; when set it is pinned and an ingest URL from the console is ignored with a settings warning (unset: the console URL, else `http://localhost:3000/api/v1/ingest/batch`). |
+| `EDGE_SPOOL_DB` | `/var/spool/edge-gateway/spool.db` (commented out) | Path of the local SQLite spool, the store-and-forward buffer (default /var/spool/edge-gateway/spool.db). |
+| `EDGE_SPOOL_MAX_MB` | `1024` (commented out) | Size cap of the local spool in MB, oldest rows evicted first when full (default 1024, minimum 16); when set, it is pinned: a different spool size sent by the console is ignored and reported as a settings warning. |
+| `EDGE_MAX_FLUSH_SEC` | `2` | Seconds spent at most draining the local spool in each collection cycle; at least one batch is always sent (default 2). |
+| `EDGE_OPCUA_USERNAME` |  | OPC UA user name for connections with auth mode username-password (required in that mode). |
+| `EDGE_OPCUA_PASSWORD` |  | OPC UA password for connections with auth mode username-password. |
+| `EDGE_OPCUA_CERT_PATH` |  | Path of the OPC UA client certificate for auth mode x509-cert, e.g. /etc/edge-gateway/certs/opcua-client.pem (required in that mode: the connection fails closed without it). |
+| `EDGE_OPCUA_KEY_PATH` |  | Path of the private key of the OPC UA client certificate for auth mode x509-cert, e.g. /etc/edge-gateway/certs/opcua-client.key (required in that mode). |
+| `EDGE_OPCUA_SERVER_CERT_PATH` |  | Path of the trusted OPC UA server certificate (.der or .pem), pinned in auth mode x509-cert; required in that mode unless EDGE_OPCUA_ALLOW_UNPINNED_SERVER_CERT=true. |
+| `EDGE_OPCUA_ALLOW_UNPINNED_SERVER_CERT` | `false` | true: in auth mode x509-cert without a pinned server certificate, accept any server certificate; discouraged, a man in the middle becomes possible (default false). |
+| `EDGE_MQTT_USERNAME` |  | MQTT broker user name for connections with auth mode username-password (required in that mode). |
+| `EDGE_MQTT_PASSWORD` |  | MQTT broker password for connections with auth mode username-password. |
+| `EDGE_MQTT_TLS` | `false` | true: connect to the MQTT broker over TLS; TLS is always used on port 8883 (default false). |
+| `EDGE_MQTT_CA_CERT` |  | Path of the CA bundle that verifies the MQTT broker certificate, for a private CA, e.g. /etc/edge-gateway/certs/mqtt-ca.pem (empty: the system CAs). |
+| `EDGE_HTTP_METER_TOKEN` |  | Bearer token sent to HTTP REST meters with auth mode bearer-token; over plain HTTP the poll is refused unless EDGE_HTTP_METER_ALLOW_PLAINTEXT_TOKEN=true. |
+| `EDGE_HTTP_METER_ALLOW_PLAINTEXT_TOKEN` | `false` | true: send EDGE_HTTP_METER_TOKEN over plain HTTP as well, e.g. to a meter without TLS on an isolated OT segment (default false). |
 
 <!-- END GENERATED -->

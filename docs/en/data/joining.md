@@ -99,6 +99,7 @@ SELECT s.shift_date, s.shift_name, f.machine_id,
 FROM ml_machine_features AS f
 JOIN plant_ref.shift_calendar AS s
   ON f.window_start >= s.starts_at AND f.window_start < s.ends_at
+WHERE NOT f.is_simulated
 GROUP BY s.shift_date, s.shift_name, f.machine_id
 ORDER BY s.shift_date, s.shift_name, f.machine_id;
 ```
@@ -124,6 +125,7 @@ JOIN ml_machine_features AS f
   ON f.machine_id = o.machine_id
  AND f.window_start >= o.started_at
  AND f.window_start < o.ended_at
+ AND NOT f.is_simulated
 GROUP BY o.order_id, o.article, o.machine_id
 ORDER BY o.order_id;
 ```
@@ -148,6 +150,7 @@ SELECT (window_start AT TIME ZONE 'Europe/Rome')::date AS local_day,
        ROUND(100 * (1 - SUM(time_in_fault_sec) / NULLIF(SUM(window_minutes) * 60.0, 0))::numeric, 2) AS availability_pct,
        SUM(fault_count) AS fault_events
 FROM ml_machine_features
+WHERE NOT is_simulated
 GROUP BY 1, 2
 ORDER BY 1, 2;
 ```
@@ -160,5 +163,6 @@ ORDER BY 1, 2;
 
 !!! note "Status"
     Availability, fault counts and time in fault depend on the machine state sent with each
-    reading. The edge gateway always sends `RUNNING` (see [Overview](overview.md#limits-to-know-before-you-start)),
-    so these columns are meaningful only for data sources that send the real state.
+    reading. The edge gateway sends it only for connections with a tag bound to `state` (see
+    [Overview](overview.md#limits-to-know-before-you-start)); readings without a state are not
+    counted, and `availability_pct` is null for windows without any.

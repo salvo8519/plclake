@@ -21,8 +21,20 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 VALID_STATES = {"IDLE", "RUNNING", "DEGRADED", "FAULT", "MAINTENANCE"}
 
+# Inclusive range of temp_c, as TEMP_C_RANGE in src/apiSchemas.ts of the server.
+TEMP_C_MIN = -50.0
+TEMP_C_MAX = 250.0
+# Vibration p95 above which a manufacturing window is anomalous (server: vibrationP95Threshold).
+VIB_P95_ANOMALY_MM_S = 4.5
+
+# Copy of the channel layout of the built-in machine catalog of the server
+# (BUILTIN_MACHINE_CATALOG in src/machineCatalog.ts): type id, domain, primary and secondary
+# channel with their units. tests/test_builder_channels.py fails when the two diverge.
+# The fault thresholds are those of the kit simulator (src/simulator/main.py), which generates
+# values around its own nominals; they are not checked against the server catalog.
 MACHINE_SPECS: dict[str, dict[str, Any]] = {
     "plc-controller": {
+        "type_id": "plc-controller",
         "domain": "manufacturing",
         "primary_key": "cycle_ms",
         "primary_unit": "ms",
@@ -31,7 +43,28 @@ MACHINE_SPECS: dict[str, dict[str, Any]] = {
         "temp_fault_c": 82.0,
         "primary_fault": 1750.0,
     },
+    "siemens-s7-1500": {
+        "type_id": "siemens-s7-1500",
+        "domain": "manufacturing",
+        "primary_key": "cycle_ms",
+        "primary_unit": "ms",
+        "secondary_key": "vibration_mm_s",
+        "secondary_unit": "mm/s",
+        "temp_fault_c": 80.0,
+        "primary_fault": 1280.0,
+    },
+    "rockwell-controllogix": {
+        "type_id": "rockwell-controllogix",
+        "domain": "manufacturing",
+        "primary_key": "cycle_ms",
+        "primary_unit": "ms",
+        "secondary_key": "vibration_mm_s",
+        "secondary_unit": "mm/s",
+        "temp_fault_c": 82.0,
+        "primary_fault": 1350.0,
+    },
     "cnc-mill": {
+        "type_id": "cnc-mill",
         "domain": "manufacturing",
         "primary_key": "vibration_mm_s",
         "primary_unit": "mm/s",
@@ -41,6 +74,7 @@ MACHINE_SPECS: dict[str, dict[str, Any]] = {
         "primary_fault": 5.2,
     },
     "gas-flow-meter": {
+        "type_id": "gas-flow-meter",
         "domain": "gas-metering",
         "primary_key": "flow_nm3_h",
         "primary_unit": "Nm3/h",
@@ -50,6 +84,7 @@ MACHINE_SPECS: dict[str, dict[str, Any]] = {
         "primary_fault": 1450.0,
     },
     "methane-compressor": {
+        "type_id": "methane-compressor",
         "domain": "gas-metering",
         "primary_key": "pressure_bar",
         "primary_unit": "bar",
@@ -59,6 +94,7 @@ MACHINE_SPECS: dict[str, dict[str, Any]] = {
         "primary_fault": 38.0,
     },
     "power-meter": {
+        "type_id": "power-meter",
         "domain": "power-generation",
         "primary_key": "power_kw",
         "primary_unit": "kW",
@@ -68,6 +104,7 @@ MACHINE_SPECS: dict[str, dict[str, Any]] = {
         "primary_fault": 680.0,
     },
     "turbine-generator": {
+        "type_id": "turbine-generator",
         "domain": "power-generation",
         "primary_key": "power_kw",
         "primary_unit": "kW",
@@ -77,6 +114,54 @@ MACHINE_SPECS: dict[str, dict[str, Any]] = {
         "primary_fault": 3800.0,
     },
 }
+
+# Fallback rules of resolveMachineSpec (src/machineCatalog.ts) for a machine type that is not a
+# catalog id: the first rule with a matching substring wins, in this order.
+FUZZY_TYPE_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("s7", "siemens"), "siemens-s7-1500"),
+    (("rockwell", "allen", "clx"), "rockwell-controllogix"),
+    (("gas", "methane", "flow"), "gas-flow-meter"),
+    (("comp",), "methane-compressor"),
+    (("turb", "gen"), "turbine-generator"),
+    (("power", "elec", "kwh"), "power-meter"),
+    (("cnc", "mill"), "cnc-mill"),
+)
+DEFAULT_MACHINE_TYPE = "plc-controller"
+
+# Optional channels: aggregated over the readings that carry them, null when none does.
+FLOAT_FEATURE_COLUMNS = (
+    "valid_sample_ratio",
+    "primary_metric_mean",
+    "primary_metric_p95",
+    "primary_metric_max",
+    "secondary_metric_mean",
+    "temp_mean",
+    "temp_max",
+    "vibration_mean",
+    "vibration_p95",
+    "vibration_max",
+    "cycle_ms_mean",
+    "cycle_ms_std",
+    "time_in_fault_sec",
+    "availability_pct",
+    "expected_sample_interval_sec",
+)
+INT_FEATURE_COLUMNS = (
+    "window_minutes",
+    "sample_count",
+    "error_count",
+    "fault_count",
+    "degraded_count",
+    "state_transitions_count",
+    "missing_heartbeat_count",
+    "is_anomalous_window",
+    "will_fail_next_window",
+    "state_known_count",
+    "temp_sample_count",
+    "secondary_sample_count",
+    "vibration_sample_count",
+    "cycle_sample_count",
+)
 
 FEATURE_COLUMNS = [
     "machine_id",
@@ -112,11 +197,85 @@ FEATURE_COLUMNS = [
     "is_anomalous_window",
     "will_fail_next_window",
     "dataset_version",
+    "state_known_count",
+    "availability_pct",
+    "expected_sample_interval_sec",
+    "temp_sample_count",
+    "secondary_sample_count",
+    "vibration_sample_count",
+    "cycle_sample_count",
 ]
 
 
 def resolve_machine_spec(machine_type: str) -> dict[str, Any]:
-    return MACHINE_SPECS.get(machine_type, MACHINE_SPECS["plc-controller"])
+    """Catalog profile of a machine type, with the same fallback rules as the server."""
+    normalized = machine_type.strip().lower()
+    if normalized in MACHINE_SPECS:
+        return MACHINE_SPECS[normalized]
+    for needles, type_id in FUZZY_TYPE_RULES:
+        if any(needle in normalized for needle in needles):
+            return MACHINE_SPECS[type_id]
+    return MACHINE_SPECS[DEFAULT_MACHINE_TYPE]
+
+
+def _js_number(raw: Any) -> float:
+    """``Number(raw)`` for a JSON number or a non-blank string, as the server reads channels."""
+    if isinstance(raw, bool):
+        return math.nan
+    if isinstance(raw, int | float):
+        return float(raw)
+    if isinstance(raw, str) and raw.strip() and "_" not in raw:
+        try:
+            return float(raw.strip())
+        except ValueError:
+            return math.nan
+    return math.nan
+
+
+def validate_event_channels(
+    machine_type: str, values: dict[str, Any]
+) -> tuple[float, float | None] | str:
+    """
+    Channel rules of an event (server: validateEventChannels). The primary channel of the type
+    is required and never replaced by another channel; temp_c is optional but range-checked
+    when present. Returns ``(primary, temp)``, or the quarantine reason.
+    """
+    spec = resolve_machine_spec(machine_type)
+    temp: float | None = None
+    if values.get("temp_c") is not None:
+        temp = _js_number(values["temp_c"])
+        if not math.isfinite(temp) or not (TEMP_C_MIN <= temp <= TEMP_C_MAX):
+            return "invalid_or_out_of_range_temp"
+    raw_primary = values.get(spec["primary_key"])
+    if raw_primary is None:
+        return "missing_primary_metric"
+    primary = _js_number(raw_primary)
+    if not math.isfinite(primary) or (spec["primary_key"] != "temp_c" and primary < 0):
+        return "invalid_primary_metric"
+    return primary, temp
+
+
+def read_optional_channel(values: dict[str, Any], key: str) -> float | None:
+    """
+    Value of an optional channel (secondary channel, vibration_mm_s, cycle_ms), or None when the
+    event does not carry it or carries a value that is not valid for the channel (server:
+    readOptionalChannel). A missing channel is never replaced by a default.
+    """
+    if values.get(key) is None:
+        return None
+    value = _js_number(values[key])
+    if not math.isfinite(value):
+        return None
+    if key == "vibration_mm_s" and value < 0:
+        return None
+    if key == "cycle_ms" and value <= 0:
+        return None
+    return value
+
+
+def _round_half_up(value: float) -> int:
+    """``Math.round`` of the server (Python's round() rounds half to even)."""
+    return math.floor(value + 0.5)
 
 
 @dataclass
@@ -190,6 +349,78 @@ def resolve_expected_sample_sec(contract_file: Path | None, fallback: float = 4.
         return fallback
 
 
+def _normalize_event(item: dict[str, Any], raw_line: str) -> dict[str, Any] | str:
+    """
+    Normalized reading of a JSON object, or its quarantine reason. Same envelope and channel
+    rules as the server ingest (src/simulationRunner.ts): machine_id and a parsable timestamp
+    are required; state is optional (absent or null means unknown) but must be a known value
+    when present; only the primary channel of the machine type is required.
+    """
+    machine_id = item.get("machine_id").strip() if isinstance(item.get("machine_id"), str) else ""
+    ts: pd.Timestamp | None = None
+    if isinstance(item.get("timestamp"), str):
+        try:
+            parsed = pd.to_datetime(item["timestamp"], utc=True)
+            ts = None if pd.isna(parsed) else parsed
+        except (TypeError, ValueError, OverflowError):
+            ts = None
+    raw_state = item.get("state")
+    state: str | None = None
+    state_valid = raw_state is None
+    if isinstance(raw_state, str):
+        state = raw_state.strip().upper()
+        state_valid = state in VALID_STATES
+    if not machine_id or ts is None or not state_valid:
+        return "missing_or_invalid_envelope"
+
+    raw_type = item.get("machine_type")
+    machine_type = raw_type if isinstance(raw_type, str) and raw_type else DEFAULT_MACHINE_TYPE
+    spec = resolve_machine_spec(machine_type)
+    metrics = item.get("metrics")
+    values: dict[str, Any] = metrics if isinstance(metrics, dict) else item
+    channels = validate_event_channels(machine_type, values)
+    if isinstance(channels, str):
+        return channels
+    primary, temp = channels
+    # Optional channels stay None when the event does not carry them: no default is invented.
+    secondary = read_optional_channel(values, spec["secondary_key"])
+    vibration = read_optional_channel(values, "vibration_mm_s")
+    cycle = read_optional_channel(values, "cycle_ms")
+
+    line_id = item.get("line_id")
+    error_code = item.get("error_code")
+    return {
+        "event_id": str(item.get("event_id") or _payload_hash("event", raw_line)),
+        "timestamp": ts,
+        "machine_id": machine_id,
+        "line_id": line_id if isinstance(line_id, str) and line_id else "line-01",
+        "machine_type": machine_type,
+        "domain": spec["domain"],
+        "state": state,
+        "error_code": error_code if isinstance(error_code, str) and error_code else None,
+        "temp_c": None if temp is None else round(temp, 2),
+        "vibration_mm_s": None if vibration is None else round(vibration, 3),
+        "cycle_ms": None if cycle is None else _round_half_up(cycle),
+        "primary_metric_name": spec["primary_key"],
+        "primary_metric_value": round(primary, 3),
+        "primary_metric_unit": spec["primary_unit"],
+        "secondary_metric_name": spec["secondary_key"],
+        "secondary_metric_value": None if secondary is None else round(secondary, 3),
+        "secondary_metric_unit": spec["secondary_unit"],
+    }
+
+
+def _coerce_event_dtypes(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Numeric dtypes for the channel columns even when every value is missing: an all-None
+    column would be an object column, which DuckDB and Parquet would not type as a number.
+    """
+    for column in ("temp_c", "vibration_mm_s", "primary_metric_value", "secondary_metric_value"):
+        df[column] = pd.to_numeric(df[column], errors="coerce").astype("float64")
+    df["cycle_ms"] = pd.to_numeric(df["cycle_ms"], errors="coerce").astype("Int64")
+    return df
+
+
 def validate_and_load_events(
     log_path: Path,
     start_offset: int = 0,
@@ -243,86 +474,11 @@ def validate_and_load_events(
                 add_quarantine("invalid_json_object")
                 continue
 
-            if any(k not in item or item[k] is None for k in ("machine_id", "timestamp", "state")):
-                add_quarantine("missing_required_field")
+            event = _normalize_event(item, stripped)
+            if isinstance(event, str):
+                add_quarantine(event)
                 continue
-
-            metrics_obj = item.get("metrics") if isinstance(item.get("metrics"), dict) else None
-            machine_type = str(item.get("machine_type") or "plc-controller")
-            spec = resolve_machine_spec(machine_type)
-            domain = str(item.get("domain") or spec["domain"])
-
-            raw_temp = metrics_obj.get("temp_c") if metrics_obj else item.get("temp_c")
-            if raw_temp is None:
-                add_quarantine("missing_required_field")
-                continue
-
-            try:
-                temp_val = float(raw_temp)
-                ts = pd.to_datetime(item["timestamp"], utc=True)
-
-                if metrics_obj is not None:
-                    raw_primary = metrics_obj.get(spec["primary_key"])
-                    if raw_primary is None:
-                        add_quarantine("missing_required_field")
-                        continue
-                    primary_val = float(raw_primary)
-                    raw_secondary = metrics_obj.get(spec["secondary_key"], 0.0)
-                    secondary_val = float(raw_secondary)
-                    vib_val = float(metrics_obj.get("vibration_mm_s", 0.0))
-                    cycle_val = int(float(metrics_obj.get("cycle_ms", 1000)))
-                else:
-                    if item.get("vibration_mm_s") is None or item.get("cycle_ms") is None:
-                        add_quarantine("missing_required_field")
-                        continue
-                    vib_val = float(item["vibration_mm_s"])
-                    cycle_val = int(item["cycle_ms"])
-                    primary_val = float(item.get(spec["primary_key"], cycle_val))
-                    secondary_val = float(item.get(spec["secondary_key"], vib_val))
-            except (TypeError, ValueError):
-                add_quarantine("invalid_numeric_or_timestamp")
-                continue
-
-            if (
-                not math.isfinite(temp_val)
-                or not math.isfinite(vib_val)
-                or not math.isfinite(primary_val)
-                or not math.isfinite(secondary_val)
-                or not (-50.0 <= temp_val <= 250.0)
-                or not (0.0 <= vib_val <= 100.0)
-                or cycle_val <= 0
-                or primary_val < 0.0
-            ):
-                add_quarantine("out_of_range_value")
-                continue
-
-            state = str(item["state"]).upper()
-            if state not in VALID_STATES:
-                add_quarantine("invalid_state")
-                continue
-
-            event_id = str(item.get("event_id") or _payload_hash("event", stripped))
-            valid_records.append(
-                {
-                    "event_id": event_id,
-                    "timestamp": ts,
-                    "machine_id": str(item["machine_id"]),
-                    "line_id": str(item.get("line_id") or "line-01"),
-                    "machine_type": machine_type,
-                    "domain": domain,
-                    "state": state,
-                    "error_code": str(item["error_code"]) if item.get("error_code") else None,
-                    "temp_c": temp_val,
-                    "vibration_mm_s": vib_val,
-                    "cycle_ms": cycle_val,
-                    "primary_metric_name": spec["primary_key"],
-                    "primary_metric_value": primary_val,
-                    "primary_metric_unit": spec["primary_unit"],
-                    "secondary_metric_name": spec["secondary_key"],
-                    "secondary_metric_value": secondary_val,
-                    "secondary_metric_unit": spec["secondary_unit"],
-                }
-            )
+            valid_records.append(event)
         new_offset = f.tell()
 
     if not valid_records:
@@ -334,7 +490,7 @@ def validate_and_load_events(
             file_inode=inode,
         )
 
-    df = pd.DataFrame.from_records(valid_records)
+    df = _coerce_event_dtypes(pd.DataFrame.from_records(valid_records))
     df = df.drop_duplicates(subset=["event_id"], keep="last")
     df = df.sort_values(["machine_id", "timestamp", "event_id"]).reset_index(drop=True)
     return IngestionResult(
@@ -586,10 +742,49 @@ def _compute_time_in_fault_sec(group: pd.DataFrame, default_step_sec: float) -> 
 
 def _compute_state_transitions(group: pd.DataFrame) -> int:
     ordered = group.sort_values("timestamp")
-    states = ordered["state"].tolist()
+    # Readings with an unknown state (null) are skipped: they are not a state change.
+    states = [s for s in ordered["state"].tolist() if isinstance(s, str)]
     if len(states) <= 1:
         return 0
     return sum(1 for prev, curr in zip(states, states[1:], strict=False) if prev != curr)
+
+
+def _availability_pct(
+    window_sec: float, samples: int, known: int, fault_sec: float
+) -> float | None:
+    """
+    Availability of a window in percent (server: availabilityPct): 100 x (1 - fault time /
+    monitored time with a known state), the monitored time being the window length scaled by the
+    share of readings with a known state. None when no reading had a known state.
+    """
+    if known <= 0 or samples <= 0:
+        return None
+    monitored_sec = window_sec * known / samples
+    return round(max(0.0, min(100.0, 100.0 * (1.0 - fault_sec / monitored_sec))), 2)
+
+
+def _p95(values: pd.Series) -> float:
+    """95th percentile as the server computes it: sorted[floor(0.95 x (n - 1))]."""
+    return float(values.quantile(0.95, interpolation="lower"))
+
+
+def _rounded(value: float | None, digits: int) -> float | None:
+    return None if value is None else round(value, digits)
+
+
+def coerce_feature_dtypes(features: pd.DataFrame) -> pd.DataFrame:
+    """
+    Fixed column types for feature rows: float64 (missing = null) for the measures and nullable
+    Int64 for the counts, so every Parquet file of the dataset has the same schema even when a
+    batch has no value at all for an optional channel.
+    """
+    for column in FLOAT_FEATURE_COLUMNS:
+        if column in features.columns:
+            features[column] = pd.to_numeric(features[column], errors="coerce").astype("float64")
+    for column in INT_FEATURE_COLUMNS:
+        if column in features.columns:
+            features[column] = pd.to_numeric(features[column], errors="coerce").astype("Int64")
+    return features
 
 
 def build_ml_features(
@@ -599,12 +794,18 @@ def build_ml_features(
     horizon_windows: int = 1,
     dataset_version: str = "v1",
 ) -> pd.DataFrame:
+    """
+    One feature row per machine and window, with the semantics of the server windows: the primary
+    channel is in every reading; temperature, the secondary channel, vibration and cycle time are
+    aggregated over the readings that carry them (``*_sample_count``) and are null when none does.
+    """
     if df.empty:
-        return pd.DataFrame(columns=FEATURE_COLUMNS)
+        return coerce_feature_dtypes(pd.DataFrame(columns=FEATURE_COLUMNS))
 
     work = df.copy()
     work["window_start"] = work["timestamp"].dt.floor(f"{window_minutes}min")
-    expected_samples = max(1, int((window_minutes * 60) / expected_sample_sec))
+    window_sec = window_minutes * 60.0
+    expected_samples = max(1, int(window_sec / expected_sample_sec))
 
     rows: list[dict[str, Any]] = []
     for (machine_id, window_start), grp in work.groupby(["machine_id", "window_start"], sort=True):
@@ -612,34 +813,22 @@ def build_ml_features(
         fault_count = int((grp["state"] == "FAULT").sum())
         degraded_count = int((grp["state"] == "DEGRADED").sum())
         error_count = int(grp["error_code"].notna().sum())
+        state_known_count = int(grp["state"].notna().sum())
 
         machine_type = str(grp["machine_type"].mode().iloc[0])
         spec = resolve_machine_spec(machine_type)
-        domain = str(grp["domain"].mode().iloc[0]) if "domain" in grp.columns else spec["domain"]
+        domain = str(grp["domain"].mode().iloc[0])
 
-        primary_col = (
-            grp["primary_metric_value"]
-            if "primary_metric_value" in grp.columns
-            else grp["cycle_ms"]
-        )
-        secondary_col = (
-            grp["secondary_metric_value"]
-            if "secondary_metric_value" in grp.columns
-            else grp["vibration_mm_s"]
-        )
+        primary = grp["primary_metric_value"].astype(float)
+        secondary = grp["secondary_metric_value"].dropna().astype(float)
+        temp = grp["temp_c"].dropna().astype(float)
+        vib = grp["vibration_mm_s"].dropna().astype(float)
+        cycle = grp["cycle_ms"].dropna().astype(float)
 
-        primary_mean = round(float(primary_col.mean()), 3)
-        primary_p95 = round(float(primary_col.quantile(0.95)), 3)
-        primary_max = round(float(primary_col.max()), 3)
-        secondary_mean = round(float(secondary_col.mean()), 3)
-
-        temp_mean = round(float(grp["temp_c"].mean()), 3)
-        temp_max = round(float(grp["temp_c"].max()), 3)
-        vib_mean = round(float(grp["vibration_mm_s"].mean()), 3)
-        vib_p95 = round(float(grp["vibration_mm_s"].quantile(0.95)), 3)
-        vib_max = round(float(grp["vibration_mm_s"].max()), 3)
-        cycle_mean = round(float(grp["cycle_ms"].mean()), 2)
-        cycle_std = round(float(grp["cycle_ms"].std(ddof=0)), 2) if sample_count > 1 else 0.0
+        primary_max = round(float(primary.max()), 3)
+        temp_max = _rounded(float(temp.max()) if len(temp) else None, 3)
+        vib_p95 = _rounded(_p95(vib) if len(vib) else None, 3)
+        cycle_std = float(cycle.std(ddof=0)) if len(cycle) > 1 else 0.0
 
         transitions = _compute_state_transitions(grp)
         fault_sec = _compute_time_in_fault_sec(grp, default_step_sec=expected_sample_sec)
@@ -649,9 +838,11 @@ def build_ml_features(
         is_anomalous = int(
             fault_count > 0
             or degraded_count >= 2
-            or temp_max > spec["temp_fault_c"]
+            or (temp_max is not None and temp_max > spec["temp_fault_c"])
             or primary_max > spec["primary_fault"]
-            or vib_p95 > 4.5
+            or (
+                domain == "manufacturing" and vib_p95 is not None and vib_p95 > VIB_P95_ANOMALY_MM_S
+            )
         )
 
         rows.append(
@@ -667,19 +858,21 @@ def build_ml_features(
                 "valid_sample_ratio": valid_ratio,
                 "primary_metric_name": spec["primary_key"],
                 "primary_metric_unit": spec["primary_unit"],
-                "primary_metric_mean": primary_mean,
-                "primary_metric_p95": primary_p95,
+                "primary_metric_mean": round(float(primary.mean()), 3),
+                "primary_metric_p95": round(_p95(primary), 3),
                 "primary_metric_max": primary_max,
                 "secondary_metric_name": spec["secondary_key"],
                 "secondary_metric_unit": spec["secondary_unit"],
-                "secondary_metric_mean": secondary_mean,
-                "temp_mean": temp_mean,
+                "secondary_metric_mean": _rounded(
+                    float(secondary.mean()) if len(secondary) else None, 3
+                ),
+                "temp_mean": _rounded(float(temp.mean()) if len(temp) else None, 3),
                 "temp_max": temp_max,
-                "vibration_mean": vib_mean,
+                "vibration_mean": _rounded(float(vib.mean()) if len(vib) else None, 3),
                 "vibration_p95": vib_p95,
-                "vibration_max": vib_max,
-                "cycle_ms_mean": cycle_mean,
-                "cycle_ms_std": cycle_std,
+                "vibration_max": _rounded(float(vib.max()) if len(vib) else None, 3),
+                "cycle_ms_mean": _rounded(float(cycle.mean()) if len(cycle) else None, 2),
+                "cycle_ms_std": round(cycle_std, 2) if len(cycle) else None,
                 "error_count": error_count,
                 "fault_count": fault_count,
                 "degraded_count": degraded_count,
@@ -689,10 +882,19 @@ def build_ml_features(
                 "is_anomalous_window": is_anomalous,
                 "will_fail_next_window": pd.NA,
                 "dataset_version": dataset_version,
+                "state_known_count": state_known_count,
+                "availability_pct": _availability_pct(
+                    window_sec, sample_count, state_known_count, fault_sec
+                ),
+                "expected_sample_interval_sec": round(float(expected_sample_sec), 3),
+                "temp_sample_count": int(len(temp)),
+                "secondary_sample_count": int(len(secondary)),
+                "vibration_sample_count": int(len(vib)),
+                "cycle_sample_count": int(len(cycle)),
             }
         )
 
-    out_df = pd.DataFrame.from_records(rows, columns=FEATURE_COLUMNS)
+    out_df = coerce_feature_dtypes(pd.DataFrame.from_records(rows, columns=FEATURE_COLUMNS))
     out_df = out_df.sort_values(["machine_id", "window_start"]).reset_index(drop=True)
 
     # Anti-leakage predictive target: label window t using future window t + horizon_windows
@@ -737,9 +939,11 @@ def write_partitioned_parquet(
         if part_file.exists():
             existing = pd.read_parquet(part_file)
             combined = pd.concat([existing, incoming], ignore_index=True)
-            combined = combined.drop_duplicates(
-                subset=["window_start", "window_minutes"], keep="last"
-            ).sort_values("window_start")
+            combined = coerce_feature_dtypes(
+                combined.drop_duplicates(
+                    subset=["window_start", "window_minutes"], keep="last"
+                ).sort_values("window_start")
+            )
             combined.to_parquet(part_file, index=False, compression=compression)
         else:
             incoming.to_parquet(part_file, index=False, compression=compression)
@@ -747,11 +951,29 @@ def write_partitioned_parquet(
     return written_files
 
 
+def _partition_keys(part_dir: Path, out_dir: Path) -> list[str]:
+    """Hive partition keys of a directory below ``out_dir`` (``domain=x/dt=y`` -> domain, dt)."""
+    return [
+        segment.split("=", 1)[0]
+        for segment in part_dir.relative_to(out_dir).parts
+        if "=" in segment
+    ]
+
+
+def _quote_ident(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
 def compact_parquet_partitions(out_dir: Path, compression: str = "zstd") -> list[Path]:
     """
-    Lakehouse anti-small-file compaction using DuckDB:
-    Consolidates multiple append-only batch-*.parquet files per partition into a single
-    sorted, deduplicated ZSTD Parquet file ready for Spark, Trino, Snowflake, or DuckDB.
+    Small-file compaction with DuckDB: consolidates the append-only batch-*.parquet files of
+    each partition directory into one sorted, deduplicated Parquet file.
+
+    Partition values live only in the directory names (hive layout). The files are read with
+    ``hive_partitioning=false`` and any column named like a partition key is dropped: otherwise
+    the compacted file would carry ``domain``/``dt`` (or ``machine_id``) twice, and readers of
+    the dataset root such as pandas/pyarrow fail on the duplicated fields. A lone file that
+    still contains such columns (written by an earlier release) is rewritten the same way.
     """
     compacted_files: list[Path] = []
     if not out_dir.exists():
@@ -761,50 +983,38 @@ def compact_parquet_partitions(out_dir: Path, compression: str = "zstd") -> list
     try:
         for part_dir in sorted({p.parent for p in out_dir.rglob("*.parquet")}):
             parquet_inputs = sorted(part_dir.glob("*.parquet"))
-            if len(parquet_inputs) <= 1:
-                if parquet_inputs:
-                    compacted_files.append(parquet_inputs[0])
+            if not parquet_inputs:
+                continue
+            source = (
+                f"read_parquet('{part_dir / '*.parquet'}', union_by_name=true, "
+                "hive_partitioning=false)"
+            )
+            cols = [r[0] for r in con.execute(f"DESCRIBE SELECT * FROM {source}").fetchall()]  # noqa: S608
+            stale_keys = [k for k in _partition_keys(part_dir, out_dir) if k in cols]
+            if len(parquet_inputs) == 1 and not stale_keys:
+                compacted_files.append(parquet_inputs[0])
                 continue
 
-            glob_pattern = str(part_dir / "*.parquet")
+            dedup_keys = [k for k in ("machine_id", "window_start", "window_minutes") if k in cols]
+            exclude = ", ".join(_quote_ident(k) for k in ["rn", *stale_keys])
+            partition_by = ", ".join(_quote_ident(k) for k in dedup_keys)
+            order_by = ", ".join(_quote_ident(k) for k in dedup_keys if k != "window_minutes")
             tmp_target = part_dir / f".compact-{uuid.uuid4().hex[:8]}.parquet"
             final_target = part_dir / "part-compacted-00000.parquet"
-
-            cols = [
-                r[0]
-                for r in con.execute(
-                    f"DESCRIBE SELECT * FROM read_parquet('{glob_pattern}', union_by_name=true)"  # noqa: S608
-                ).fetchall()
-            ]
-            if "machine_id" in cols:
-                sql = f"""
-                    COPY (
-                        SELECT * EXCLUDE (rn) FROM (
-                            SELECT *, ROW_NUMBER() OVER (
-                                PARTITION BY machine_id, window_start, window_minutes
-                                ORDER BY sample_count DESC
-                            ) AS rn
-                            FROM read_parquet('{glob_pattern}', union_by_name=true)
-                        )
-                        WHERE rn = 1
-                        ORDER BY machine_id, window_start
-                    ) TO '{tmp_target}' (FORMAT PARQUET, COMPRESSION '{compression.upper()}');
+            con.execute(
+                f"""
+                COPY (
+                    SELECT * EXCLUDE ({exclude}) FROM (
+                        SELECT *, ROW_NUMBER() OVER (
+                            PARTITION BY {partition_by} ORDER BY sample_count DESC
+                        ) AS rn
+                        FROM {source}
+                    )
+                    WHERE rn = 1
+                    ORDER BY {order_by}
+                ) TO '{tmp_target}' (FORMAT PARQUET, COMPRESSION '{compression.upper()}');
                 """  # noqa: S608
-            else:
-                sql = f"""
-                    COPY (
-                        SELECT * EXCLUDE (rn) FROM (
-                            SELECT *, ROW_NUMBER() OVER (
-                                PARTITION BY window_start, window_minutes
-                                ORDER BY sample_count DESC
-                            ) AS rn
-                            FROM read_parquet('{glob_pattern}', union_by_name=true)
-                        )
-                        WHERE rn = 1
-                        ORDER BY window_start
-                    ) TO '{tmp_target}' (FORMAT PARQUET, COMPRESSION '{compression.upper()}');
-                """  # noqa: S608
-            con.execute(sql)
+            )
             for old_file in parquet_inputs:
                 old_file.unlink(missing_ok=True)
             tmp_target.replace(final_target)
@@ -851,7 +1061,7 @@ def upload_artifacts_to_s3(
     if s3_cold_client is None:
         return None
 
-    ml_bucket = os.getenv("S3_COLD_BUCKET", os.getenv("S3_ML_BUCKET", "machine-ml-cold"))
+    ml_bucket = os.getenv("S3_COLD_BUCKET", "machine-ml-cold")
     quarantine_bucket = os.getenv("S3_QUARANTINE_BUCKET", "machine-quarantine")
     s3_prefix = f"lakehouse/{dataset_version}"
 
@@ -875,6 +1085,52 @@ def upload_artifacts_to_s3(
         return None
 
 
+# Columns written to ml_machine_features: the feature columns plus is_simulated. Rows are real
+# plant data unless the builder runs on the kit simulator output (--mark-simulated).
+PG_FEATURE_COLUMNS = [*FEATURE_COLUMNS, "is_simulated"]
+_PG_KEY_COLUMNS = {"dt", "machine_id", "window_start", "window_minutes"}
+_PG_UPDATES = ",\n    ".join(
+    "will_fail_next_window = COALESCE(EXCLUDED.will_fail_next_window, "
+    "ml_machine_features.will_fail_next_window)"
+    if column == "will_fail_next_window"
+    else f"{column} = EXCLUDED.{column}"
+    for column in PG_FEATURE_COLUMNS
+    if column not in _PG_KEY_COLUMNS
+)
+# Same conflict rule as the server (src/db.ts upsertFeatureRows): a simulated row never replaces
+# a real one, a real row replaces a simulated one.
+FEATURE_UPSERT_SQL = f"""
+INSERT INTO ml_machine_features ({", ".join(PG_FEATURE_COLUMNS)})
+VALUES ({", ".join(["%s"] * len(PG_FEATURE_COLUMNS))})
+ON CONFLICT (dt, machine_id, window_start, window_minutes)
+DO UPDATE SET
+    {_PG_UPDATES},
+    updated_at = NOW()
+WHERE NOT (EXCLUDED.is_simulated AND NOT ml_machine_features.is_simulated)
+"""  # noqa: S608 - column names are module constants
+
+
+def _postgres_feature_row(row: dict[str, Any], simulated: bool = False) -> tuple[Any, ...]:
+    """Parameters of one feature row, with None (SQL NULL) for every missing value."""
+    values: list[Any] = []
+    for column in PG_FEATURE_COLUMNS:
+        if column == "is_simulated":
+            values.append(simulated)
+            continue
+        value = row[column]
+        if value is None or (not isinstance(value, str) and pd.isna(value)):
+            values.append(None)
+        elif column == "window_start":
+            values.append(pd.Timestamp(value).to_pydatetime())
+        elif column in INT_FEATURE_COLUMNS:
+            values.append(int(value))
+        elif column in FLOAT_FEATURE_COLUMNS:
+            values.append(float(value))
+        else:
+            values.append(str(value))
+    return tuple(values)
+
+
 def write_to_postgres(
     features: pd.DataFrame,
     run_id: str,
@@ -888,6 +1144,7 @@ def write_to_postgres(
     high_watermark_ts: str | None,
     dataset_version: str,
     s3_prefix: str | None,
+    simulated: bool = False,
 ) -> None:
     pg_dsn = os.getenv("PG_DSN")
     if not pg_dsn:
@@ -922,101 +1179,9 @@ def write_to_postgres(
                 ),
             )
 
-            upsert_sql = """
-                INSERT INTO ml_machine_features (
-                    machine_id, window_start, window_minutes, dt, line_id, machine_type, domain,
-                    sample_count, valid_sample_ratio,
-                    primary_metric_name, primary_metric_unit, primary_metric_mean, primary_metric_p95, primary_metric_max,
-                    secondary_metric_name, secondary_metric_unit, secondary_metric_mean,
-                    temp_mean, temp_max,
-                    vibration_mean, vibration_p95, vibration_max,
-                    cycle_ms_mean, cycle_ms_std, error_count, fault_count, degraded_count,
-                    state_transitions_count, time_in_fault_sec, missing_heartbeat_count,
-                    is_anomalous_window, will_fail_next_window, dataset_version
-                ) VALUES (
-                    %s, %s, %s, %s, %s, %s, %s,
-                    %s, %s,
-                    %s, %s, %s, %s, %s,
-                    %s, %s, %s,
-                    %s, %s,
-                    %s, %s, %s,
-                    %s, %s, %s, %s, %s,
-                    %s, %s, %s,
-                    %s, %s, %s
-                )
-                ON CONFLICT (dt, machine_id, window_start, window_minutes)
-                DO UPDATE SET
-                    line_id = EXCLUDED.line_id,
-                    machine_type = EXCLUDED.machine_type,
-                    domain = EXCLUDED.domain,
-                    sample_count = EXCLUDED.sample_count,
-                    valid_sample_ratio = EXCLUDED.valid_sample_ratio,
-                    primary_metric_name = EXCLUDED.primary_metric_name,
-                    primary_metric_unit = EXCLUDED.primary_metric_unit,
-                    primary_metric_mean = EXCLUDED.primary_metric_mean,
-                    primary_metric_p95 = EXCLUDED.primary_metric_p95,
-                    primary_metric_max = EXCLUDED.primary_metric_max,
-                    secondary_metric_name = EXCLUDED.secondary_metric_name,
-                    secondary_metric_unit = EXCLUDED.secondary_metric_unit,
-                    secondary_metric_mean = EXCLUDED.secondary_metric_mean,
-                    temp_mean = EXCLUDED.temp_mean,
-                    temp_max = EXCLUDED.temp_max,
-                    vibration_mean = EXCLUDED.vibration_mean,
-                    vibration_p95 = EXCLUDED.vibration_p95,
-                    vibration_max = EXCLUDED.vibration_max,
-                    cycle_ms_mean = EXCLUDED.cycle_ms_mean,
-                    cycle_ms_std = EXCLUDED.cycle_ms_std,
-                    error_count = EXCLUDED.error_count,
-                    fault_count = EXCLUDED.fault_count,
-                    degraded_count = EXCLUDED.degraded_count,
-                    state_transitions_count = EXCLUDED.state_transitions_count,
-                    time_in_fault_sec = EXCLUDED.time_in_fault_sec,
-                    missing_heartbeat_count = EXCLUDED.missing_heartbeat_count,
-                    is_anomalous_window = EXCLUDED.is_anomalous_window,
-                    will_fail_next_window = COALESCE(EXCLUDED.will_fail_next_window, ml_machine_features.will_fail_next_window),
-                    dataset_version = EXCLUDED.dataset_version,
-                    updated_at = NOW()
-            """
-            rows = [
-                (
-                    r.machine_id,
-                    r.window_start.to_pydatetime(),
-                    int(r.window_minutes),
-                    r.dt,
-                    r.line_id,
-                    r.machine_type,
-                    r.domain,
-                    int(r.sample_count),
-                    float(r.valid_sample_ratio),
-                    r.primary_metric_name,
-                    r.primary_metric_unit,
-                    float(r.primary_metric_mean),
-                    float(r.primary_metric_p95),
-                    float(r.primary_metric_max),
-                    r.secondary_metric_name,
-                    r.secondary_metric_unit,
-                    float(r.secondary_metric_mean),
-                    float(r.temp_mean),
-                    float(r.temp_max),
-                    float(r.vibration_mean),
-                    float(r.vibration_p95),
-                    float(r.vibration_max),
-                    float(r.cycle_ms_mean),
-                    float(r.cycle_ms_std),
-                    int(r.error_count),
-                    int(r.fault_count),
-                    int(r.degraded_count),
-                    int(r.state_transitions_count),
-                    float(r.time_in_fault_sec),
-                    int(r.missing_heartbeat_count),
-                    int(r.is_anomalous_window),
-                    None if pd.isna(r.will_fail_next_window) else int(r.will_fail_next_window),
-                    r.dataset_version,
-                )
-                for r in features.itertuples(index=False)
-            ]
+            rows = [_postgres_feature_row(r, simulated) for r in features.to_dict("records")]
             if rows:
-                cur.executemany(upsert_sql, rows)
+                cur.executemany(FEATURE_UPSERT_SQL, rows)
         conn.commit()
 
 
@@ -1101,6 +1266,7 @@ def run_once(args: argparse.Namespace) -> dict[str, Any]:
             high_watermark_ts=next_ckpt.high_watermark_ts,
             dataset_version=args.dataset_version,
             s3_prefix=s3_prefix,
+            simulated=args.mark_simulated,
         )
 
     summary = {
@@ -1144,6 +1310,11 @@ def main() -> None:
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--upload-s3", action="store_true")
     parser.add_argument("--write-postgres", action="store_true")
+    parser.add_argument(
+        "--mark-simulated",
+        action="store_true",
+        help="Mark the PostgreSQL rows as simulated (the input is the kit simulator, not a plant)",
+    )
     args = parser.parse_args()
 
     if args.once or args.watch_interval_sec <= 0:

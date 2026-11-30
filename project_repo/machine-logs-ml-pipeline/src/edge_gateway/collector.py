@@ -43,12 +43,110 @@ DOMAIN_BY_MACHINE_TYPE: dict[str, str] = {
 }
 
 
+# Machine states accepted by the ingest API (``state`` field of the envelope).
+MACHINE_STATES = frozenset({"IDLE", "RUNNING", "DEGRADED", "FAULT", "MAINTENANCE"})
+
+# Binding targets that are envelope fields, not entries of ``metrics``.
+STATE_TARGET = "state"
+ERROR_CODE_TARGET = "error_code"
+
+# Value map of a ``state`` binding without an explicit ``value_map``.
+DEFAULT_STATE_VALUE_MAP: dict[str, str] = {
+    "0": "IDLE",
+    "1": "RUNNING",
+    "2": "FAULT",
+    "3": "DEGRADED",
+    "4": "MAINTENANCE",
+}
+
+MAX_ERROR_CODE_LENGTH = 64
+
+_RANGE_SEPARATOR = ".."
+
+
+@dataclass(frozen=True)
+class ValueMap:
+    """Raw tag value to text: exact keys (``"1"``, ``"M"``) and inclusive numeric ranges
+    (``"10..19"``). Exact keys are tried first, then ranges in the configured order."""
+
+    exact: dict[str, str]
+    ranges: tuple[tuple[float, float, str], ...] = ()
+
+    @classmethod
+    def parse(cls, raw: Any, allowed_values: frozenset[str] | None = None) -> ValueMap:
+        if not isinstance(raw, dict):
+            raise TypeError(f"value_map must be an object, got {type(raw).__name__}")
+        exact: dict[str, str] = {}
+        ranges: list[tuple[float, float, str]] = []
+        for key, value in raw.items():
+            if not isinstance(value, str):
+                raise TypeError(f"value_map[{key!r}] must be a string")
+            text = value.strip()
+            if allowed_values is not None:
+                text = text.upper()
+                if text not in allowed_values:
+                    raise ValueError(
+                        f"value_map[{key!r}] = {value!r} is not one of {sorted(allowed_values)}"
+                    )
+            key_text = str(key).strip()
+            if _RANGE_SEPARATOR in key_text:
+                low_text, high_text = key_text.split(_RANGE_SEPARATOR, 1)
+                try:
+                    low, high = _finite_float(low_text), _finite_float(high_text)
+                except (TypeError, ValueError, OverflowError) as exc:
+                    raise ValueError(f"value_map range {key_text!r} is not numeric") from exc
+                if low > high:
+                    raise ValueError(f"value_map range {key_text!r} is empty")
+                ranges.append((low, high, text))
+            else:
+                exact[_value_key(key_text)] = text
+        return cls(exact=exact, ranges=tuple(ranges))
+
+    def lookup(self, value: Any) -> str | None:
+        key = _value_key(value)
+        if key in self.exact:
+            return self.exact[key]
+        number = _as_number(value)
+        if number is not None:
+            for low, high, text in self.ranges:
+                if low <= number <= high:
+                    return text
+        return None
+
+
+def _as_number(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return 1.0 if value else 0.0
+    if isinstance(value, (int, float)):
+        return float(value) if math.isfinite(float(value)) else None
+    if isinstance(value, str):
+        try:
+            number = float(value.strip())
+        except ValueError:
+            return None
+        return number if math.isfinite(number) else None
+    return None
+
+
+def _value_key(value: Any) -> str:
+    """Canonical text of a raw value: ``1``, ``1.0``, ``"1"`` and ``True`` share the key ``"1"``."""
+    number = _as_number(value)
+    if number is not None:
+        return str(int(number)) if number.is_integer() else repr(number)
+    return str(value).strip()
+
+
 @dataclass
 class TagBinding:
     source_tag: str
     target_metric: str
     scale_factor: float = 1.0
     unit: str = ""
+    # Only for the ``state`` and ``error_code`` targets.
+    value_map: ValueMap | None = None
+
+
+_DEFAULT_STATE_MAP = ValueMap.parse(DEFAULT_STATE_VALUE_MAP, MACHINE_STATES)
 
 
 @dataclass
@@ -88,10 +186,41 @@ def _finite_float(value: Any, scale: float = 1.0) -> float:
     return result
 
 
+def _resolve_state(
+    binding: TagBinding, value: Any, conn: ConnectionSpec, errors: list[dict[str, str]] | None
+) -> str | None:
+    mapped = (binding.value_map or _DEFAULT_STATE_MAP).lookup(value)
+    if mapped is None and isinstance(value, str) and value.strip().upper() in MACHINE_STATES:
+        mapped = value.strip().upper()
+    if mapped is None and errors is not None:
+        errors.append(
+            {
+                "connection_id": conn.id,
+                "source_tag": binding.source_tag,
+                "error": f"no state mapped to value {value!r}; state left unknown",
+            }
+        )
+    return mapped
+
+
+def _resolve_error_code(binding: TagBinding, value: Any) -> str | None:
+    """Error code text, or None for "no error" (0, false, empty, or mapped to "")."""
+    mapped = binding.value_map.lookup(value) if binding.value_map else None
+    if mapped is None:
+        number = _as_number(value)
+        if isinstance(value, str) and number is None:
+            mapped = value.strip()
+        elif number is not None:
+            mapped = "" if number == 0 else _value_key(number)
+        else:
+            mapped = ""
+    return mapped[:MAX_ERROR_CODE_LENGTH] or None
+
+
 def normalize_raw_sample(
     conn: ConnectionSpec,
     raw_readings: dict[str, Any],
-    state: str = "RUNNING",
+    state: str | None = None,
     error_code: str | None = None,
     ts: datetime | None = None,
     value_errors: list[dict[str, str]] | None = None,
@@ -101,6 +230,12 @@ def normalize_raw_sample(
     A tag whose value is not a finite number (NaN, Infinity, "N/A", arrays, out of float
     range) is left out of ``metrics``; the rest of the sample is kept. Each skipped tag is
     appended to ``value_errors`` when a list is given.
+
+    ``state`` and ``error_code`` are taken from the bindings with those targets (through their
+    ``value_map``), unless passed explicitly. Without a ``state`` binding the field is omitted:
+    the gateway does not know the machine state, and the server treats it as unknown instead of
+    counting the reading as running time. ``sample_interval_ms`` is the connection polling
+    interval, used by the server to compute how complete the data of a window is.
 
     The event time is ``ts`` if given, else the measurement time reported by the driver
     (``SOURCE_TIMESTAMP_KEY``), else now. A source time more than
@@ -137,8 +272,17 @@ def normalize_raw_sample(
                     {"connection_id": conn.id, "source_tag": source_tag, "error": str(exc)}
                 )
 
+    derived_state: str | None = None
+    derived_error: str | None = None
     for binding in conn.tag_bindings:
-        if raw_readings.get(binding.source_tag) is not None:
+        value = raw_readings.get(binding.source_tag)
+        if value is None:
+            continue
+        if binding.target_metric == STATE_TARGET:
+            derived_state = _resolve_state(binding, value, conn, value_errors)
+        elif binding.target_metric == ERROR_CODE_TARGET:
+            derived_error = _resolve_error_code(binding, value)
+        else:
             add_metric(binding.source_tag, binding.target_metric, binding.scale_factor, 4)
 
     if (
@@ -148,15 +292,18 @@ def normalize_raw_sample(
     ):
         add_metric("temp_c", "temp_c", 1.0, 2)
 
-    normalized_state = state.upper()
-    level = (
-        "ERROR"
-        if normalized_state == "FAULT"
-        else ("WARN" if normalized_state == "DEGRADED" else "INFO")
-    )
+    normalized_state = state.upper() if state else derived_state
+    if error_code is None:
+        error_code = derived_error
+    if normalized_state == "FAULT":
+        level = "ERROR"
+    elif normalized_state == "DEGRADED" or error_code:
+        level = "WARN"
+    else:
+        level = "INFO"
     domain = conn.domain or DOMAIN_BY_MACHINE_TYPE.get(conn.machine_type, "manufacturing")
 
-    return {
+    envelope: dict[str, Any] = {
         # Full 122-bit uuid4: the server and the dataset builder deduplicate on event_id.
         "event_id": f"gw-{conn.machine_id}-{uuid.uuid4().hex}",
         "timestamp": event_time.isoformat(),
@@ -164,13 +311,39 @@ def normalize_raw_sample(
         "line_id": conn.line_id,
         "machine_type": conn.machine_type,
         "domain": domain,
-        "state": normalized_state,
         "level": level,
         "error_code": error_code,
         "metrics": metrics,
         "source_protocol": conn.protocol,
         "source_host": f"{conn.host}:{conn.port}",
     }
+    if normalized_state is not None:
+        envelope["state"] = normalized_state
+    if conn.poll_interval_sec > 0:
+        envelope["sample_interval_ms"] = round(conn.poll_interval_sec * 1000)
+    return envelope
+
+
+def _parse_binding(raw: Any) -> TagBinding:
+    if not isinstance(raw, dict):
+        raise TypeError(f"tag binding must be an object, got {type(raw).__name__}")
+    target = str(raw["target_metric"])
+    value_map: ValueMap | None = None
+    raw_map = raw.get("value_map")
+    if raw_map is not None:
+        if target not in (STATE_TARGET, ERROR_CODE_TARGET):
+            raise ValueError(
+                f"value_map is only valid for the {STATE_TARGET!r} and "
+                f"{ERROR_CODE_TARGET!r} targets, not {target!r}"
+            )
+        value_map = ValueMap.parse(raw_map, MACHINE_STATES if target == STATE_TARGET else None)
+    return TagBinding(
+        source_tag=str(raw["source_tag"]),
+        target_metric=target,
+        scale_factor=_finite_float(raw.get("scale_factor", 1.0)),
+        unit=str(raw.get("unit", "")),
+        value_map=value_map,
+    )
 
 
 def _parse_connection(item: Any) -> ConnectionSpec:
@@ -179,15 +352,7 @@ def _parse_connection(item: Any) -> ConnectionSpec:
     bindings_raw = item.get("tag_bindings", [])
     if not isinstance(bindings_raw, list):
         raise TypeError("tag_bindings must be a list")
-    bindings = [
-        TagBinding(
-            source_tag=str(b["source_tag"]),
-            target_metric=str(b["target_metric"]),
-            scale_factor=_finite_float(b.get("scale_factor", 1.0)),
-            unit=str(b.get("unit", "")),
-        )
-        for b in bindings_raw
-    ]
+    bindings = [_parse_binding(b) for b in bindings_raw]
     port = int(item["port"])
     if not 1 <= port <= 65535:
         raise ValueError(f"port {port} out of range 1-65535")
@@ -563,7 +728,8 @@ def poll_connection(conn: ConnectionSpec, timeout_sec: float = 2.5) -> dict[str,
     """
     Poll an industrial endpoint via its configured protocol using production OT drivers.
     Supports HTTP/REST (Bearer + dot-paths), Modbus TCP (pymodbus or zero-dep MBAP with
-    uint16/int16/float32), OPC-UA (anonymous/user-pass/X.509), and MQTT Sparkplug (TLS/auth).
+    uint16/int16/float32), OPC-UA (anonymous/user-pass/X.509), and MQTT with JSON payloads
+    (TLS/auth). Device credentials are resolved per connection (``connection_env``).
     """
     if conn.protocol == "http-rest-meter":
         return poll_http_rest_meter(
@@ -574,6 +740,7 @@ def poll_connection(conn: ConnectionSpec, timeout_sec: float = 2.5) -> dict[str,
             tag_bindings=conn.tag_bindings,
             timeout_sec=timeout_sec,
             use_tls=conn.use_tls,
+            connection_id=conn.id,
         )
 
     if conn.protocol == "modbus-tcp":
@@ -593,6 +760,7 @@ def poll_connection(conn: ConnectionSpec, timeout_sec: float = 2.5) -> dict[str,
             auth_mode=conn.auth_mode,
             tag_bindings=conn.tag_bindings,
             timeout_sec=timeout_sec,
+            connection_id=conn.id,
         )
 
     if conn.protocol == "mqtt-sparkplug":
@@ -651,6 +819,8 @@ class EdgeCollector:
         sync_interval_sec: float = 30.0,
         max_flush_sec: float = 2.0,
         ingest_url_pinned: bool = False,
+        sync_interval_pinned: bool = False,
+        spool_max_pinned: bool = False,
         flush_backoff_initial_sec: float = 2.0,
         flush_backoff_max_sec: float = 60.0,
     ) -> None:
@@ -666,6 +836,10 @@ class EdgeCollector:
         # The operator set the ingest URL explicitly (--ingest-url / EDGE_INGEST_URL): the
         # console value does not override it.
         self.ingest_url_pinned = ingest_url_pinned
+        # Same rule for the sync interval (--config-sync-sec / EDGE_CONFIG_SYNC_SEC).
+        self.sync_interval_pinned = sync_interval_pinned
+        # Same rule for the spool cap (EDGE_SPOOL_MAX_MB).
+        self.spool_max_pinned = spool_max_pinned
         # While the ingest API is unreachable, flush attempts back off exponentially (with
         # jitter, capped) instead of costing a connect timeout every cycle. Polling and
         # spooling continue at their normal cadence in the meantime.
@@ -693,9 +867,11 @@ class EdgeCollector:
     def apply_console_settings(self, meta: dict[str, Any]) -> None:
         """Apply gateway-wide settings from the console document without a restart.
 
-        - ``sync_interval_sec``: applied live (minimum 5 s).
-        - ``spool_max_mb``: applied live (minimum 16 MB); a smaller cap evicts the oldest
-          rows at the next enqueue, as any full spool does.
+        - ``sync_interval_sec``: applied live (minimum 5 s), unless the operator pinned the
+          interval locally; absent from the document, the current interval is kept.
+        - ``spool_max_mb``: applied live (minimum 16 MB), unless the operator pinned the cap
+          locally; a smaller cap evicts the oldest rows at the next enqueue, as any full
+          spool does.
         - ``ingest_api_url``: applied live to the HTTP sink, except when the operator pinned
           the URL locally, when the gateway writes local segments, or when the change would
           send the bearer token from HTTPS to plain HTTP. Those cases are logged once and
@@ -709,7 +885,16 @@ class EdgeCollector:
                     "sync_interval_sec", f"invalid value {meta['sync_interval_sec']!r}"
                 )
             else:
-                self._settings_warning("sync_interval_sec", None)
+                if self.sync_interval_pinned and interval != self.sync_interval_sec:
+                    self._settings_warning(
+                        "sync_interval_sec",
+                        f"{interval:g} s ignored: the sync interval is pinned locally by "
+                        f"--config-sync-sec/EDGE_CONFIG_SYNC_SEC ({self.sync_interval_sec:g} s); "
+                        "remove the pin to follow the console",
+                    )
+                    interval = self.sync_interval_sec
+                else:
+                    self._settings_warning("sync_interval_sec", None)
                 if interval != self.sync_interval_sec:
                     log_event("INFO", f"Config sync interval set to {interval:g} s by console")
                     self.sync_interval_sec = interval
@@ -720,8 +905,17 @@ class EdgeCollector:
             except (TypeError, ValueError, OverflowError):
                 self._settings_warning("spool_max_mb", f"invalid value {meta['spool_max_mb']!r}")
             else:
-                self._settings_warning("spool_max_mb", None)
                 max_bytes = max(16, max_mb) * 1024 * 1024
+                if self.spool_max_pinned and max_bytes != self.spool.max_bytes:
+                    self._settings_warning(
+                        "spool_max_mb",
+                        f"{max_bytes // (1024 * 1024)} MB ignored: the spool cap is pinned "
+                        f"locally by EDGE_SPOOL_MAX_MB ({self.spool.max_bytes // (1024 * 1024)} "
+                        "MB); remove the pin to follow the console",
+                    )
+                    max_bytes = self.spool.max_bytes
+                else:
+                    self._settings_warning("spool_max_mb", None)
                 if max_bytes != self.spool.max_bytes:
                     log_event(
                         "WARN" if max_bytes < self.spool.max_bytes else "INFO",
@@ -966,6 +1160,23 @@ class EdgeCollector:
         }
 
 
+DEFAULT_SYNC_INTERVAL_SEC = 30.0
+
+
+def resolve_sync_interval(cli_value: float | None) -> tuple[float, bool]:
+    """Configuration sync interval and whether the operator pinned it.
+
+    ``--config-sync-sec`` wins, then a non-empty ``EDGE_CONFIG_SYNC_SEC``; either pins the value
+    (the console cannot change it). Otherwise the default applies and the console may set it.
+    """
+    if cli_value is not None:
+        return float(cli_value), True
+    raw = os.getenv("EDGE_CONFIG_SYNC_SEC", "").strip()
+    if raw:
+        return float(raw), True
+    return DEFAULT_SYNC_INTERVAL_SEC, False
+
+
 def load_startup_config(
     config_path: Path, cache_path: Path, use_cache: bool
 ) -> tuple[dict[str, Any], list[ConnectionSpec]]:
@@ -1028,7 +1239,11 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=Path("/etc/edge-gateway/connections.json"))
     parser.add_argument("--config-url", type=str, default=os.getenv("EDGE_CONFIG_URL", ""))
     parser.add_argument(
-        "--config-sync-sec", type=float, default=float(os.getenv("EDGE_CONFIG_SYNC_SEC", "30"))
+        "--config-sync-sec",
+        type=float,
+        default=None,
+        help="Seconds between config syncs (default: EDGE_CONFIG_SYNC_SEC, else 30). "
+        "Set here or in the environment, it is pinned: the console value is ignored",
     )
     parser.add_argument(
         "--config-cache", type=Path, default=Path("/var/spool/edge-gateway/connections.cache.json")
@@ -1073,7 +1288,8 @@ def main() -> None:
         else None
     )
 
-    spool = SpoolStore(args.spool_db, max_mb=int(os.getenv("EDGE_SPOOL_MAX_MB", "1024")))
+    spool_max_raw = os.getenv("EDGE_SPOOL_MAX_MB", "").strip()
+    spool = SpoolStore(args.spool_db, max_mb=int(spool_max_raw or "1024"))
     if args.local_out_dir is not None:
         sink: HttpBatchSink | LocalSegmentSink = LocalSegmentSink(args.local_out_dir)
     else:
@@ -1081,14 +1297,17 @@ def main() -> None:
             ingest_url=args.ingest_url or "http://localhost:3000/api/v1/ingest/batch", token=token
         )
 
+    sync_interval_sec, sync_interval_pinned = resolve_sync_interval(args.config_sync_sec)
     collector = EdgeCollector(
         connections=conns,
         spool=spool,
         sink=sink,
         config_sync=sync_client,
-        sync_interval_sec=args.config_sync_sec,
+        sync_interval_sec=sync_interval_sec,
+        sync_interval_pinned=sync_interval_pinned,
         max_flush_sec=args.max_flush_sec,
         ingest_url_pinned=bool(args.ingest_url),
+        spool_max_pinned=bool(spool_max_raw),
     )
     # Same code path at boot (cached/local document) and on every console hot reload.
     collector.apply_console_settings(meta)

@@ -8,6 +8,7 @@ import {
   ScopedKeyRotateRequestSchema,
 } from '../../apiSchemas.ts';
 import { resolveMachineSpec } from '../../machineCatalog.ts';
+import { validateEventChannels } from '../../simulationRunner.ts';
 import type { NetworkDeploymentSettings, PlcConnection } from '../../types/pipeline.ts';
 import {
   getRequestContext,
@@ -19,7 +20,7 @@ import type { HttpContext } from '../context.ts';
 
 /** Plant OT/IT connections: network settings, gateway and scoped key rotation, endpoints, probes, test batches and the on-premise deploy bundle. */
 export function registerConnectionRoutes(apiRouter: Router, ctx: HttpContext): void {
-  const { runManager, connectionManager, jobConfig, requireScope, probeRateLimit, keyRotateRateLimit } = ctx;
+  const { connectionManager, requireScope, probeRateLimit, keyRotateRateLimit } = ctx;
 
   apiRouter.get('/connections', requireScope('read'), (_req, res) => {
     res.json(connectionManager.getPublicState());
@@ -190,7 +191,6 @@ export function registerConnectionRoutes(apiRouter: Router, ctx: HttpContext): v
         line_id: conn.lineId,
         machine_type: conn.machineType,
         domain: spec.domain,
-        state: 'RUNNING',
         level: 'INFO',
         error_code: null,
         metrics: {
@@ -202,23 +202,16 @@ export function registerConnectionRoutes(apiRouter: Router, ctx: HttpContext): v
         source_host: `${conn.host}:${conn.port}`,
       };
 
-      const result = runManager.ingestExternalBatch([envelope], {
-        windowMinutes: jobConfig.current.windowMinutes,
-        machinesPerLine: jobConfig.current.machinesPerLine,
-        machineProfileMode: jobConfig.current.machineProfileMode,
-        rotateMaxLines: jobConfig.current.rotateMaxLines,
-        dedupStrategy: jobConfig.current.dedupStrategy,
-        malformedPolicy: jobConfig.current.malformedPolicy,
-        parquetCompression: jobConfig.current.parquetCompression,
-        datasetVersion: jobConfig.current.datasetVersion,
-        partitionLayout: jobConfig.current.partitionLayout,
-        lakehouseFormat: jobConfig.current.lakehouseFormat,
-        ingestTransport: 'http-batch-ingest',
-      });
-
-      if (result.accepted > 0) {
-        await connectionManager.recordIngestedMachineCounts(new Map([[conn.machineId, result.accepted]]));
-      }
+      // A test envelope is checked with the same channel rules as real ingestion but never
+      // stored: synthetic readings must not enter the plant's data, KPIs or datasets.
+      const check = validateEventChannels(conn.machineType, envelope.metrics);
+      const result = {
+        runId: 'test-not-stored',
+        accepted: check.ok ? 1 : 0,
+        deduplicated: 0,
+        quarantined: check.ok ? 0 : 1,
+        ...(check.ok ? {} : { reason: check.reason, detail: check.detail }),
+      };
 
       res.status(202).json({
         result,

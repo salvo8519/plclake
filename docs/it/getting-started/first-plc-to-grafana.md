@@ -1,6 +1,6 @@
 ---
 source: getting-started/first-plc-to-grafana.md
-source_hash: 0e962f9a4756
+source_hash: 101b9270cf4e
 ---
 # Il primo PLC in Grafana
 
@@ -61,10 +61,10 @@ Apri **Connessioni Impianto** e imposta la policy di rete:
 
 Fai clic su **Salva Policy di Rete**.
 
-Una nuova installazione contiene tre connessioni di esempio (Siemens S7-1500 Line 01,
-Endress+Hauser Methane Skid e un contatore di energia) con indirizzi che non esistono nella tua
-rete. Disabilitale o eliminale dal menu della loro riga, altrimenti il gateway prova a leggerle
-e registra un errore a ogni ciclo.
+Una nuova installazione parte senza connessioni. Se hai aggiornato da una versione precedente,
+l'archivio può contenere ancora tre connessioni di esempio (Siemens S7-1500 Line 01, Endress+Hauser
+Methane Skid e un contatore di energia) con indirizzi che non esistono nella tua rete: eliminale dal
+menu della riga, altrimenti il gateway prova a interrogarle e registra un errore a ogni ciclo.
 
 ## Registrare la connessione
 

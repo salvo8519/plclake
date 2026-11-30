@@ -1,7 +1,7 @@
 # API reference
 
 Every operation of the PLCLake HTTP API, from the OpenAPI 3.1 document
-(<!-- BEGIN GENERATED: api-operation-count -->60<!-- END GENERATED --> operations), with the
+(<!-- BEGIN GENERATED: api-operation-count -->61<!-- END GENERATED --> operations), with the
 credential each one needs. For worked examples see [Extraction](../data/extraction.md) and
 [API keys and users](../guides/api-keys-and-users.md).
 
@@ -115,6 +115,7 @@ group. `GET /api/v1/metrics` shows no scope because its protection depends on
 | DELETE | `/api/v1/catalog/machines/{typeId}` | `admin` | `canWriteConfig` |  | Delete custom PLC profile or reset built-in preset (scope: admin) |
 | POST | `/api/v1/catalog/machines/{typeId}/preview-output` | `read` |  |  | Preview the telemetry envelope, feature window, and BA KPI output of a PLC profile (scope: read) |
 | POST | `/api/v1/ingest/batch` | `edge` |  | `ingest` | Ingest normalized Common Telemetry Envelope batches |
+| GET | `/api/v1/ingest/quarantine` | `read` |  |  | List quarantined telemetry events (scope: read) |
 | GET | `/api/v1/edge/config` | `edge` |  |  | Edge gateway configuration sync (connections and settings) |
 | GET | `/api/v1/connections` | `read` |  |  | List configured PLC & industrial meter endpoints (scope: read) |
 | POST | `/api/v1/connections` | `admin` | `canWriteConfig` |  | Create or update a PLC/Meter endpoint (scope: admin) |
@@ -122,7 +123,7 @@ group. `GET /api/v1/metrics` shows no scope because its protection depends on
 | POST | `/api/v1/connections/gateway-token/rotate` | `admin` | `canWriteConfig` | `key-rotate` | Issue or rotate Edge Gateway Bearer token (scope: admin) |
 | POST | `/api/v1/connections/api-keys/rotate` | `admin` | `canWriteConfig`, `canManageUsers` (admin keys only) | `key-rotate` | Issue or rotate scoped API key (`edge`, `read`, `admin`) (scope: admin) |
 | POST | `/api/v1/connections/{id}/probe` | `admin` | `canWriteConfig` | `probe` | Run SSRF-hardened TCP/HTTP reachability & RTT probe (scope: admin) |
-| POST | `/api/v1/connections/{id}/send-test-batch` | `admin` | `canWriteConfig` |  | Dispatch live test envelope through ingest pipeline (scope: admin) |
+| POST | `/api/v1/connections/{id}/send-test-batch` | `admin` | `canWriteConfig` |  | Check a test envelope against the ingestion rules without storing it (scope: admin) |
 | DELETE | `/api/v1/connections/{id}` | `admin` | `canWriteConfig` |  | Remove a configured PLC/Meter endpoint (scope: admin) |
 | GET | `/api/v1/connections/deploy-bundle` | `admin` | `canWriteConfig` |  | Generate On-Premise Docker Compose, Edge config & installer script (scope: admin) |
 | GET | `/api/v1/job/config` | `read` |  |  | Retrieve the active Dataset Builder & storage job policy (scope: read) |
@@ -155,7 +156,7 @@ group. `GET /api/v1/metrics` shows no scope because its protection depends on
 | GET | `/api/v1/users` | `admin` | `canManageUsers` |  | List RBAC operator accounts (scope: admin) |
 | POST | `/api/v1/users` | `admin` | `canManageUsers` |  | Create a new RBAC user (admin / operator / viewer) (scope: admin) |
 | PATCH | `/api/v1/users/{id}` | `admin` | `canManageUsers` |  | Update the role, status, name or password of a user (scope: admin) |
-| GET | `/api/v1/audit/logs` | `read` |  |  | Query the audit log (JSON or CSV) (scope: read) |
+| GET | `/api/v1/audit/logs` | `read` | `view:audit` |  | Query the audit log (JSON or CSV) (scope: read) |
 | GET | `/api/v1/roles/permissions` | `read` |  |  | Get the configurable role permissions matrix (menu views & capabilities per role) (scope: read) |
 | PUT | `/api/v1/roles/permissions` | `admin` | `canManageUsers` |  | Update the role permissions matrix for operator and viewer roles (admin stays locked to full access) (scope: admin) |
 | GET | `/api/v1/tokens` | `admin` | `canManageUsers` |  | List managed API keys and usage telemetry (secrets never returned) (scope: admin) |

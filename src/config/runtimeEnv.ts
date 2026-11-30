@@ -28,10 +28,12 @@ export function collectProductionConfigErrors(env: NodeJS.ProcessEnv = process.e
   if (env.NODE_ENV !== 'production') return [];
   const errors: string[] = [];
 
+  // Used only to create the first administrator on an empty installation (checked there); once
+  // set it must be strong, but it can be removed from the environment after the first boot.
   const adminPassword = env.AUTH_ADMIN_PASSWORD ?? '';
-  if (adminPassword.length < MIN_ADMIN_PASSWORD_LENGTH) {
+  if (adminPassword !== '' && adminPassword.length < MIN_ADMIN_PASSWORD_LENGTH) {
     errors.push(
-      `AUTH_ADMIN_PASSWORD must be set to at least ${MIN_ADMIN_PASSWORD_LENGTH} characters in production.`
+      `AUTH_ADMIN_PASSWORD must be at least ${MIN_ADMIN_PASSWORD_LENGTH} characters in production.`
     );
   }
   if (!env.SECRETS_ENCRYPTION_KEY?.trim()) {

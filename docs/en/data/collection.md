@@ -16,18 +16,28 @@ listed in the [dataset schema](../reference/dataset-schema.md); the main ones ar
 | `timestamp` | Time of the reading (see [Source timestamps](#source-timestamps)) |
 | `machine_id`, `line_id`, `machine_type` | The connection in Plant Connections |
 | `domain` | The catalog profile of the machine type |
-| `state`, `level`, `error_code` | Always `RUNNING`, `INFO` and empty when sent by the edge gateway |
+| `state`, `error_code` | From the tags bound to the targets `state` and `error_code`, through their value map. Without a `state` binding the field is left out: the state is unknown, and the server does not count the reading as running or available |
+| `level` | Derived from the state and the error code |
 | `metrics` | One number per mapped tag, named after the target channel (`temp_c`, `cycle_ms`, `power_kw`, ...) |
+| `sample_interval_ms` | The poll interval of the connection, used by the server for the data quality columns |
+| `source_protocol`, `source_host` | Protocol and address of the device (not stored by the server) |
 
 Each connection maps PLC addresses (OPC UA node ids, Modbus registers, JSON paths) to channel
 names with an optional scale factor. The channel names and units come from the
 [catalog](catalog.md).
 
-!!! warning "Map a temperature channel"
-    The server requires `metrics.temp_c` (degrees Celsius, between -50 and 250) in every event,
-    and quarantines events without it. Bind one tag of each connection to `temp_c`. Bind the
-    primary channel of the machine type too: when it is missing, the server uses the
-    temperature value in its place.
+!!! warning "Map the primary channel"
+    The server requires the primary channel of the catalog type in every event (for example
+    `cycle_ms` for a PLC, `power_kw` for a power meter) and quarantines events without it with
+    `missing_primary_metric`. Bind one tag of each connection to it. `temp_c` is optional: bind
+    it when the machine has a temperature (degrees Celsius, between -50 and 250).
+
+The other channels are optional and are never filled in by the server. When an event does not
+carry `temp_c`, the secondary channel of the catalog type, `vibration_mm_s` or `cycle_ms`, the
+aggregates of that channel in the window (for example `temp_mean`, `secondary_metric_mean`,
+`vibration_p95`, `cycle_ms_mean`) are computed over the events that carry it, and stay empty
+(null) when none does; the console shows them as `--`. A negative `vibration_mm_s` or a
+`cycle_ms` not above zero counts as missing.
 
 ### How often
 
@@ -56,21 +66,36 @@ recorded in the quarantine with a reason and a SHA-256 hash that identifies the 
 | Reason | Meaning |
 | --- | --- |
 | `invalid_json_object` | The event is not a JSON object |
-| `missing_or_invalid_envelope` | `machine_id`, a parsable `timestamp` or a valid `state` is missing |
+| `missing_or_invalid_envelope` | `machine_id` or a parsable `timestamp` is missing, or `state` is present but not a known value |
 | `timestamp_in_future` | The timestamp is more than 5 minutes ahead of the server clock |
 | `oversized_machine_id`, `oversized_line_id`, `oversized_site_id` | Identifier longer than 64 characters |
 | `oversized_event_id` | Event id longer than 128 characters |
 | `oversized_error_code` | Error code longer than 64 characters |
 | `too_many_metrics` | More than 64 metrics in one event |
 | `oversized_metric_key` | A metric name longer than 64 characters |
-| `invalid_or_out_of_range_temp` | `temp_c` missing, not a number, or outside -50 to 250 |
+| `invalid_sample_interval` | `sample_interval_ms` is not a number from 1 to 86,400,000 |
+| `invalid_or_out_of_range_temp` | `temp_c` present but not a number, or outside -50 to 250 |
+| `missing_primary_metric` | The primary channel of the catalog type is missing |
 | `invalid_primary_metric` | The primary channel is not a number or is negative |
 
 The quarantine is visible in the console (**Live Simulation**, tab **Quarantine Sink**) and in
 the live snapshot of the API (`quarantineRecords`, the last 200 records). The ingest response
 tells the sender how many events were quarantined, and the edge gateway writes that count in its
-log. Quarantined records are kept in memory with the live run; they are not stored in
-PostgreSQL.
+log. With PostgreSQL, quarantined events received by the ingest API are also stored in the table
+`ingest_quarantine` (reason, time, the first 4,096 characters of the payload and its hash) for
+30 days, at most 100,000 records; without PostgreSQL they are kept in memory only.
+
+To read the quarantine from a script, call `GET /api/v1/ingest/quarantine` with a token that has
+the `read` scope. It returns the records newest first and accepts `limit` (1 to 1000, 100 by
+default), `offset`, `reason` (one of the reasons above) and `since` (an ISO 8601 time). With
+PostgreSQL the answer comes from `ingest_quarantine`; without it, from the last 200 records kept
+in memory, which a restart clears. The full description is in the
+[API reference](../reference/api.md).
+
+```bash
+curl -sS "$PLCLAKE_URL/api/v1/ingest/quarantine?reason=missing_primary_metric&limit=20" \
+  -H "X-API-Key: $PLCLAKE_READ_KEY"
+```
 
 `timestamp_in_future` usually means a wrong clock on the PLC or the gateway: synchronise both
 with NTP. The gateway already replaces a device timestamp more than 60 seconds ahead of its own
@@ -81,13 +106,14 @@ clock with the gateway time.
 An event whose key has already been seen is counted as `deduplicated` and discarded. The key is
 set in **Job Configuration**: the event id alone (`event_id_strict`, default) or the event id
 plus the timestamp (`event_id_plus_timestamp`). The server remembers the most recent 50,000 keys
-of the live run. This absorbs the usual case of a batch sent twice, when the gateway lost the
+of the ingest run. This absorbs the usual case of a batch sent twice, when the gateway lost the
 answer of the server and retried.
 
 ### Late events
 
 Windows are kept in memory, up to 5,000 per run (with 20 machines and 5-minute windows, about
-19 hours of data). When that limit is reached, the oldest windows are closed for good. An event that
+19 hours of data). When that limit is reached, the oldest windows are written to PostgreSQL and
+closed for good. An event that
 belongs to an already closed window is accepted but cannot be added to any feature row: the
 ingest response reports it in `lateDropped`, and the run counts it in `lateEventsDropped`. Out of
 order events whose window is still open are aggregated normally.
@@ -148,6 +174,7 @@ SELECT date_trunc('hour', window_start) AS hour,
        ROUND(100.0 * SUM(sample_count) / (3600 / 5), 1) AS completeness_pct
 FROM ml_machine_features
 WHERE window_start >= now() - interval '24 hours'
+  AND NOT is_simulated
 GROUP BY 1, 2
 ORDER BY 1, 2;
 ```
@@ -161,12 +188,15 @@ FROM (
          LEAD(window_start) OVER (PARTITION BY machine_id ORDER BY window_start) AS next_start
   FROM ml_machine_features
   WHERE window_start >= now() - interval '7 days'
+    AND NOT is_simulated
 ) AS w
 WHERE next_start > window_start + make_interval(mins => window_minutes)
 ORDER BY machine_id, gap_after;
 ```
 
-!!! note "Status"
-    The columns `valid_sample_ratio` and `missing_heartbeat_count` compare the samples with the
-    sampling interval of the live run, not with the poll interval of each connection. For edge
-    gateway data, use the queries above instead.
+The columns `valid_sample_ratio` and `missing_heartbeat_count` give the same answer per window:
+they compare the samples received with the samples expected from the poll interval sent by the
+edge gateway (`sample_interval_ms`), or, for senders that do not send it, from the median
+interval between the readings of the window. The interval used is in
+`expected_sample_interval_sec` (see
+[the telemetry envelope](../concepts/telemetry-envelope.md#data-quality-columns)).

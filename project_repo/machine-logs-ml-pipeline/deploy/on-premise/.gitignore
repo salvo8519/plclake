@@ -1,0 +1,2 @@
+# Per-connection device credentials of the edge gateway (see docker-compose.onprem.yml). Never commit.
+edge-credentials.env

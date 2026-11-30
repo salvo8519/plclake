@@ -105,7 +105,8 @@ def test_builder_quarantines_malformed_lines_without_crashing(tmp_path: Path) ->
     assert len(ingestion.valid_df) == 1
     assert len(ingestion.quarantine_records) == 3
     reasons = {r["error_reason"] for r in ingestion.quarantine_records}
-    assert reasons == {"json_decode_error", "invalid_numeric_or_timestamp", "out_of_range_value"}
+    # Same reasons as the server: a temp_c that is not a number or is out of range.
+    assert reasons == {"json_decode_error", "invalid_or_out_of_range_temp"}
 
     added_first = write_quarantine_idempotent(quarantine_file, ingestion.quarantine_records)
     added_second = write_quarantine_idempotent(quarantine_file, ingestion.quarantine_records)

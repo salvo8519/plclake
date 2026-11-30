@@ -93,6 +93,8 @@
     "ariaToggleCaps": "Toggle all action capabilities for {{role}}",
     "ariaAdminCap": "Admin capability {{cap}}",
     "ariaRoleCap": "{{role}} capability {{cap}}",
+    "adminOnlyCapabilityHint": "Reserved to the Admin role: managing users includes issuing API keys and editing this matrix. Give the Admin role to accounts that must manage users.",
+    "adminOnlyViewHint": "Reserved to the Admin role: this page manages users, roles or API keys.",
     "groups": {
       "Operations": "Operations",
       "Configuration": "Configuration",
@@ -137,7 +139,7 @@
       },
       "audit": {
         "label": "Audit Log",
-        "summary": "Access, configuration and operational event trail"
+        "summary": "Access, configuration and operational event trail, with user emails and client addresses"
       }
     },
     "capabilities": {
@@ -263,7 +265,7 @@
       "read": "read",
       "edge": "edge",
       "admin": "admin",
-      "readDesc": "Query KPIs, PLC catalog, live snapshots, and audit feeds (BI tools / Grafana / scripts)",
+      "readDesc": "Query KPIs, PLC catalog and live snapshots (BI tools / Grafana / scripts); the audit log only if the owner's role has the Audit Log view",
       "edgeDesc": "Push telemetry batches and sync OT collector configs (Edge Gateways / PLC Bridges)",
       "adminDesc": "Full administrative writes: catalog, connections, alerts, users, and key management"
     },

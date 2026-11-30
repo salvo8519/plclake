@@ -4,8 +4,8 @@
  *   npm run brand
  *
  * One palette (see docs/en/project/brand.md): Midnight #0B1622 and Brass #C88A1E, taken from
- * the mark, with Steel, Slate, Mist and Paper as neutrals. The mark is three channels on a
- * Midnight seal, with the brass line of the signal they carry.
+ * the mark, with Steel, Slate, Mist and Paper as neutrals. The mark is a PLC rack on its DIN
+ * rail with a brass status LED.
  *
  * Text is live SVG text set in Inter (SIL Open Font License) with a system fallback.
  * social-preview.png is rendered from social-preview.svg with rsvg-convert when it is
@@ -33,17 +33,24 @@ const NAME = 'PLCLake';
 const TAGLINE = 'Collect and catalog PLC data';
 const FONT = "Inter, 'Segoe UI', Helvetica, Arial, sans-serif";
 
-/** The mark on a 64 x 64 grid. `inverted` is the light seal used on Midnight surfaces. */
+/**
+ * The mark on a 64 x 64 grid: a PLC rack on its DIN rail, drawn in the family style (rounded
+ * tile, solid shapes, brass rhombus). The wide CPU module carries the brass status LED: the
+ * system is on and collecting. `inverted` is the light tile used on Midnight surfaces.
+ */
 function markBody(inverted: boolean): string {
-  const seal = inverted ? PALETTE.white : PALETTE.midnight;
-  const channel = inverted ? PALETTE.midnight : PALETTE.mist;
+  const tile = inverted ? PALETTE.white : PALETTE.midnight;
+  const module = inverted ? PALETTE.midnight : PALETTE.white;
   return [
-    `<rect x="2" y="2" width="60" height="60" rx="2" fill="${seal}" stroke="${PALETTE.brass}" stroke-width="2"/>`,
-    `<rect x="10" y="12" width="44" height="3" fill="${PALETTE.brass}"/>`,
-    `<rect x="14" y="22" width="8" height="28" fill="${channel}"/>`,
-    `<rect x="28" y="22" width="8" height="28" fill="${channel}"/>`,
-    `<rect x="42" y="30" width="8" height="20" fill="${channel}"/>`,
-    `<polyline points="14,34 26,28 36,36 50,22" fill="none" stroke="${PALETTE.brass}" stroke-width="2.5" stroke-linecap="square" stroke-linejoin="miter"/>`,
+    `<rect x="2" y="2" width="60" height="60" rx="14" fill="${tile}"/>`,
+    // CPU module (wide) and two I/O modules
+    `<rect x="11.5" y="14" width="17" height="28" rx="3.5" fill="${module}"/>`,
+    `<rect x="31.5" y="14" width="9" height="28" rx="3" fill="${module}"/>`,
+    `<rect x="43.5" y="14" width="9" height="28" rx="3" fill="${module}"/>`,
+    // status LED: the brass rhombus shared by the project family
+    `<rect x="16.5" y="19.5" width="7" height="7" rx="1.2" transform="rotate(45 20 23)" fill="${PALETTE.brass}"/>`,
+    // DIN rail
+    `<rect x="9.5" y="46" width="45" height="4" rx="2" fill="${module}" fill-opacity="0.5"/>`,
   ].join('');
 }
 

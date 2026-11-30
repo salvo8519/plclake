@@ -1,7 +1,7 @@
 # Operations
 
 Day-to-day running of a PLCLake installation: health checks, logs, monitoring, backup and
-restore, password rotation and upgrades. The commands assume the
+restore, password resets and rotation, and upgrades. The commands assume the
 [on-premise stack](deploy-on-premise.md) and are run in `deploy/onprem`; differences for the
 other deployments are noted.
 
@@ -40,10 +40,11 @@ On Kubernetes use `kubectl logs deployment/plclake`. Edge gateway logs are descr
 ## Monitoring
 
 `/metrics` (also `/api/v1/metrics`) serves Prometheus metrics. In production it requires a
-credential sent as `Authorization: Bearer`: a machine key or environment key of any scope, a
-console session, or a personal API token with the `read` or `admin` scope. Otherwise it answers
-401. `METRICS_AUTH_REQUIRED=false` turns the check off; do it only when nothing but the scraper
-can reach the endpoint.
+credential sent as `Authorization: Bearer`: any valid `read`, `edge` or `admin` credential,
+that is a machine or environment key, a console session, or a personal API token within its
+owner's current role. Otherwise it answers 401 (403 for a token without a usable scope).
+`METRICS_AUTH_REQUIRED=false` turns the check off; do it only when nothing but the scraper can
+reach the endpoint.
 
 The metric names are generated in [Observability](../reference/observability.md). Useful
 alert conditions:
@@ -114,6 +115,54 @@ To restore on a new host: copy `deploy/onprem` and the backup directory, run
 `cp <backup>/env .env`, `docker compose up -d`, then
 `./restore.sh <backup> --with-state --with-caddy`. Restore a backup on a spare host from time
 to time: a backup that was never restored is not proven.
+
+## Reset a password from the server
+
+When no administrator can sign in, reset a password with the `admin-reset-password` command. It
+works on the server's own store (PostgreSQL when `DATABASE_URL` is set, otherwise the `.state`
+directory), sets a new password for the account with the given e-mail, re-activates the account
+if it was disabled and records an audit entry `user.password_reset` with the actor
+`cli:admin-reset`. Personal API tokens revoked when the account was disabled stay revoked.
+
+By default the command generates a 24-character password and prints it once: store it, then
+change it from the console if you prefer one of your own. With `--stdin` it reads the password
+from the first line of standard input (at least 12 characters) and prints nothing secret.
+
+The server keeps accounts and sessions in memory: it sees the new password only after a
+restart, and the restart is also what ends the open sessions of the account. On Compose, stop
+the app first, so that it cannot overwrite the reset with its own copy of the accounts:
+
+```bash
+docker compose stop plclake
+docker compose run --rm plclake node dist-server/admin-reset-password.mjs --email admin@plant.local
+docker compose start plclake
+```
+
+To choose the password, pass it on standard input (`-T` keeps the input free of a terminal):
+
+```bash
+printf '%s\n' "$NEW_PASSWORD" | docker compose run --rm -T plclake \
+  node dist-server/admin-reset-password.mjs --email admin@plant.local --stdin
+```
+
+On the evaluation stack the service is called `app` instead of `plclake`.
+
+On Kubernetes run the command in the running pod and restart the deployment straight after:
+
+```bash
+kubectl -n plclake-prod exec deployment/plclake -- \
+  node dist-server/admin-reset-password.mjs --email admin@plant.local
+kubectl -n plclake-prod rollout restart deployment/plclake
+```
+
+Between the two commands the old pod still accepts the old password, and a login of any user
+there can save its copy of the accounts over the reset. If the new password is refused after the
+restart, run both commands again.
+
+From a source checkout (development), `npm run admin:reset-password -- --email <email>` runs the
+same command. Exit codes: 0 done, 1 no account with that e-mail, 2 wrong arguments or password
+too short, 3 store unreachable or other error. The command needs shell access to the host or
+container: whoever has it can take over any account, as with access to `.env`.
 
 ## Rotate the database password
 
@@ -194,6 +243,12 @@ The current version changes behaviour in ways an upgrade can notice:
   longer change connections, catalog or job configuration, nor manage users and tokens through
   the API. Review **Roles & Permissions** first.
 - Personal API tokens follow their owner's current role.
+- The audit log needs the **Audit Log** view of the role (for personal tokens, of the owner's
+  role); the `read` and `edge` machine keys, BI tools included, can no longer read it.
+- `canManageUsers` can no longer be granted to operator or viewer; a stored grant is removed at
+  start, with the log event `auth.role_matrix_sanitized`.
+- `/metrics` accepts every valid `read`, `edge` or `admin` credential, including personal tokens
+  with the `edge` scope only.
 - `/metrics` requires a credential in production. On-premise: put a read token in
   `secrets/metrics_token`; Helm: add `API_READ_TOKEN` to the Secret.
 - SMTP over STARTTLS verifies the relay certificate; for a self-signed internal relay set

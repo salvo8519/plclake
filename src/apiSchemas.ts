@@ -8,6 +8,14 @@ import {
 } from '@asteasolutions/zod-to-openapi';
 import { z } from 'zod';
 import { APP_VERSION } from './config/appMeta.ts';
+import {
+  QUARANTINE_DEFAULT_LIMIT,
+  QUARANTINE_MAX_LIMIT,
+  QUARANTINE_MAX_ROWS,
+  QUARANTINE_MEMORY_MAX_RECORDS,
+  QUARANTINE_PAYLOAD_MAX_CHARS,
+  QUARANTINE_RETENTION_DAYS,
+} from './config/quarantine.ts';
 import { normalizeLanguage, type SupportedLanguage } from './i18n/types.ts';
 
 extendZodWithOpenApi(z);
@@ -91,6 +99,13 @@ export const TagBindingStrictSchema = z
     targetMetric: z.string().min(1).max(48),
     scaleFactor: z.number().positive(),
     unit: z.string().max(16),
+    valueMap: z
+      .record(z.string().max(32), z.string().max(64))
+      .optional()
+      .openapi({
+        description:
+          'Optional mapping of raw values to labels; keys are exact values or ranges such as "10..19".',
+      }),
   })
   .strict()
   .openapi('TagBinding');
@@ -562,6 +577,13 @@ export const JobConfigResponseSchema = z
   })
   .openapi('JobConfigResponse');
 
+/** Inclusive range of temp_c accepted in every validation tier (degrees Celsius). */
+export const TEMP_C_RANGE = { min: -50, max: 250 } as const;
+/** Inclusive range of the sample_interval_ms envelope field (1 ms to 24 hours). */
+export const SAMPLE_INTERVAL_MS_RANGE = { min: 1, max: 86_400_000 } as const;
+/** Machine states accepted in the envelope; an absent state means unknown. */
+export const MACHINE_STATES = ['IDLE', 'RUNNING', 'DEGRADED', 'FAULT', 'MAINTENANCE'] as const;
+
 export const TelemetryEnvelopeStrictSchema = z
   .object({
     event_id: z.string().min(1).max(128).optional().openapi({ description: 'Identifier of the event, set by the sender.' }),
@@ -571,18 +593,50 @@ export const TelemetryEnvelopeStrictSchema = z
     machine_type: z.string().min(2).max(48).regex(SLUG_ID_REGEX).openapi({ description: 'Type of the machine: a type id of the PLC catalog.' }),
     site_id: z.string().min(1).max(64).optional().openapi({ description: 'Identifier of the plant site.' }),
     domain: z.enum(DOMAINS).optional().openapi({ description: 'Industrial domain of the machine.' }),
-    state: z.enum(['IDLE', 'RUNNING', 'DEGRADED', 'FAULT', 'MAINTENANCE']).openapi({ description: 'State of the machine at the time of the reading.' }),
+    state: z
+      .enum(MACHINE_STATES)
+      .nullable()
+      .optional()
+      .openapi({
+        description:
+          'State of the machine at the time of the reading. Absent or null means unknown: the reading is aggregated, but not counted in availability, faults or time in fault.',
+      }),
     level: z.enum(['INFO', 'WARN', 'ERROR']).optional().openapi({ description: 'Severity of the event.' }),
     error_code: z.string().max(64).nullable().optional().openapi({ description: 'Error code reported by the machine, if any.' }),
     metrics: z
       .object({
-        temp_c: z.number().min(-50).max(250),
+        temp_c: z.number().min(TEMP_C_RANGE.min).max(TEMP_C_RANGE.max).optional(),
       })
       .catchall(z.number())
       .refine((m) => Object.keys(m).length <= 64 && Object.keys(m).every((k) => k.length <= 64), {
         message: 'At most 64 metrics per event, keys up to 64 characters.',
       })
-      .openapi({ description: 'Numeric readings by channel name; temp_c (degrees Celsius) is required. At most 64 metrics, keys up to 64 characters.' }),
+      .openapi({
+        description:
+          'Numeric readings by channel name. The primary channel of the catalog type of machine_type is required; temp_c (degrees Celsius, -50 to 250) is optional. At most 64 metrics, keys up to 64 characters.',
+      }),
+    sample_interval_ms: z
+      .number()
+      .int()
+      .min(SAMPLE_INTERVAL_MS_RANGE.min)
+      .max(SAMPLE_INTERVAL_MS_RANGE.max)
+      .optional()
+      .openapi({
+        description:
+          'Sampling interval of the source in milliseconds (the poll interval of the connection). Used to compute the expected samples of each window; without it the median interval between the readings of the window is used.',
+      }),
+    source_protocol: z
+      .string()
+      .min(1)
+      .max(32)
+      .optional()
+      .openapi({ description: 'Protocol the reading was collected with (set by the edge gateway). Not stored.' }),
+    source_host: z
+      .string()
+      .min(1)
+      .max(255)
+      .optional()
+      .openapi({ description: 'Address and port of the device the reading came from (set by the edge gateway). Not stored.' }),
   })
   .strict()
   .openapi('TelemetryEnvelopeStrict');
@@ -619,6 +673,54 @@ export const IngestBatchResponseSchema = z
       }),
   })
   .openapi('IngestBatchResponse');
+
+/** Query parameters of GET /ingest/quarantine. Unknown parameters are ignored. */
+export const IngestQuarantineQuerySchema = z.object({
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(QUARANTINE_MAX_LIMIT)
+    .optional()
+    .openapi({ description: `Records per page, 1 to ${QUARANTINE_MAX_LIMIT} (default ${QUARANTINE_DEFAULT_LIMIT}).` }),
+  offset: z.coerce.number().int().min(0).optional().openapi({ description: 'Records to skip (default 0).' }),
+  reason: z.string().trim().min(1).max(128).optional().openapi({ description: 'Quarantine reason code, for example missing_primary_metric.' }),
+  since: z
+    .string()
+    .refine((v) => !Number.isNaN(Date.parse(v)), { message: 'since must be an ISO 8601 date-time' })
+    .optional()
+    .openapi({ description: 'Only records quarantined at or after this time (ISO 8601).' }),
+});
+
+export const IngestQuarantineRecordSchema = z
+  .object({
+    quarantine_id: z.string().openapi({ description: 'SHA-256 based id of reason and payload (16 hex characters).' }),
+    quarantined_at: z.string().openapi({ description: 'Time the server rejected the event (ISO 8601, UTC).' }),
+    source: z.string().openapi({ description: 'http_ingest for events received by the ingest API.' }),
+    error_reason: z.string().openapi({ description: 'Quarantine reason code.' }),
+    raw_payload: z
+      .string()
+      .openapi({ description: `Rejected payload as received, cut to ${QUARANTINE_PAYLOAD_MAX_CHARS} characters.` }),
+    run_id: z.string().optional().openapi({ description: 'Ingest run that received the event (PostgreSQL records only).' }),
+  })
+  .openapi('IngestQuarantineRecord');
+
+export const IngestQuarantineResponseSchema = z
+  .object({
+    dataSource: z.enum(['postgres', 'memory']).openapi({
+      description: 'postgres: the stored records. memory: the latest records kept in memory when no database is configured.',
+    }),
+    filters: z.object({ reason: z.string().nullable(), since: z.string().nullable() }),
+    pagination: z.object({
+      limit: z.number().int(),
+      offset: z.number().int(),
+      hasMore: z.boolean(),
+      nextOffset: z.number().int().nullable().openapi({ description: 'Offset of the next page; null on the last page.' }),
+    }),
+    rowCount: z.number().int(),
+    records: z.array(IngestQuarantineRecordSchema),
+  })
+  .openapi('IngestQuarantineResponse');
 
 export const ConnectionTestBatchResponseSchema = z
   .object({
@@ -700,7 +802,7 @@ export const EdgeConfigResponseSchema = z
   .object({
     config_hash: z.string(),
     updated_at: z.string(),
-    sync_interval_sec: z.number().int(),
+    sync_interval_sec: z.number().int().optional(),
     site_name: z.string(),
     deployment_topology: z.enum(TOPOLOGIES),
     ingest_api_url: z.string(),
@@ -726,6 +828,7 @@ export const EdgeConfigResponseSchema = z
             target_metric: z.string(),
             scale_factor: z.number(),
             unit: z.string(),
+            value_map: z.record(z.string(), z.string()).optional(),
           })
         ),
       })
@@ -783,13 +886,18 @@ export const BaKpiRowSchema = z
     total_samples: z.number().int(),
     monitored_hours: z.number(),
     downtime_fault_hours: z.number(),
-    availability_oee_pct: z.number(),
+    availability_oee_pct: z
+      .number()
+      .nullable()
+      .openapi({ description: 'Availability over the readings with a known machine state; null when no reading of the day had a state.' }),
+    state_known_samples: z.number().int().openapi({ description: 'Readings of the day with a known machine state.' }),
     anomalous_windows: z.number().int(),
     primary_metric_name: z.string(),
     primary_metric_unit: z.string(),
     primary_metric_avg: z.number(),
     estimated_energy_kwh: z.number(),
     estimated_gas_volume_nm3: z.number(),
+    is_simulated: z.boolean().optional().openapi({ description: 'Present only with includeSimulated=true.' }),
   })
   .openapi('BusinessAnalyticsKpiRow');
 
@@ -801,14 +909,54 @@ export const BaKpiResponseSchema = z
     filters: z.object({
       machineType: z.string().nullable(),
       domain: z.string().nullable(),
+      lineId: z.string().nullable(),
+      machineId: z.string().nullable(),
       fromDate: z.string().nullable().optional(),
       toDate: z.string().nullable().optional(),
       fields: z.array(z.string()).nullable(),
+      includeSimulated: z.boolean(),
+    }),
+    pagination: z.object({
+      limit: z.number().int(),
+      offset: z.number().int(),
+      hasMore: z.boolean(),
+      nextOffset: z.number().int().nullable().openapi({ description: 'Offset of the next page; null on the last page.' }),
     }),
     rowCount: z.number().int(),
     rows: z.array(z.union([BaKpiRowSchema, z.record(z.string(), z.unknown())])),
   })
   .openapi('BaKpiResponse');
+
+/** Query parameters of GET /ba/kpi. Unknown parameters are ignored. */
+export const BaKpiQuerySchema = z.object({
+  machineType: z.string().max(48).optional().openapi({ description: 'Catalog type id.' }),
+  domain: z.enum(DOMAINS).optional(),
+  lineId: z.string().max(64).optional().openapi({ description: 'Production line.' }),
+  machineId: z.string().max(64).optional().openapi({ description: 'Machine identifier.' }),
+  fromDate: z.string().optional().openapi({ description: 'First UTC day, YYYY-MM-DD.' }),
+  toDate: z.string().optional().openapi({ description: 'Last UTC day, YYYY-MM-DD.' }),
+  source: z
+    .enum(['auto', 'postgres', 'live'])
+    .optional()
+    .openapi({
+      description:
+        'auto (default): PostgreSQL when it is configured, otherwise the in-memory ingest data. postgres: PostgreSQL only. live: the in-memory ingest data.',
+    }),
+  includeSimulated: z
+    .enum(['true', 'false'])
+    .optional()
+    .openapi({ description: 'true adds the rows of simulation runs, marked is_simulated. Default false.' }),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(5000)
+    .optional()
+    .openapi({ description: 'Rows per page, 1 to 5000 (default 500).' }),
+  offset: z.coerce.number().int().min(0).optional().openapi({ description: 'Rows to skip (default 0).' }),
+  fields: z.string().optional().openapi({ description: 'Comma-separated columns to return.' }),
+  format: z.enum(['json', 'csv']).optional(),
+});
 
 export function resolveValidationTier(
   headerVal: string | undefined,
@@ -1107,6 +1255,27 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
 
   registry.registerPath({
     method: 'get',
+    path: '/api/v1/ingest/quarantine',
+    tags: ['Ingestion & Edge Gateway'],
+    summary: 'List quarantined telemetry events (scope: read)',
+    description: `Events rejected by \`POST /api/v1/ingest/batch\` in permissive mode, newest first, with the reason code and the payload as received. With PostgreSQL configured the answer comes from the table \`ingest_quarantine\` (kept ${QUARANTINE_RETENTION_DAYS} days, at most ${QUARANTINE_MAX_ROWS.toLocaleString('en-US')} records); \`503\` when the query fails. Without a database it lists the latest ${QUARANTINE_MEMORY_MAX_RECORDS} records kept in memory by the ingest run, which are lost on restart. Filters: \`reason\`, \`since\`. Paging: \`limit\` (1 to ${QUARANTINE_MAX_LIMIT}, default ${QUARANTINE_DEFAULT_LIMIT}) and \`offset\`.`,
+    security: allAuthSecurity,
+    request: {
+      query: IngestQuarantineQuerySchema,
+    },
+    responses: {
+      200: {
+        description: 'Quarantined events',
+        content: { 'application/json': { schema: IngestQuarantineResponseSchema } },
+      },
+      400: { description: `Invalid query parameter (for example limit above ${QUARANTINE_MAX_LIMIT})`, content: { 'application/json': { schema: ApiErrorSchema } } },
+      401: { description: 'Unauthorized', content: { 'application/json': { schema: ApiErrorSchema } } },
+      503: { description: 'PostgreSQL is configured but the query failed', content: { 'application/json': { schema: ApiErrorSchema } } },
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
     path: '/api/v1/edge/config',
     tags: ['Ingestion & Edge Gateway'],
     summary: 'Edge gateway configuration sync (connections and settings)',
@@ -1250,7 +1419,7 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
     method: 'post',
     path: '/api/v1/connections/{id}/send-test-batch',
     tags: ['Plant Connections'],
-    summary: 'Dispatch live test envelope through ingest pipeline (scope: admin)',
+    summary: 'Check a test envelope against the ingestion rules without storing it (scope: admin)',
     security: allAuthSecurity,
     request: { params: z.object({ id: z.string() }) },
     responses: {
@@ -1449,18 +1618,10 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
     tags: ['Business Analytics (Grafana & Power BI)'],
     summary: 'Query daily OEE, energy (kWh) & gas volume (Nm3) KPIs (scope: read)',
     description:
-      'Power BI Web Connector & Grafana JSON/CSV feed. Supports `?machineType=<typeId>`, `?domain=<domain>`, `?fields=col1,col2,...`, and `?format=csv` (RFC 4180 formula-safe CSV) for Excel/Power BI direct import.',
+      'Power BI Web Connector & Grafana JSON/CSV feed: one row per machine and UTC day, real (not simulated) data only unless `includeSimulated=true`. Filters: `machineType`, `domain`, `lineId`, `machineId`, `fromDate`, `toDate`. Paging: `limit` (1 to 5000, default 500) and `offset`; the JSON answer reports `pagination.hasMore` and `nextOffset`. With PostgreSQL configured the answer always comes from PostgreSQL (`source=auto`): empty when it has no rows, `503` when the query fails. `?fields=col1,col2,...` projects columns and `?format=csv` returns RFC 4180 formula-safe CSV for Excel/Power BI direct import.',
     security: allAuthSecurity,
     request: {
-      query: z.object({
-        machineType: z.string().optional(),
-        domain: z.enum(DOMAINS).optional(),
-        fromDate: z.string().optional(),
-        toDate: z.string().optional(),
-        source: z.enum(['auto', 'postgres', 'live']).optional(),
-        fields: z.string().optional(),
-        format: z.enum(['json', 'csv']).optional(),
-      }),
+      query: BaKpiQuerySchema,
     },
     responses: {
       200: {
@@ -1470,7 +1631,9 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
           'text/csv': { schema: z.string() },
         },
       },
+      400: { description: 'Invalid query parameter (for example limit above 5000)', content: { 'application/json': { schema: ApiErrorSchema } } },
       401: { description: 'Unauthorized', content: { 'application/json': { schema: ApiErrorSchema } } },
+      503: { description: 'PostgreSQL is configured but the KPI query failed', content: { 'application/json': { schema: ApiErrorSchema } } },
     },
   });
 

@@ -9,7 +9,6 @@ import {
 import { isMetricsAuthRequired } from '../../config/runtimeEnv.ts';
 import { resolveSiteId } from '../../logger.ts';
 import { metricsRegistry } from '../../observability.ts';
-import { extractRequestCredential } from '../../security.ts';
 import { forwardAsyncErrors } from '../../utils/asyncRouter.ts';
 import { getRequestContext, resolveRequestLanguage } from '../requestInput.ts';
 import type { HttpContext } from '../context.ts';
@@ -18,7 +17,7 @@ export type PrometheusMetricsHandler = (req: Request, res: Response) => Promise<
 
 /** Prometheus OpenMetrics payload builder and scrape handler (optionally authenticated). */
 export function createPrometheusMetricsHandler(ctx: HttpContext): PrometheusMetricsHandler {
-  const { dbStore, runManager, connectionManager, authAuditManager } = ctx;
+  const { dbStore, runManager, connectionManager, requireScope } = ctx;
 
   const buildPrometheusMetricsText = async (): Promise<string> => {
     const storageHealth = await dbStore.getHealthStatus();
@@ -26,23 +25,23 @@ export function createPrometheusMetricsHandler(ctx: HttpContext): PrometheusMetr
     const features = latestSnap?.features ?? [];
     const activeConns = connectionManager.getPublicState().connections.length;
 
-    let oeePct = 100;
+    // Availability is weighted by the readings whose machine state is known; windows without any
+    // known state do not count (reporting 100 % for them would hide that the state is unmapped).
+    let knownStateSamples = 0;
+    let weightedAvailability = 0;
     let faultWindows = 0;
-    if (features.length > 0) {
-      let totalWindowSec = 0;
-      let totalFaultSec = 0;
-      for (const f of features) {
-        totalWindowSec += Math.max(60, f.window_minutes * 60);
-        totalFaultSec += Math.max(0, f.time_in_fault_sec);
-        if (f.fault_count > 0 || f.is_anomalous_window > 0) {
-          faultWindows += 1;
-        }
+    for (const f of features) {
+      if (f.availability_pct !== null && f.availability_pct !== undefined) {
+        const weight = Math.max(1, f.state_known_count ?? 1);
+        knownStateSamples += weight;
+        weightedAvailability += weight * f.availability_pct;
       }
-      oeePct =
-        totalWindowSec > 0
-          ? Number(Math.max(0, 100 * (1 - totalFaultSec / totalWindowSec)).toFixed(2))
-          : 100;
+      if (f.fault_count > 0 || f.is_anomalous_window > 0) {
+        faultWindows += 1;
+      }
     }
+    const oeePct =
+      knownStateSamples > 0 ? Number((weightedAvailability / knownStateSamples).toFixed(2)) : null;
 
     return metricsRegistry.renderPrometheusText({
       dbConnected: storageHealth.connected,
@@ -53,24 +52,21 @@ export function createPrometheusMetricsHandler(ctx: HttpContext): PrometheusMetr
     });
   };
 
+  // When protected, /metrics accepts the same credentials as the API read and edge routes:
+  // sessions, personal tokens (capped by the owner's current role) and the admin, read and edge
+  // machine keys. Unlike API routes it refuses anonymous scrapes even when API authentication is
+  // not enforced, because METRICS_AUTH_REQUIRED=true is an explicit request for a credential.
+  const metricsGuard = requireScope(['read', 'edge'], { credentialRequired: true });
+
   // Prometheus OpenMetrics scrape endpoint
   const servePrometheusMetrics = async (req: Request, res: Response) => {
     if (isMetricsAuthRequired()) {
-      const cred = extractRequestCredential(req);
-      const scope = connectionManager.resolveCredentialScope(cred);
-      const sessionUser = authAuditManager.resolveSessionToken(cred);
-      const managedTok = cred.startsWith('pat_live_')
-        ? authAuditManager.resolveApiToken(cred)
-        : null;
-      const managedAuthorized = Boolean(
-        managedTok?.authorized &&
-          managedTok.record &&
-          (managedTok.record.scopes.includes('read') || managedTok.record.scopes.includes('admin'))
-      );
-      if (!scope && !sessionUser && !managedAuthorized) {
-        res.status(401).json({ error: 'Authentication required for /metrics.' });
-        return;
-      }
+      // The guard either calls next() or answers 401/403 itself (which finishes the response).
+      const admitted = await new Promise<boolean>((resolve) => {
+        res.once('finish', () => resolve(false));
+        metricsGuard(req, res, () => resolve(true));
+      });
+      if (!admitted) return;
     }
     const payload = await buildPrometheusMetricsText();
     res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');

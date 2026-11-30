@@ -57,10 +57,10 @@ Open **Plant Connections** and set the network policy:
 
 Click **Save Network Policy**.
 
-A new installation contains three example connections (Siemens S7-1500 Line 01, Endress+Hauser
-Methane Skid and a power meter) with addresses that do not exist on your network. Disable or
-delete them from their row menu, otherwise the gateway tries to poll them and logs an error at
-every cycle.
+A new installation starts without connections. If you upgraded from an earlier version, the
+store may still contain three example connections (Siemens S7-1500 Line 01, Endress+Hauser
+Methane Skid and a power meter) with addresses that do not exist on your network: delete them
+from their row menu, otherwise the gateway tries to poll them and logs an error at every cycle.
 
 ## Register the connection
 

@@ -1,6 +1,6 @@
 ---
 source: data/bi-grafana-power-bi.md
-source_hash: a4cd8b3310c3
+source_hash: 37d09168e107
 ---
 # Grafana e Power BI
 
@@ -82,6 +82,7 @@ SELECT window_start AS time,
        vibration_p95 AS value
 FROM ml_machine_features
 WHERE $__timeFilter(window_start)
+  AND NOT is_simulated
   AND line_id = 'line-01'
 ORDER BY window_start;
 ```
@@ -153,9 +154,10 @@ come pannelli di Grafana.
 
 !!! warning "Stato macchina"
     Disponibilità e conteggio dei guasti dipendono dallo stato macchina inviato con ogni lettura.
-    I dati dell'edge gateway sono sempre `RUNNING`, quindi questi due indicatori mostrano 100 per
-    cento e zero guasti finché non si collega una sorgente che invia lo stato reale (vedi
-    [Panoramica](overview.md#limiti-da-conoscere-prima-di-iniziare)).
+    L'edge gateway lo invia solo per le connessioni con un tag associato a `state`; per le altre
+    lo stato è sconosciuto, la disponibilità è vuota (null) e i guasti restano a zero (vedi
+    [Panoramica](overview.md#limiti-da-conoscere-prima-di-iniziare)). Mostrare una
+    disponibilità vuota come "nessun dato", non come 0 o 100 per cento.
 
 **Disponibilità per macchina e giorno.** Quota del tempo monitorato non passata in guasto.
 
@@ -188,6 +190,7 @@ SELECT date_trunc('hour', window_start) AS hour, machine_id,
        ROUND(SUM((custom_metrics_json ->> 'parts_per_min')::numeric * window_minutes)) AS estimated_parts
 FROM ml_machine_features
 WHERE custom_metrics_json ? 'parts_per_min'
+  AND NOT is_simulated
 GROUP BY 1, 2
 ORDER BY 1, 2;
 ```
@@ -198,6 +201,7 @@ ORDER BY 1, 2;
 SELECT window_start, machine_id, temp_mean, temp_max, vibration_p95
 FROM ml_machine_features
 WHERE window_start >= now() - interval '7 days'
+  AND NOT is_simulated
 ORDER BY window_start, machine_id;
 ```
 

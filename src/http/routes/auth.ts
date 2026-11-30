@@ -1,5 +1,5 @@
 import type { Router } from 'express';
-import { ADMIN_FULL_POLICY, roleToApiScope } from '../../authAudit.ts';
+import { ADMIN_FULL_POLICY, RolePermissionsValidationError, roleToApiScope } from '../../authAudit.ts';
 import { logger } from '../../logger.ts';
 import { type ApiAuthScope, extractRequestCredential } from '../../security.ts';
 import { sanitizeCsvCell } from '../../utils/persistence.ts';
@@ -165,15 +165,6 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
 
   apiRouter.put('/roles/permissions', requireScope('admin', 'canManageUsers'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
-    const { sessionUser } = resolveActor(req);
-    if (sessionUser && sessionUser.role !== 'admin') {
-      res.status(403).json({
-        error: 'Only administrators can modify the role permissions matrix.',
-        tier,
-        requestId,
-      });
-      return;
-    }
     const matrixInput =
       req.body && typeof req.body === 'object' && 'matrix' in req.body
         ? req.body.matrix
@@ -186,8 +177,12 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
       });
       return;
     }
-    const updated = await authAuditManager.updateRolePermissions(matrixInput);
-    res.json(updated);
+    try {
+      res.json(await authAuditManager.updateRolePermissions(matrixInput));
+    } catch (err) {
+      if (!(err instanceof RolePermissionsValidationError)) throw err;
+      res.status(400).json({ error: err.message, tier, requestId });
+    }
   });
 
   apiRouter.get('/users', requireScope('admin', 'canManageUsers'), (_req, res) => {
@@ -196,15 +191,6 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
 
   apiRouter.post('/users', requireScope('admin', 'canManageUsers'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
-    const { sessionUser } = resolveActor(req);
-    if (sessionUser && sessionUser.role !== 'admin') {
-      res.status(403).json({
-        error: 'Only administrators can create user accounts.',
-        tier,
-        requestId,
-      });
-      return;
-    }
     try {
       const created = await authAuditManager.createUser({
         email: String(req.body?.email ?? ''),
@@ -224,15 +210,7 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
 
   apiRouter.patch('/users/:id', requireScope('admin', 'canManageUsers'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
-    const { actor, actorRole, sessionUser } = resolveActor(req);
-    if (sessionUser && sessionUser.role !== 'admin') {
-      res.status(403).json({
-        error: 'Only administrators can update user accounts.',
-        tier,
-        requestId,
-      });
-      return;
-    }
+    const { actor, actorRole } = resolveActor(req);
     let updated: Awaited<ReturnType<typeof authAuditManager.updateUser>>;
     try {
       updated = await authAuditManager.updateUser(
@@ -271,15 +249,7 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
 
   apiRouter.post('/tokens', keyRotateRateLimit, requireScope('admin', 'canManageUsers'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
-    const { actor, actorRole, sessionUser } = resolveActor(req);
-    if (sessionUser && sessionUser.role !== 'admin') {
-      res.status(403).json({
-        error: 'Only administrators can issue API keys.',
-        tier,
-        requestId,
-      });
-      return;
-    }
+    const { actor, actorRole } = resolveActor(req);
 
     try {
       const rawTtl = req.body?.ttlHours;
@@ -454,15 +424,7 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
 
   apiRouter.post('/tokens/:id/rotate', keyRotateRateLimit, requireScope('admin', 'canManageUsers'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
-    const { actor, actorRole, sessionUser } = resolveActor(req);
-    if (sessionUser && sessionUser.role !== 'admin') {
-      res.status(403).json({
-        error: 'Only administrators can rotate API keys.',
-        tier,
-        requestId,
-      });
-      return;
-    }
+    const { actor, actorRole } = resolveActor(req);
 
     const rotated = await authAuditManager.rotateApiToken(req.params.id, actor, {
       actorRole,
@@ -494,15 +456,7 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
 
   apiRouter.delete('/tokens/:id', requireScope('admin', 'canManageUsers'), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
-    const { actor, actorRole, sessionUser } = resolveActor(req);
-    if (sessionUser && sessionUser.role !== 'admin') {
-      res.status(403).json({
-        error: 'Only administrators can revoke API keys.',
-        tier,
-        requestId,
-      });
-      return;
-    }
+    const { actor, actorRole } = resolveActor(req);
 
     const revoked = await authAuditManager.revokeApiToken(
       req.params.id,
@@ -528,7 +482,7 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
   });
 
   // Audit log query & CSV export
-  apiRouter.get('/audit/logs', requireScope('read'), async (req, res) => {
+  apiRouter.get('/audit/logs', requireScope('read', { view: 'audit' }), async (req, res) => {
     const action = typeof req.query.action === 'string' ? req.query.action : undefined;
     const actor = typeof req.query.actor === 'string' ? req.query.actor : undefined;
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;

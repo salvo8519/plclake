@@ -26,7 +26,8 @@ Authorization has two layers, and both are checked by the server on every reques
 
 **Scopes** decide the kind of operation:
 
-- `read`: look at data, configuration, the catalog, alerts and the audit log;
+- `read`: look at data, configuration, the catalog and alerts, and the audit log for roles that
+  have its console view;
 - `edge`: send readings and download the connection list, nothing else;
 - `admin`: change things.
 
@@ -50,13 +51,16 @@ rules close the obvious escalation paths:
 - a personal API token never carries more than its owner holds now: when an owner is demoted,
   the key loses the admin scope and the old capabilities at once; when an owner is disabled,
   the key and the sessions are revoked;
+- `canManageUsers` belongs to the `admin` role only: the matrix refuses to grant it to
+  operators or viewers, because managing users includes issuing keys and editing the matrix;
 - rotating the admin machine key requires `canManageUsers` as well as `canWriteConfig`, since
   that key can manage users;
 - the last active administrator cannot be demoted or disabled;
 - a key requested for an unknown owner is refused, not assigned to an administrator.
 
-Machine keys are not tied to a person or a role: they are governed by their scope only. Give
-each integration the narrowest key it needs: `edge` for gateways, `read` for BI tools.
+Machine keys are not tied to a person or a role: they are governed by their scope only, except
+for the audit log, which only the `admin` machine key can read. Give each integration the
+narrowest key it needs: `edge` for gateways, `read` for BI tools.
 
 ## Credentials at rest
 
@@ -88,7 +92,7 @@ refuses insecure settings instead of falling back to convenient defaults.
 | Encryption key | `SECRETS_ENCRYPTION_KEY` is required. |
 | Demo accounts | Never created. |
 | Single sign-on headers | `TRUST_PROXY_AUTH_HEADERS=true` requires `TRUST_PROXY_AUTH_SECRET` (at least 32 characters); otherwise the platform does not start. |
-| `/metrics` | Requires a credential (a session, a machine key of any scope, or a personal key with scope `read` or `admin`), unless `METRICS_AUTH_REQUIRED=false` is set explicitly. |
+| `/metrics` | Requires a valid `read`, `edge` or `admin` credential (session, machine or environment key, personal key within its owner's role), unless `METRICS_AUTH_REQUIRED=false` is set explicitly. |
 | Database | When `DATABASE_URL` is set and the database cannot be reached, the platform retries and then stops; it never falls back to local files. This applies outside production too. |
 
 Outside production, authentication is off unless `API_ENFORCE_AUTH=true` or the strict mode of
@@ -160,13 +164,20 @@ anonymous requests refused as unauthenticated or aimed at unknown routes. The lo
 entries. It can be exported as CSV from the console or with `GET /api/v1/audit/logs`.
 Database administrators can edit the table: the log records activity, it is not tamper-proof.
 
+The log contains user e-mails and client addresses, so reading it needs the **Audit Log** view
+in the role matrix (for a personal API token, in its owner's role) or the `admin` machine key;
+the `read` and `edge` machine keys are refused. Passwords reset from the server with
+`admin-reset-password` are recorded with the actor `cli:admin-reset`.
+
 ## Limits
 
 - Sessions and rate-limit counters are kept in the memory of one process: a restart signs
   everyone out, and the platform runs as a single replica
   ([ADR 0007](../project/adr/0007-single-replica-in-memory-sessions.md)).
-- Listing users and API keys requires `canManageUsers`, but the audit log is readable with the
-  `read` scope, BI keys included.
+- By default the operator and viewer roles have the **Audit Log** view and therefore see user
+  e-mails and client addresses; remove the view from roles that must not see them.
+- Login sessions live in the server's memory, so a password reset from the server takes effect,
+  and ends the open sessions, only when the server restarts.
 - PLCLake is not certified to IEC 62443 or to any other security standard. Network
   segmentation, TLS certificates and the protection of the host stay with the operator; see
   the [disclaimer](../disclaimer.md).

@@ -1,6 +1,6 @@
 ---
 source: guides/deploy-on-premise.md
-source_hash: e72f3f11d56f
+source_hash: bb51bd88f9d9
 ---
 # Installazione on-premise
 
@@ -62,8 +62,9 @@ container dell'app si riavvia di continuo, `docker compose logs plclake` mostra 
 esempio una password più corta di 12 caratteri).
 
 Accedi all'indirizzo del sito con `AUTH_ADMIN_EMAIL` (predefinito `admin@plant.local`) e
-`AUTH_ADMIN_PASSWORD`. Poi crea un secondo amministratore in **Utenti**: il prodotto non ha una
-procedura di reimpostazione della password, e un secondo amministratore è la via per rientrare.
+`AUTH_ADMIN_PASSWORD`. Poi crea un secondo amministratore in **Utenti**, così una password persa non blocca mai
+l'accesso all'impianto; una password dimenticata si può anche reimpostare dal server, vedi
+[Reimpostare una password dal server](operations.md#reimpostare-una-password-dal-server).
 
 ## Impostazioni principali
 

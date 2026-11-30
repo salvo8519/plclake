@@ -921,3 +921,15 @@ def test_e11_hot_reload_applies_console_settings() -> None:
         finally:
             srv.shutdown()
             srv.server_close()
+
+
+def test_pinned_spool_cap_ignores_the_console() -> None:
+    """EDGE_SPOOL_MAX_MB set locally wins over the console, like EDGE_INGEST_URL."""
+    with tempfile.TemporaryDirectory() as tmp:
+        col = _http_collector(tmp, spool_max_pinned=True)
+        col.apply_console_settings({"spool_max_mb": 32})
+        assert col.spool.max_bytes == 64 * 1024 * 1024
+        assert "pinned" in col.settings_warnings["spool_max_mb"]
+        # Same value as the pin: nothing to report.
+        col.apply_console_settings({"spool_max_mb": 64})
+        assert "spool_max_mb" not in col.settings_warnings

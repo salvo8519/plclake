@@ -59,8 +59,9 @@ describe('Production fail-closed configuration', () => {
     expect(isApiAuthEnforced(true)).toBe(true);
   });
 
-  it('rejects a production boot without admin password or encryption key', () => {
-    expect(collectProductionConfigErrors({ NODE_ENV: 'production' })).toHaveLength(2);
+  it('rejects a production boot with a weak admin password or no encryption key', () => {
+    // No admin password: allowed at boot, required only to seed an empty installation.
+    expect(collectProductionConfigErrors({ NODE_ENV: 'production' })).toHaveLength(1);
     expect(
       collectProductionConfigErrors({
         NODE_ENV: 'production',
@@ -86,6 +87,18 @@ describe('Production fail-closed configuration', () => {
     });
     await expect(createApp({ rootDir: os.tmpdir(), mountFrontend: false })).rejects.toThrow(
       /insecure production configuration/
+    );
+  });
+
+  it('requires the admin password in production only to seed an empty installation', async () => {
+    restoreEnv = withEnv({
+      NODE_ENV: 'production',
+      AUTH_ADMIN_PASSWORD: undefined,
+      SECRETS_ENCRYPTION_KEY: STRONG_SECRET_KEY,
+    });
+    const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'plclake-seed-'));
+    await expect(createApp({ rootDir, mountFrontend: false })).rejects.toThrow(
+      /AUTH_ADMIN_PASSWORD is required in production to create the first accounts/
     );
   });
 
@@ -375,7 +388,8 @@ describe('Bounded ingestion state', () => {
       line_id: 'L-01',
       machine_type: 'siemens_s7_1500',
       state: 'RUNNING',
-      metrics: { temp_c: 55 },
+      // cycle_ms is the primary channel of the S7 type: required in every reading.
+      metrics: { temp_c: 55, cycle_ms: 900 },
     }));
 
     const result = manager.ingestExternalBatch(events, { windowMinutes: 60 });
@@ -390,7 +404,7 @@ describe('Bounded ingestion state', () => {
 
     // A late event for an already-evicted window must not be counted twice.
     const late = manager.ingestExternalBatch(
-      [{ ...events[0], event_id: 'evt-late-0', metrics: { temp_c: 60 } }],
+      [{ ...events[0], event_id: 'evt-late-0', metrics: { temp_c: 60, cycle_ms: 900 } }],
       { windowMinutes: 60 }
     );
     expect(late.accepted).toBe(1);

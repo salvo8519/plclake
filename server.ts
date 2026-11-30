@@ -176,6 +176,9 @@ export async function createApp(options: CreateAppOptions = {}) {
     // Let pending response `finish` hooks enqueue their audit writes first.
     await new Promise<void>((resolve) => setImmediate(resolve));
     await authAuditManager.flush();
+    // Feature windows and quarantine records queued by stopAllRuns() must reach PostgreSQL before
+    // the pool is closed, otherwise the last windows before a shutdown are lost.
+    await runManager.flush();
     await flushPendingWrites();
   };
 

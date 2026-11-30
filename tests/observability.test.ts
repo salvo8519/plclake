@@ -161,3 +161,15 @@ describe('Fascia C Observability, Structured Logging, Probes & Grafana Dashboard
     expect(healthRes.body.name).toBe(APP_NAME);
   });
 });
+
+describe('Availability gauge', () => {
+  it('omits the availability sample when no reading has a known machine state', async () => {
+    const { PlatformMetricsRegistry } = await import('../src/observability.ts');
+    const registry = new PlatformMetricsRegistry();
+    const base = { dbConnected: false, activeConnectionsCount: 0, featureRowsStored: 0, plantFaultWindows: 0 };
+    const unknown = registry.renderPrometheusText({ ...base, plantOeeAvailabilityPct: null });
+    expect(unknown).not.toMatch(/^telemetry_plant_oee_availability_pct\{/m);
+    const known = registry.renderPrometheusText({ ...base, plantOeeAvailabilityPct: 87.5 });
+    expect(known).toMatch(/^telemetry_plant_oee_availability_pct\{[^}]*\} 87\.5$/m);
+  });
+});

@@ -1,6 +1,6 @@
 ---
 source: concepts/security-model.md
-source_hash: d73d05cde05e
+source_hash: "7593092e7812"
 ---
 # Modello di sicurezza
 
@@ -31,7 +31,8 @@ L'autorizzazione ha due livelli, ed entrambi vengono verificati dal server a ogn
 
 Gli **scope** stabiliscono il tipo di operazione:
 
-- `read`: consultare dati, configurazione, catalogo, alert e registro di audit;
+- `read`: consultare dati, configurazione, catalogo e alert, e il registro di audit per i ruoli
+  che ne hanno la vista nella console;
 - `edge`: inviare letture e scaricare l'elenco delle connessioni, nient'altro;
 - `admin`: modificare.
 
@@ -56,14 +57,17 @@ chiudono le vie di escalation più evidenti:
 - un token API personale non porta mai più di quanto il titolare possiede in quel momento:
   se il titolare viene declassato, la chiave perde subito lo scope admin e le capacità del
   ruolo precedente; se il titolare viene disattivato, chiave e sessioni vengono revocate;
+- `canManageUsers` spetta solo al ruolo `admin`: la matrice rifiuta di concederlo a operatori o
+  visualizzatori, perché gestire gli utenti comprende l'emissione di chiavi e la modifica della
+  matrice;
 - la rotazione della chiave macchina admin richiede `canManageUsers` oltre a `canWriteConfig`,
   perché quella chiave può gestire gli utenti;
 - l'ultimo amministratore attivo non può essere declassato né disattivato;
 - una chiave richiesta per un titolare sconosciuto viene rifiutata, non assegnata a un
   amministratore.
 
-Le chiavi macchina non sono legate a una persona né a un ruolo: valgono solo per il loro scope.
-Date a ogni integrazione la chiave più ristretta che le serve: `edge` per i gateway, `read` per
+Le chiavi macchina non sono legate a una persona né a un ruolo: valgono solo per il loro scope,
+salvo per il registro di audit, che solo la chiave macchina `admin` può leggere. Date a ogni integrazione la chiave più ristretta che le serve: `edge` per i gateway, `read` per
 gli strumenti di BI.
 
 ## Credenziali a riposo
@@ -98,7 +102,7 @@ comodo.
 | Chiave di cifratura | `SECRETS_ENCRYPTION_KEY` è obbligatoria. |
 | Account demo | Mai creati. |
 | Header di single sign-on | `TRUST_PROXY_AUTH_HEADERS=true` richiede `TRUST_PROXY_AUTH_SECRET` (almeno 32 caratteri); altrimenti la piattaforma non si avvia. |
-| `/metrics` | Richiede una credenziale (una sessione, una chiave macchina di qualsiasi scope o una chiave personale con scope `read` o `admin`), salvo che `METRICS_AUTH_REQUIRED=false` sia impostata esplicitamente. |
+| `/metrics` | Richiede una credenziale valida `read`, `edge` o `admin` (sessione, chiave macchina o d'ambiente, chiave personale nei limiti del ruolo del titolare), salvo che `METRICS_AUTH_REQUIRED=false` sia impostata esplicitamente. |
 | Database | Se `DATABASE_URL` è impostata e il database non è raggiungibile, la piattaforma ritenta e poi si arresta; non ripiega mai sui file locali. Vale anche fuori produzione. |
 
 Fuori produzione l'autenticazione è disattivata salvo `API_ENFORCE_AUTH=true` o la modalità
@@ -174,13 +178,22 @@ ultime 2.000 voci. Si esporta in CSV dalla console o con `GET /api/v1/audit/logs
 amministratori del database possono modificare la tabella: il registro documenta l'attività,
 non è a prova di manomissione.
 
+Il registro contiene le e-mail degli utenti e gli indirizzi dei client, perciò per leggerlo
+serve la vista **Registro Audit** nella matrice dei ruoli (per un token API personale, nel ruolo
+del titolare) oppure la chiave macchina `admin`; le chiavi macchina `read` ed `edge` vengono
+rifiutate. Le password reimpostate dal server con `admin-reset-password` vengono registrate con
+l'attore `cli:admin-reset`.
+
 ## Limiti
 
 - Sessioni e contatori dei limiti di frequenza sono tenuti nella memoria di un solo processo:
   un riavvio disconnette tutti, e la piattaforma gira in una sola replica
   ([ADR 0007](https://salvo8519.github.io/plclake/project/adr/0007-single-replica-in-memory-sessions/)).
-- L'elenco di utenti e chiavi API richiede `canManageUsers`, ma il registro di audit è
-  leggibile con lo scope `read`, chiavi BI comprese.
+- Per impostazione predefinita i ruoli operator e viewer hanno la vista **Registro Audit** e
+  vedono quindi e-mail degli utenti e indirizzi dei client; togliete la vista ai ruoli che non
+  devono vederli.
+- Le sessioni di login vivono nella memoria del server, quindi una password reimpostata dal
+  server ha effetto, e chiude le sessioni aperte, solo al riavvio del server.
 - PLCLake non è certificato secondo la IEC 62443 né secondo altre norme di sicurezza.
   Segmentazione della rete, certificati TLS e protezione dell'host restano a carico di chi
   gestisce l'impianto; vedi le [avvertenze](../disclaimer.md).

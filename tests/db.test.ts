@@ -19,6 +19,10 @@ function createMockPool() {
         stateMap.set(String(values?.[0]), JSON.parse(String(values?.[1])));
         return { rows: [], rowCount: 1, command: 'INSERT', oid: 0, fields: [] };
       }
+      if (normalized.startsWith('INSERT INTO ML_MACHINE_FEATURES')) {
+        // One row per 43 parameters (see FEATURE_COLUMNS in src/db.ts).
+        return { rows: [], rowCount: (values?.length ?? 0) / 43, command: 'INSERT', oid: 0, fields: [] };
+      }
       if (normalized.startsWith('SELECT PAYLOAD_JSON FROM CONTROL_PLANE_STATE')) {
         const key = String(values?.[0]);
         const found = stateMap.get(key);
@@ -103,11 +107,11 @@ const SAMPLE_FEATURE_ROW: MlFeatureRow = {
   secondary_metric_mean: 14.8,
   temp_mean: 22.8,
   temp_max: 24.1,
-  vibration_mean: 0,
-  vibration_p95: 0,
-  vibration_max: 0,
-  cycle_ms_mean: 0,
-  cycle_ms_std: 0,
+  vibration_mean: null,
+  vibration_p95: null,
+  vibration_max: null,
+  cycle_ms_mean: null,
+  cycle_ms_std: null,
   error_count: 0,
   fault_count: 0,
   degraded_count: 0,
@@ -154,7 +158,10 @@ describe('PostgreSQL DatabaseStore Adapter', () => {
     expect(written).toBe(1);
     const upsertCall = calls.find((c) => c.text.includes('INSERT INTO ml_machine_features'));
     expect(upsertCall).toBeDefined();
-    expect(upsertCall?.values?.length).toBe(35);
+    expect(upsertCall?.values?.length).toBe(43);
+    // A gas meter sends no vibration or cycle time: stored as NULL, never as 0.
+    expect(upsertCall?.values?.slice(19, 24)).toEqual([null, null, null, null, null]);
+    expect(calls.some((c) => c.text.includes('ALTER COLUMN vibration_mean DROP NOT NULL'))).toBe(true);
 
     // Parameterized BA view query (blocks invalid date injection)
     const rows = await store.queryBaKpiDaily({

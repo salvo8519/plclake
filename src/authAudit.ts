@@ -17,6 +17,13 @@ import {
   PROXY_AUTH_SECRET_HEADER,
 } from './config/runtimeEnv.ts';
 import { MIN_USER_PASSWORD_LENGTH } from './config/passwordPolicy.ts';
+import {
+  ADMIN_FULL_POLICY,
+  ALL_APP_VIEWS,
+  DEFAULT_ROLE_PERMISSIONS,
+  findForbiddenGrants,
+  findForbiddenViews,
+} from './config/rolePolicy.ts';
 import { logger } from './logger.ts';
 import { LoginThrottle } from './loginThrottle.ts';
 import { atomicWriteJson } from './utils/persistence.ts';
@@ -40,49 +47,9 @@ import type {
   UserRole,
 } from './types/pipeline.ts';
 
-export const ALL_APP_VIEWS: AppViewId[] = [
-  'workbench',
-  'fleet',
-  'connections',
-  'plc_catalog',
-  'job_config',
-  'notifications',
-  'users',
-  'roles',
-  'tokens',
-  'audit',
-];
+export { ADMIN_FULL_POLICY, ALL_APP_VIEWS, DEFAULT_ROLE_PERMISSIONS };
 
 const VALID_VIEW_SET = new Set<string>(ALL_APP_VIEWS);
-
-export const ADMIN_FULL_POLICY: RolePermissionPolicy = {
-  allowedViews: [...ALL_APP_VIEWS],
-  canControlSimulation: true,
-  canWriteConfig: true,
-  canManageAlerts: true,
-  canManageUsers: true,
-};
-
-export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
-  admin: {
-    ...ADMIN_FULL_POLICY,
-    allowedViews: [...ALL_APP_VIEWS],
-  },
-  operator: {
-    allowedViews: ['workbench', 'fleet', 'connections', 'plc_catalog', 'notifications', 'audit'],
-    canControlSimulation: true,
-    canWriteConfig: false,
-    canManageAlerts: true,
-    canManageUsers: false,
-  },
-  viewer: {
-    allowedViews: ['workbench', 'fleet', 'plc_catalog', 'audit'],
-    canControlSimulation: false,
-    canWriteConfig: false,
-    canManageAlerts: false,
-    canManageUsers: false,
-  },
-};
 
 function clonePolicy(p: RolePermissionPolicy): RolePermissionPolicy {
   return {
@@ -120,6 +87,58 @@ function sanitizeRolePolicy(
     canManageUsers:
       typeof input.canManageUsers === 'boolean' ? input.canManageUsers : fallback.canManageUsers,
   };
+}
+
+/** A submitted role matrix that breaks a matrix rule (reported to the caller as HTTP 400). */
+export class RolePermissionsValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RolePermissionsValidationError';
+  }
+}
+
+/**
+ * Rejects a matrix patch that grants an admin-only capability (canManageUsers) to operator or
+ * viewer. The server would deny those routes to a non-admin anyway; refusing the grant keeps the
+ * matrix truthful instead of showing a permission that has no effect.
+ */
+function assertNoForbiddenGrants(patch: Partial<Record<UserRole, Partial<RolePermissionPolicy>>>): void {
+  for (const role of ['operator', 'viewer'] as const) {
+    const policy = patch[role];
+    if (!policy || typeof policy !== 'object') continue;
+    const forbiddenViews = findForbiddenViews(role, policy);
+    if (forbiddenViews.length > 0) {
+      throw new RolePermissionsValidationError(
+        `Views ${forbiddenViews.join(', ')} are reserved to the admin role (requested for '${role}'): ` +
+          'their operations require user-management rights.'
+      );
+    }
+    const forbidden = findForbiddenGrants(role, policy);
+    if (forbidden.length > 0) {
+      throw new RolePermissionsValidationError(
+        `${forbidden.join(', ')} can only be granted to the admin role (requested for '${role}'): ` +
+          'user management includes issuing API keys and editing this matrix. ' +
+          'Assign the admin role to accounts that must manage users.'
+      );
+    }
+  }
+}
+
+/** Drops admin-only grants from a stored non-admin policy, logging each one it removes. */
+function dropForbiddenGrants(role: 'operator' | 'viewer', policy: RolePermissionPolicy): RolePermissionPolicy {
+  const forbidden = findForbiddenGrants(role, policy);
+  const forbiddenViews = findForbiddenViews(role, policy);
+  if (forbidden.length === 0 && forbiddenViews.length === 0) return policy;
+  const removed = [...forbidden, ...forbiddenViews.map((view) => `view:${view}`)];
+  logger.warn('security', `Stored role matrix granted ${removed.join(', ')} to '${role}': grant removed`, {
+    event: 'auth.role_matrix_sanitized',
+    role,
+    removed,
+  });
+  const sanitized = clonePolicy(policy);
+  for (const key of forbidden) sanitized[key] = false;
+  sanitized.allowedViews = sanitized.allowedViews.filter((view) => !forbiddenViews.includes(view));
+  return sanitized;
 }
 
 interface StoredUserAccount extends UserAccountPublic {
@@ -322,21 +341,25 @@ export class AuthAuditManager {
     return this.secretEventBus.subscribe(listener);
   }
 
-  async init(): Promise<void> {
+  /**
+   * Loads users, audit trail, role matrix and API tokens from the state store.
+   * `seedIfEmpty: false` is for maintenance tools (admin CLI) that must never create accounts.
+   */
+  async init(options: { seedIfEmpty?: boolean } = {}): Promise<void> {
     this.masterKey = await resolveSecretsMasterKey(this.rootDir);
     await this.loadUsers();
     await this.loadAuditLogs();
     await this.loadRolePermissions();
     await this.loadApiTokens();
 
-    if (this.users.length === 0) {
+    if (this.users.length === 0 && options.seedIfEmpty !== false) {
       await this.seedBuiltInUsers();
     }
   }
 
   /**
-   * First-boot accounts. Production requires AUTH_ADMIN_PASSWORD (validated at boot) and never
-   * seeds demo users. Outside production, missing passwords are generated randomly and written
+   * First-boot accounts. Production requires AUTH_ADMIN_PASSWORD here, on an empty installation
+   * only (its length is validated at boot), and never seeds demo users. Outside production, missing passwords are generated randomly and written
    * once to an owner-only file instead of being logged or hard-coded.
    */
   private async seedBuiltInUsers(): Promise<void> {
@@ -346,7 +369,9 @@ export class AuthAuditManager {
       const fromEnv = process.env[envName];
       if (fromEnv) return fromEnv;
       if (isProductionRuntime()) {
-        throw new Error(`${envName} is required in production.`);
+        throw new Error(
+          `${envName} is required in production to create the first accounts of an empty installation.`
+        );
       }
       const random = crypto.randomBytes(18).toString('base64url');
       generated.push(`${email}  ${random}`);
@@ -408,40 +433,61 @@ export class AuthAuditManager {
   }
 
   private async loadUsers(): Promise<void> {
-    let loaded: StoredUserAccount[] | null = null;
-    try {
-      if (this.dbStore?.isPostgresActive()) {
-        loaded = await this.dbStore.getState<StoredUserAccount[]>('auth_users');
-      }
-    } catch {
-      // Fallback to local file
-    }
-    if (!loaded) {
-      try {
-        const raw = await fs.readFile(this.usersFile, 'utf-8');
-        const parsed = JSON.parse(raw) as StoredUserAccount[];
-        if (Array.isArray(parsed)) loaded = parsed;
-      } catch {
-        // Fresh workspace
-      }
-    }
+    let loaded = await this.loadMirroredState<StoredUserAccount[]>('auth_users', this.usersFile);
+    if (!Array.isArray(loaded)) loaded = null;
     if (Array.isArray(loaded) && loaded.length > 0) {
       this.users = loaded;
     }
   }
 
   private async persistUsers(): Promise<void> {
-    try {
-      if (this.dbStore?.isPostgresActive()) {
-        await this.dbStore.saveState('auth_users', this.users);
+    await this.persistMirroredState('auth_users', this.usersFile, this.users, 0o600);
+  }
+
+  /**
+   * Reads a state document from PostgreSQL when it is active, else from its local file. A
+   * failed database read is logged (the local file may be older than the database) instead of
+   * being ignored; a missing or unreadable file means a fresh workspace.
+   */
+  private async loadMirroredState<T>(key: string, file: string): Promise<T | null> {
+    if (this.dbStore?.isPostgresActive()) {
+      try {
+        const stored = await this.dbStore.getState<T>(key);
+        if (stored) return stored;
+      } catch (err) {
+        logger.error('database', `Reading ${key} from PostgreSQL failed: using the local file`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
-    } catch {
-      // Mirror to local atomic file
     }
     try {
-      await atomicWriteJson(this.usersFile, this.users, true, 0o600);
+      return JSON.parse(await fs.readFile(file, 'utf-8')) as T;
     } catch {
-      // Non-fatal in ephemeral containers
+      return null;
+    }
+  }
+
+  /**
+   * Writes a state document to PostgreSQL when it is active and mirrors it to its local file.
+   * A failed write is logged: with PostgreSQL active the change is otherwise lost at the next
+   * restart, which reads the database.
+   */
+  private async persistMirroredState(key: string, file: string, payload: unknown, mode?: number): Promise<void> {
+    if (this.dbStore?.isPostgresActive()) {
+      try {
+        await this.dbStore.saveState(key, payload);
+      } catch (err) {
+        logger.error('database', `Saving ${key} to PostgreSQL failed: the change is not durable`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+    try {
+      await atomicWriteJson(file, payload, true, mode);
+    } catch (err) {
+      logger.warn('database', `Writing the local copy of ${key} failed`, {
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
   }
 
@@ -487,33 +533,20 @@ export class AuthAuditManager {
   }
 
   private async loadRolePermissions(): Promise<void> {
-    let loaded: { matrix?: Partial<RolePermissionsMatrix>; updatedAt?: string } | null = null;
-    try {
-      if (this.dbStore?.isPostgresActive()) {
-        loaded = await this.dbStore.getState<{
-          matrix?: Partial<RolePermissionsMatrix>;
-          updatedAt?: string;
-        }>('role_permissions');
-      }
-    } catch {
-      // Fallback to file
-    }
-    if (!loaded) {
-      try {
-        const raw = await fs.readFile(this.rolePermissionsFile, 'utf-8');
-        loaded = JSON.parse(raw) as {
-          matrix?: Partial<RolePermissionsMatrix>;
-          updatedAt?: string;
-        };
-      } catch {
-        // Use defaults
-      }
-    }
+    const loaded = await this.loadMirroredState<{
+      matrix?: Partial<RolePermissionsMatrix>;
+      updatedAt?: string;
+    }>('role_permissions', this.rolePermissionsFile);
     if (loaded?.matrix) {
+      // Matrices saved by earlier versions may grant canManageUsers to a non-admin role: that
+      // grant never had an effect on the user routes and is now invalid, so it is dropped.
       this.rolePermissions = {
         admin: clonePolicy(ADMIN_FULL_POLICY),
-        operator: sanitizeRolePolicy(loaded.matrix.operator, DEFAULT_ROLE_PERMISSIONS.operator),
-        viewer: sanitizeRolePolicy(loaded.matrix.viewer, DEFAULT_ROLE_PERMISSIONS.viewer),
+        operator: dropForbiddenGrants(
+          'operator',
+          sanitizeRolePolicy(loaded.matrix.operator, DEFAULT_ROLE_PERMISSIONS.operator)
+        ),
+        viewer: dropForbiddenGrants('viewer', sanitizeRolePolicy(loaded.matrix.viewer, DEFAULT_ROLE_PERMISSIONS.viewer)),
       };
       if (loaded.updatedAt) {
         this.rolePermissionsUpdatedAt = loaded.updatedAt;
@@ -526,18 +559,7 @@ export class AuthAuditManager {
       matrix: this.getRolePermissions().matrix,
       updatedAt: this.rolePermissionsUpdatedAt,
     };
-    try {
-      if (this.dbStore?.isPostgresActive()) {
-        await this.dbStore.saveState('role_permissions', payload);
-      }
-    } catch {
-      // Fallback to file
-    }
-    try {
-      await atomicWriteJson(this.rolePermissionsFile, payload, true);
-    } catch {
-      // Non-fatal in ephemeral containers
-    }
+    await this.persistMirroredState('role_permissions', this.rolePermissionsFile, payload);
   }
 
   getRolePermissions(): RolePermissionsResponse {
@@ -560,6 +582,7 @@ export class AuthAuditManager {
   async updateRolePermissions(
     patch: Partial<Record<UserRole, Partial<RolePermissionPolicy>>>
   ): Promise<RolePermissionsResponse> {
+    assertNoForbiddenGrants(patch);
     this.rolePermissions = {
       admin: clonePolicy(ADMIN_FULL_POLICY),
       operator: sanitizeRolePolicy(patch.operator, this.rolePermissions.operator),
@@ -685,6 +708,34 @@ export class AuthAuditManager {
     }
 
     return toPublicUser(target);
+  }
+
+  /**
+   * Out-of-band password reset (admin CLI): sets a new password, re-activates a disabled account,
+   * ends its sessions in this process and records an audit entry. Returns null for an unknown
+   * email. Tokens revoked when the account was disabled stay revoked.
+   */
+  async resetPassword(
+    emailInput: string,
+    password: string,
+    context: { actor: string; actorRole: string; requestId: string }
+  ): Promise<{ user: UserAccountPublic; reactivated: boolean } | null> {
+    const email = emailInput.trim().toLowerCase();
+    const target = this.users.find((u) => u.email === email);
+    if (!target) return null;
+    const reactivated = !target.active;
+    const user = await this.updateUser(target.id, { password, ...(reactivated ? { active: true } : {}) }, context);
+    if (!user) return null;
+    await this.recordAudit({
+      actor: context.actor,
+      actorRole: context.actorRole,
+      action: 'user.password_reset',
+      resource: `user:${user.id}`,
+      status: 'ok',
+      requestId: context.requestId,
+      details: { email: user.email, role: user.role, reactivated },
+    });
+    return { user, reactivated };
   }
 
   private readonly loginThrottle = new LoginThrottle();

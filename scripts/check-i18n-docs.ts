@@ -5,10 +5,12 @@
  * - OpenAPI: EN/IT summary for every operation; static specs in docs/_shared/api equal to
  *   the generated ones (never regenerated here: the check must fail, not repair);
  * - generated reference sections current, every environment variable read by the code
- *   listed in its .env.example (scripts/gen-reference.ts);
+ *   listed and described in its .env.example (scripts/gen-reference.ts);
  * - site structure: nav and pages agree, EN/IT parity outside project/ (i18n/it.yaml);
  * - translation freshness: each Italian page carries the source_hash of its current English
- *   source (skip with --skip-translation-freshness, used by CI for the translation-pending label);
+ *   source, and each Italian description of i18n/it.yaml the hash of its current English text in
+ *   i18n/it.descriptions.lock.json (skip both with --skip-translation-freshness, used by CI for
+ *   the translation-pending label);
  * - relative links in pages and READMEs; README badges in sync with the code.
  */
 import fs from 'node:fs';
@@ -247,9 +249,15 @@ function checkTranslationFreshness(cfg: ItalianConfig) {
   }
 }
 
-/** Generated reference sections are current; every variable read by the code is documented. */
-function checkGeneratedSections() {
-  for (const message of runGenerators('check')) fail('docs:generated', message);
+/**
+ * Generated reference sections are current; every variable read by the code is documented;
+ * Italian descriptions match the English text they were reviewed against (skipped with the
+ * translation freshness check).
+ */
+function checkGeneratedSections(skipFreshness: boolean) {
+  for (const message of runGenerators('check', { skipDescriptionFreshness: skipFreshness })) {
+    fail('docs:generated', message);
+  }
 }
 
 /**
@@ -369,7 +377,7 @@ function main() {
   checkLocales();
   checkOpenApiTranslations();
   checkOpenApiStaticDrift();
-  checkGeneratedSections();
+  checkGeneratedSections(skipFreshness);
   checkDocsStructure(cfg);
   if (!skipFreshness) checkTranslationFreshness(cfg);
   checkMarkdownLinks();

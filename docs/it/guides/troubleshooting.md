@@ -1,6 +1,6 @@
 ---
 source: guides/troubleshooting.md
-source_hash: 5df6386f56bf
+source_hash: 9bd74929490e
 ---
 # Risoluzione dei problemi
 
@@ -121,13 +121,16 @@ attivo riceve il ruolo `viewer`.
 **Sintomo.** Il log del gateway mostra `Ingest returned HTTP 401` (o 403) e `Config auto-sync
 skipped`; `remaining_spool` cresce. Le letture restano nello spool.
 
-**Causa.** 401: `EDGE_GATEWAY_TOKEN` è vuota, scritta male, scaduta o revocata, oppure una
-chiave macchina è stata ruotata dopo l'installazione del gateway. 403: la chiave non ha lo scope
-`edge`.
+**Causa.** 401: `EDGE_GATEWAY_TOKEN` manca, è scritta male, scaduta o revocata, oppure una
+chiave macchina è stata ruotata dopo l'installazione del gateway. La variabile manca quando il
+bundle è stato generato mentre la piattaforma non richiedeva una chiave e l'autenticazione è
+stata attivata dopo (per esempio passando la piattaforma in produzione). 403: la chiave non ha
+lo scope `edge`.
 
-**Rimedio.** Inserisci in `edge-gateway.env` una chiave valida con lo scope `edge` e riavvia il
-gateway con `docker compose -f docker-compose.onprem.yml up -d`. Le letture accumulate vengono
-poi consegnate.
+**Rimedio.** Inserisci in `edge-gateway.env` una chiave valida con lo scope `edge`
+(`EDGE_GATEWAY_TOKEN='...'`) e riavvia il gateway con
+`docker compose -f docker-compose.onprem.yml up -d`. Le letture accumulate vengono poi
+consegnate.
 
 ### L'edge gateway non raggiunge la piattaforma
 
@@ -139,8 +142,10 @@ sull'host del gateway, un firewall blocca la porta, oppure il certificato della 
 `/api/v1/ingest/batch`.
 
 **Rimedio.** Dall'host del gateway deve funzionare `curl -fsS <piattaforma>/api/v1/health`.
-Correggi **Target API Batch Ingest** nella console, oppure `EDGE_INGEST_URL` in
-`edge-gateway.env` se è fissato lì. Per una CA interna imposta `SSL_CERT_FILE` (vedi
+Un gateway installato dal bundle ha l'URL fissato: correggi `EDGE_INGEST_URL` (ed
+`EDGE_CONFIG_URL`) in `edge-gateway.env` sull'host del gateway, poi esegui
+`docker compose -f docker-compose.onprem.yml up -d`. Senza URL fissato, correggi **Target API
+Batch Ingest** nella console. Per una CA interna imposta `SSL_CERT_FILE` (vedi
 [Edge gateway](edge-gateway.md#indirizzo-della-piattaforma-e-chiave-del-gateway)). Il percorso
 senza versione `/api/ingest/batch` funziona ancora ma è deprecato, con data di fine al 31
 dicembre 2026.
@@ -149,12 +154,15 @@ dicembre 2026.
 
 **Causa.** Il gateway non ha applicato un'impostazione della console. Il caso più frequente:
 `ingest_api_url ... ignored: the ingest URL is pinned locally by --ingest-url/EDGE_INGEST_URL`.
-Il bundle imposta `EDGE_INGEST_URL`, quindi il gateway mantiene quell'URL. Altri avvisi segnalano
-uno schema di URL non supportato, un passaggio da HTTPS a HTTP in chiaro (rifiutato per
-proteggere la chiave) o un valore non valido.
+Il bundle imposta `EDGE_INGEST_URL`, quindi il gateway mantiene quell'URL. `sync_interval_sec ...
+ignored: the sync interval is pinned locally` compare quando `EDGE_CONFIG_SYNC_SEC` è impostata
+e il documento di configurazione porta un altro intervallo. Altri avvisi segnalano uno schema di
+URL non supportato, un passaggio da HTTPS a HTTP in chiaro (rifiutato per proteggere la chiave)
+o un valore non valido.
 
-**Rimedio.** Togli `EDGE_INGEST_URL` da `edge-gateway.env` e riavvia il gateway perché segua la
-console, oppure imposta lo stesso URL in entrambi i posti.
+**Rimedio.** Per spostare il gateway sul nuovo URL, scrivilo in `EDGE_INGEST_URL` in
+`edge-gateway.env` ed esegui `docker compose -f docker-compose.onprem.yml up -d`. Per seguire
+invece la console, togli la riga ed esegui lo stesso comando.
 
 ### Le letture finiscono in quarantena
 
@@ -165,10 +173,23 @@ Quarantena** di **Simulazione Live** mostra le letture con un motivo.
 
 | Motivo | Causa | Rimedio |
 | --- | --- | --- |
-| `invalid_or_out_of_range_temp` | La lettura non ha `temp_c`, oppure è fuori dall'intervallo da -50 a 250 °C | Associa a `temp_c` una temperatura del dispositivo e controlla il fattore di scala |
+| `invalid_or_out_of_range_temp` | La lettura contiene `temp_c` fuori dall'intervallo da -50 a 250 °C, oppure non numerico (`temp_c` è facoltativo) | Controlla il fattore di scala della mappatura della temperatura, oppure togli la mappatura se il dispositivo non ha temperatura |
+| `missing_primary_metric` | Alla lettura manca la misura principale del suo tipo di macchina | Associa la misura principale del tipo di macchina (vedi [Tipi di PLC](../reference/plc-types.md)) e controlla il tipo di macchina della connessione |
 | `timestamp_in_future` | L'ora dell'evento è avanti di oltre 5 minuti rispetto all'orologio del server | Sincronizza gli orologi di gateway, dispositivi e server (NTP) |
-| `missing_or_invalid_envelope` | ID macchina, timestamp o stato mancanti o non validi | Controlla la connessione; con il gateway non dovrebbe succedere |
+| `missing_or_invalid_envelope` | ID macchina o timestamp mancanti, oppure uno stato che non è uno stato macchina | Controlla la connessione; con il gateway non dovrebbe succedere |
 | `invalid_primary_metric` | La misura principale del tipo di macchina è negativa o non numerica | Controlla mappatura e scala della misura principale |
+
+### La disponibilità non ha dati, o lo stato è sconosciuto
+
+**Sintomo.** Le letture arrivano, ma disponibilità e guasti della macchina restano vuoti; oppure
+`invalid_values` nel log del gateway mostra `no state mapped to value ...; state left unknown`.
+
+**Causa.** Il gateway invia uno stato macchina solo quando un tag lo fornisce. La connessione
+non ha una voce con destinazione `state`, oppure il valore letto non è nella sua mappa dei
+valori.
+
+**Rimedio.** Aggiungi o correggi la voce `state` della connessione e la sua mappa dei valori,
+vedi [Stato macchina e codice di errore](edge-gateway.md#stato-macchina-e-codice-di-errore).
 
 ### Le letture finiscono fra le dead letter
 
@@ -205,7 +226,7 @@ o 4096 MB) o `EDGE_SPOOL_MAX_MB`, e controlla lo spazio su disco dell'host del g
 
 | Messaggio | Causa e rimedio |
 | --- | --- |
-| `auth_mode x509-cert requires EDGE_OPCUA_CERT_PATH and EDGE_OPCUA_KEY_PATH` | Imposta certificato e chiave del client e montali nel container |
+| `auth_mode x509-cert requires EDGE_OPCUA_CERT_PATH and EDGE_OPCUA_KEY_PATH` | Metti certificato e chiave del client nella cartella `certs` del bundle e imposta entrambi i percorsi, per tutto il gateway o solo per questa connessione ([credenziali per connessione](edge-gateway.md#credenziali-per-una-sola-connessione)) |
 | `auth_mode x509-cert requires EDGE_OPCUA_SERVER_CERT_PATH ...` | Esporta il certificato del server del PLC e imposta il suo percorso, perché il gateway possa fissarlo |
 | `secure connect failed with the pinned server certificate ...` | Il PLC presenta un altro certificato (rinnovato, o risponde un altro dispositivo), oppure non è raggiungibile. Esporta il certificato attuale e sostituisci il file |
 | `auth_mode username-password requires EDGE_OPCUA_USERNAME` | Imposta nome utente e password in `edge-gateway.env` |
