@@ -1234,12 +1234,6 @@ def run_once(args: argparse.Namespace) -> dict[str, Any]:
     if args.compact:
         parquet_files = compact_parquet_partitions(args.out_dir, compression=args.compression)
 
-    pruned_segments = prune_expired_segments(
-        args.segments_dir,
-        next_ckpt.processed_segments,
-        retention_hours=args.local_segment_retention_hours,
-    )
-
     s3_prefix = None
     if args.upload_s3:
         s3_prefix = upload_artifacts_to_s3(
@@ -1248,8 +1242,6 @@ def run_once(args: argparse.Namespace) -> dict[str, Any]:
             quarantine_file=args.quarantine_file,
             dataset_version=args.dataset_version,
         )
-
-    save_checkpoint(args.checkpoint_file, next_ckpt)
 
     finished_at = datetime.now(UTC)
     if args.write_postgres:
@@ -1268,6 +1260,17 @@ def run_once(args: argparse.Namespace) -> dict[str, Any]:
             s3_prefix=s3_prefix,
             simulated=args.mark_simulated,
         )
+
+    # The checkpoint moves forward only once every output of the run is durable (Parquet,
+    # object store, PostgreSQL). Saved earlier, a failed upload or database write would leave
+    # the new readings marked as processed and they would never reach the feature mart.
+    save_checkpoint(args.checkpoint_file, next_ckpt)
+    # Rotated segments are deleted only after the checkpoint that records them as processed.
+    pruned_segments = prune_expired_segments(
+        args.segments_dir,
+        next_ckpt.processed_segments,
+        retention_hours=args.local_segment_retention_hours,
+    )
 
     summary = {
         "new_raw_lines": ingestion.total_raw_lines,

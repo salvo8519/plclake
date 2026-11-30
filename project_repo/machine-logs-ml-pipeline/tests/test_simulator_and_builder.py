@@ -266,3 +266,67 @@ def test_multi_domain_envelope_and_duckdb_compaction(tmp_path: Path) -> None:
     gas_df = pd.read_parquet(gas_dir / "part-compacted-00000.parquet")
     assert len(gas_df) == 2
     assert set(gas_df["primary_metric_name"]) == {"flow_nm3_h"}
+
+
+def test_checkpoint_does_not_advance_when_the_database_write_fails(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A failed PostgreSQL write must leave the readings unprocessed so the next run retries them."""
+    import argparse
+
+    import pytest
+    from dataset_builder import build_dataset
+
+    log_file = tmp_path / "telemetry.jsonl"
+    base_ts = datetime(2026, 1, 15, 10, 0, 0, tzinfo=UTC)
+    log_file.write_text(
+        json.dumps(
+            {
+                "event_id": "evt-ckpt-1",
+                "timestamp": base_ts.isoformat(),
+                "machine_id": "M-01",
+                "line_id": "line-01",
+                "machine_type": "plc-controller",
+                "state": "RUNNING",
+                "temp_c": 55.0,
+                "vibration_mm_s": 1.2,
+                "cycle_ms": 900,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    checkpoint_file = tmp_path / "state" / "checkpoint.json"
+    args = argparse.Namespace(
+        log_file=log_file,
+        segments_dir=tmp_path / "segments",
+        quarantine_file=tmp_path / "quarantine.jsonl",
+        checkpoint_file=checkpoint_file,
+        out_dir=tmp_path / "out",
+        contract_file=None,
+        expected_sample_sec=5.0,
+        window_minutes=5,
+        horizon_windows=1,
+        dataset_version="v-test",
+        partition_layout="domain/dt",
+        compression="zstd",
+        compact=False,
+        upload_s3=False,
+        write_postgres=True,
+        mark_simulated=False,
+        watermark_lookback_minutes=10,
+        local_segment_retention_hours=48,
+    )
+
+    def failing_write(**_kwargs: object) -> None:
+        raise ConnectionError("database unavailable")
+
+    monkeypatch.setattr(build_dataset, "write_to_postgres", failing_write)
+    with pytest.raises(ConnectionError):
+        build_dataset.run_once(args)
+    assert load_checkpoint(checkpoint_file).high_watermark_ts is None
+
+    monkeypatch.setattr(build_dataset, "write_to_postgres", lambda **_kwargs: None)
+    summary = build_dataset.run_once(args)
+    assert summary["new_valid_events"] == 1
+    assert load_checkpoint(checkpoint_file).high_watermark_ts is not None

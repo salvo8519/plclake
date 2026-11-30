@@ -217,6 +217,28 @@ describe('Managed X-API-Key Lifecycle, Encrypted Storage, Sandbox Auth & Audit T
     expect(entries.some((e) => e.actor.includes('token:ERP Orchestrator Bot'))).toBe(true);
   });
 
+  it('does not let a personal token owned by an administrator mint an admin sandbox key', async () => {
+    const readKey = await request(app)
+      .post('/api/v1/tokens')
+      .set('Authorization', `Bearer ${adminSessionToken}`)
+      .send({ name: 'Read-only report feed', scopes: ['read'], ttlHours: 24 });
+    expect(readKey.status).toBe(201);
+
+    const escalation = await request(app)
+      .post('/api/v1/tokens/sandbox')
+      .set('X-API-Key', readKey.body.token)
+      .send({ role: 'admin' });
+    expect(escalation.status).toBe(401);
+
+    // The interactive administrator session still can.
+    const bySession = await request(app)
+      .post('/api/v1/tokens/sandbox')
+      .set('Authorization', `Bearer ${adminSessionToken}`)
+      .send({ role: 'operator' });
+    expect(bySession.status).toBe(201);
+    expect(bySession.body.record.scopes).toEqual(['read', 'edge']);
+  });
+
   it('mints 1-hour sandbox test keys for Scalar, enforces strict auth, and scrubs pat_live_ in structured logs', async () => {
     // Unauthenticated request in strict mode is rejected
     const unauthSandbox = await request(app)

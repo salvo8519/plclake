@@ -74,6 +74,7 @@ import type {
 } from './types/pipeline';
 import { apiFetch, setSessionApiKey } from './utils/apiAuth';
 import { useIdleTimeout } from './utils/idleTimeout';
+import { openEventStream, type EventStreamHandle } from './utils/eventStream';
 import { ChangePasswordForm } from './components/ChangePasswordForm';
 import { SlideOverDrawer } from './components/SlideOverDrawer';
 import {
@@ -231,7 +232,7 @@ export default function App() {
     };
   }, []);
 
-  const eventSourceRef = useRef<EventSource | null>(null);
+  const liveStreamRef = useRef<EventStreamHandle | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const activeRunIdRef = useRef<string | null>(null);
   const runRequestSeqRef = useRef<number>(0);
@@ -249,9 +250,9 @@ export default function App() {
   }, []);
 
   const closeStream = useCallback(() => {
-    if (eventSourceRef.current) {
-      eventSourceRef.current.close();
-      eventSourceRef.current = null;
+    if (liveStreamRef.current) {
+      liveStreamRef.current.close();
+      liveStreamRef.current = null;
     }
     if (pollTimerRef.current) {
       clearInterval(pollTimerRef.current);
@@ -293,35 +294,35 @@ export default function App() {
     (runId: string) => {
       closeStream();
       activeRunIdRef.current = runId;
-      const es = new EventSource(`/api/v1/pipeline/runs/${encodeURIComponent(runId)}/stream`);
-      eventSourceRef.current = es;
-
-      es.onmessage = (event) => {
-        if (activeRunIdRef.current !== runId || eventSourceRef.current !== es) {
-          es.close();
-          return;
-        }
-        try {
-          const snapshot = JSON.parse(event.data) as LiveRunSnapshot;
-          if (snapshot.runId !== runId) return;
-          setLiveRun(snapshot);
-          if (snapshot.status === 'completed' || snapshot.status === 'stopped') {
-            closeStream();
-          }
-        } catch {
-          // Ignore malformed keepalive frames
-        }
-      };
-
-      es.onerror = () => {
-        es.close();
-        if (eventSourceRef.current === es) {
-          eventSourceRef.current = null;
+      const fallback = () => {
+        if (liveStreamRef.current === stream) {
+          liveStreamRef.current = null;
         }
         if (activeRunIdRef.current !== runId) return;
-        // Fallback to authenticated apiFetch polling (handles API_ENFORCE_AUTH=true where EventSource cannot pass headers)
+        // The stream broke or ended before the run finished: keep the view current by polling.
         startPollingFallback(runId);
       };
+      const stream = openEventStream(`/api/v1/pipeline/runs/${encodeURIComponent(runId)}/stream`, {
+        onMessage: (data) => {
+          if (activeRunIdRef.current !== runId || liveStreamRef.current !== stream) {
+            stream.close();
+            return;
+          }
+          try {
+            const snapshot = JSON.parse(data) as LiveRunSnapshot;
+            if (snapshot.runId !== runId) return;
+            setLiveRun(snapshot);
+            if (snapshot.status === 'completed' || snapshot.status === 'stopped') {
+              closeStream();
+            }
+          } catch {
+            // Ignore malformed frames
+          }
+        },
+        onError: fallback,
+        onEnd: fallback,
+      });
+      liveStreamRef.current = stream;
     },
     [closeStream, startPollingFallback]
   );
