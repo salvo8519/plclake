@@ -6,7 +6,8 @@
 #   ./restore.sh <file.dump> [--yes]
 #
 # The stack must be up (docker compose up -d) with the .env matching the backup: when restoring
-# onto a new host, first copy <backup-dir>/env to .env, then `docker compose up -d`, then run this.
+# onto a new host, first copy <backup-dir>/env to .env (and <backup-dir>/secrets/* to ./secrets),
+# then `docker compose up -d`, then run this.
 # The database is restored in one transaction (all or nothing); the app is stopped meanwhile.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
@@ -17,7 +18,7 @@ PGBACKUP=plclake-pg-backup
 HELPER_IMAGE="${BACKUP_HELPER_IMAGE:-postgres:16-alpine}"
 
 SRC="${1:-}"
-[ -n "$SRC" ] || { sed -n '2,10p' "$0"; exit 2; }
+[ -n "$SRC" ] || { sed -n '2,11p' "$0"; exit 2; }
 shift
 WITH_STATE=false; WITH_CADDY=false; YES=false
 for arg in "$@"; do
@@ -55,7 +56,10 @@ echo "Stopping $APP"
 docker stop "$APP" > /dev/null
 
 echo "Restoring database"
-docker exec "$PGBACKUP" sh -c 'pg_restore --clean --if-exists --no-owner --single-transaction --exit-on-error -d "$PGDATABASE" /backups/restore.dump'
+# --no-privileges: the dump holds the GRANTs to the Grafana read-only role, which does not exist
+# on a new host (or without the observability profile) and would abort the whole transaction.
+# The grafana-db-role job grants them again at the next `docker compose up -d`.
+docker exec "$PGBACKUP" sh -c 'pg_restore --clean --if-exists --no-owner --no-privileges --single-transaction --exit-on-error -d "$PGDATABASE" /backups/restore.dump'
 docker exec "$PGBACKUP" rm -f /backups/restore.dump
 
 if $WITH_STATE; then

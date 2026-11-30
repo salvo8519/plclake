@@ -38,6 +38,13 @@ interface MachineRollup {
   baOutputEstimate: string;
 }
 
+/** Rate units of a primary channel and the quantity their integral over time gives. */
+const INTEGRATED_UNITS: Record<string, string> = {
+  kW: 'kWh',
+  'Nm3/h': 'Nm3',
+  'm3/h': 'm3',
+};
+
 export function FleetEvaluationSection({ liveRun }: FleetEvaluationSectionProps) {
   const { t } = useTranslation('operations');
   const [searchQuery, setSearchQuery] = useState('');
@@ -84,6 +91,7 @@ export function FleetEvaluationSection({ liveRun }: FleetEvaluationSectionProps)
         primaryMetricName: string;
         primaryMetricUnit: string;
         primarySum: number;
+        primaryIntegral: number;
         primaryPeak: number;
         tempSum: number;
         tempWindows: number;
@@ -109,6 +117,7 @@ export function FleetEvaluationSection({ liveRun }: FleetEvaluationSectionProps)
           primaryMetricName: row.primary_metric_name,
           primaryMetricUnit: row.primary_metric_unit,
           primarySum: 0,
+          primaryIntegral: 0,
           primaryPeak: row.primary_metric_max,
           tempSum: 0,
           tempWindows: 0,
@@ -124,6 +133,8 @@ export function FleetEvaluationSection({ liveRun }: FleetEvaluationSectionProps)
       acc.leadFailWindows += row.will_fail_next_window === 1 ? 1 : 0;
       acc.totalSamples += row.sample_count;
       acc.primarySum += row.primary_metric_mean;
+      // Rate x duration of each window (kW -> kWh, Nm3/h -> Nm3), with the window's own length.
+      acc.primaryIntegral += row.primary_metric_mean * (row.window_minutes / 60);
       if (row.primary_metric_max > acc.primaryPeak) acc.primaryPeak = row.primary_metric_max;
       if (row.temp_mean !== null) {
         acc.tempSum += row.temp_mean;
@@ -141,17 +152,16 @@ export function FleetEvaluationSection({ liveRun }: FleetEvaluationSectionProps)
       .map((item) => {
         const latest = latestByMachine.get(item.machineId);
         const avgPrimary = item.windowsCount > 0 ? item.primarySum / item.windowsCount : 0;
-        const windowHours = (item.windowsCount * (liveRun?.config.windowMinutes ?? 5)) / 60;
         const availabilityPct =
           item.knownMonitoredSec > 0
             ? Math.max(0, Math.min(100, (1 - item.faultSecTotal / item.knownMonitoredSec) * 100))
             : null;
-        let baOutputEstimate = `${item.totalSamples.toLocaleString()} cyc`;
-        if (item.domain === 'power-generation') {
-          baOutputEstimate = `${(avgPrimary * windowHours).toFixed(1)} kWh`;
-        } else if (item.domain === 'gas-metering') {
-          baOutputEstimate = `${(avgPrimary * windowHours).toFixed(1)} Nm3`;
-        }
+        // Only a flow or power channel adds up to a volume or an energy. A pressure, a cycle
+        // time or a temperature does not: the column shows "--" rather than an invented figure.
+        const integratedUnit = INTEGRATED_UNITS[item.primaryMetricUnit];
+        const baOutputEstimate = integratedUnit
+          ? `${item.primaryIntegral.toFixed(1)} ${integratedUnit}`
+          : '--';
         return {
           machineId: item.machineId,
           lineId: item.lineId,
@@ -176,7 +186,7 @@ export function FleetEvaluationSection({ liveRun }: FleetEvaluationSectionProps)
         };
       })
       .sort((a, b) => a.machineId.localeCompare(b.machineId));
-  }, [activeFeatures, latestByMachine, liveRun?.config.windowMinutes]);
+  }, [activeFeatures, latestByMachine]);
 
   const availableLines = useMemo(() => {
     const lines = Array.from(new Set(rollups.map((r) => r.lineId))).sort();

@@ -576,3 +576,42 @@ def test_postgres_rows_are_real_unless_marked_simulated() -> None:
     flag = columns.index("is_simulated")
     assert build_dataset._postgres_feature_row(row)[flag] is False
     assert build_dataset._postgres_feature_row(row, simulated=True)[flag] is True
+
+
+def test_declared_sample_interval_sets_the_expected_readings_of_the_window() -> None:
+    """sample_interval_ms of the gateway wins over the kit-wide expected interval, as on the server."""
+    import pandas as pd
+    from dataset_builder.build_dataset import build_ml_features
+
+    base = pd.Timestamp("2026-11-29T10:00:00Z")
+    df = pd.DataFrame(
+        {
+            "event_id": [f"e{i}" for i in range(6)],
+            "timestamp": [base + pd.Timedelta(seconds=10 * i) for i in range(6)],
+            "machine_id": ["M-01"] * 6,
+            "line_id": ["line-01"] * 6,
+            "machine_type": ["plc-controller"] * 6,
+            "domain": ["manufacturing"] * 6,
+            "state": ["RUNNING"] * 6,
+            "error_code": [None] * 6,
+            "temp_c": [40.0] * 6,
+            "vibration_mm_s": [None] * 6,
+            "cycle_ms": pd.array([900] * 6, dtype="Int64"),
+            "primary_metric_name": ["cycle_ms"] * 6,
+            "primary_metric_value": [900.0] * 6,
+            "primary_metric_unit": ["ms"] * 6,
+            "secondary_metric_name": ["vibration_mm_s"] * 6,
+            "secondary_metric_value": [None] * 6,
+            "secondary_metric_unit": ["mm/s"] * 6,
+            "sample_interval_ms": [10_000.0] * 6,
+        }
+    )
+    row = build_ml_features(df, window_minutes=1, expected_sample_sec=1.0).iloc[0]
+    assert row["expected_sample_interval_sec"] == 10.0
+    assert row["valid_sample_ratio"] == 1.0
+    assert row["missing_heartbeat_count"] == 0
+
+    without = build_ml_features(
+        df.drop(columns=["sample_interval_ms"]), window_minutes=1, expected_sample_sec=1.0
+    )
+    assert without.iloc[0]["missing_heartbeat_count"] == 54

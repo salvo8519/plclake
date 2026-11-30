@@ -298,7 +298,6 @@
     "messages": {
       "errNameRequired": "Key name must be at least 2 characters.",
       "errScopeRequired": "Select at least one authorization scope.",
-      "errLoad": "Failed to load API keys ({{status}})",
       "errIssue": "Failed to issue API key ({{status}})",
       "errSandbox": "Failed to mint sandbox key ({{status}})",
       "errRotate": "Failed to rotate API key ({{status}})",

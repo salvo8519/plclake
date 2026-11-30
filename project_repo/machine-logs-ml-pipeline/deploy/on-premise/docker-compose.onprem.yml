@@ -110,7 +110,8 @@ services:
       # HTTP REST meters: bearer token, sent only over HTTPS unless explicitly allowed.
       EDGE_HTTP_METER_TOKEN: ${EDGE_HTTP_METER_TOKEN:-}
       EDGE_HTTP_METER_ALLOW_PLAINTEXT_TOKEN: ${EDGE_HTTP_METER_ALLOW_PLAINTEXT_TOKEN:-false}
-    # SIGTERM flushes the spool gracefully; give it time before SIGKILL.
+    # SIGTERM ends the current cycle cleanly. Readings not yet sent stay in the SQLite spool on
+    # the volume and are sent after the restart: nothing is lost.
     stop_grace_period: 30s
     command:
       [

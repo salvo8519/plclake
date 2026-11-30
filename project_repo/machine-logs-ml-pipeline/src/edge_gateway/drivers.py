@@ -36,10 +36,22 @@ from typing import Any
 from edge_gateway import safe_http
 from edge_gateway.logs import log_event
 
-# Reserved readings key: when a driver knows when the values were measured (OPC UA
-# SourceTimestamp, a payload "timestamp" field, MQTT arrival time) it stores an aware UTC
+# Reserved readings key: when a driver knows when the values were measured (a payload
+# "timestamp" field, MQTT arrival time) it stores an aware UTC
 # datetime here, and the collector stamps the event with it instead of the poll time.
 SOURCE_TIMESTAMP_KEY = "@source_timestamp"
+
+# Reserved readings key: {source_tag: error} for tags the device refused while the other tags
+# of the same connection were read. The collector reports them in ``invalid_values``.
+TAG_ERRORS_KEY = "@tag_errors"
+
+
+class ModbusExceptionResponse(RuntimeError):
+    """The device answered with a Modbus exception (for example an illegal data address).
+
+    It concerns one register range, not the link: the other tags of the poll are still read.
+    """
+
 
 _ENV_SUFFIX_RE = re.compile(r"[^A-Za-z0-9]+")
 
@@ -138,17 +150,31 @@ def parse_modbus_tag(source_tag: str) -> ParsedModbusTag:
     raw_addr = int(match.group(2))
     dtype = (match.group(3) or ("bool" if area in ("COIL", "DI") else "uint16")).lower()
 
-    # Normalize Modicon 1-based register conventions to 0-based PDU offsets
+    # Normalize Modicon 1-based register conventions to 0-based PDU offsets: 5-digit
+    # (40001-49999) and 6-digit extended (400001-465536) notation.
     if area == "HR" and 40001 <= raw_addr <= 49999:
         pdu_addr = raw_addr - 40001
+    elif area == "HR" and 400001 <= raw_addr <= 465536:
+        pdu_addr = raw_addr - 400001
     elif area == "IR" and 30001 <= raw_addr <= 39999:
         pdu_addr = raw_addr - 30001
+    elif area == "IR" and 300001 <= raw_addr <= 365536:
+        pdu_addr = raw_addr - 300001
     elif area == "DI" and 10001 <= raw_addr <= 19999:
         pdu_addr = raw_addr - 10001
+    elif area == "DI" and 100001 <= raw_addr <= 165536:
+        pdu_addr = raw_addr - 100001
     elif area == "COIL" and 1 <= raw_addr <= 9999:
         pdu_addr = raw_addr - 1
     else:
         pdu_addr = raw_addr
+
+    reg_count_needed = 2 if dtype in ("uint32", "int32", "float32", "float32_le") else 1
+    if pdu_addr + reg_count_needed - 1 > 0xFFFF:
+        raise ValueError(
+            f"Modbus address out of range in '{source_tag}': a PDU address is 0-65535 "
+            "(Modicon notation 40001-49999 or 400001-465536)"
+        )
 
     reg_count = 2 if dtype in ("uint32", "int32", "float32", "float32_le") else 1
     return ParsedModbusTag(
@@ -311,7 +337,7 @@ class NativeModbusTcpClient:
         rx_fc = body[0]
         if rx_fc & 0x80:
             exc_code = body[1] if len(body) > 1 else 0
-            raise RuntimeError(f"Modbus exception FC={rx_fc & 0x7F} code={exc_code}")
+            raise ModbusExceptionResponse(f"Modbus exception FC={rx_fc & 0x7F} code={exc_code}")
         return body
 
     def read_tag(self, parsed: ParsedModbusTag) -> float | int:
@@ -343,11 +369,14 @@ def poll_modbus_tcp(
     try:
         from pymodbus.client import ModbusTcpClient  # type: ignore[import-not-found]
 
-        client = ModbusTcpClient(host=host, port=port, timeout=timeout_sec)
+        # retries=0: a silent device would otherwise cost (1 + 3 retries) x timeout per tag and
+        # delay every other connection of the cycle; the next poll is the retry.
+        client = ModbusTcpClient(host=host, port=port, timeout=timeout_sec, retries=0)
         if not client.connect():
             raise ConnectionError(f"Modbus TCP connect failed: {host}:{port}")
         try:
             readings: dict[str, Any] = {}
+            tag_errors: dict[str, str] = {}
             for raw_tag, parsed in parsed_tags:
                 kwargs: dict[str, Any] = {"address": parsed.address, "count": parsed.register_count}
                 # pymodbus 3.7+ uses device_id, 3.0-3.6 uses slave
@@ -377,21 +406,41 @@ def poll_modbus_tcp(
                         )
 
                 if res.isError():
-                    raise RuntimeError(f"Modbus read error at {raw_tag}: {res}")
+                    tag_errors[raw_tag] = f"Modbus read error: {res}"
+                    continue
                 if parsed.area in ("COIL", "DI"):
                     readings[raw_tag] = 1 if res.bits[0] else 0
                 else:
                     readings[raw_tag] = decode_modbus_registers(
                         list(res.registers), parsed.data_type
                     )
-            return readings
+            return _with_tag_errors(readings, tag_errors)
         finally:
             client.close()
     except ImportError:
         with NativeModbusTcpClient(
             host=host, port=port, timeout_sec=timeout_sec, unit_id=unit_id
         ) as native:
-            return {raw_tag: native.read_tag(parsed) for raw_tag, parsed in parsed_tags}
+            readings = {}
+            tag_errors = {}
+            for raw_tag, parsed in parsed_tags:
+                try:
+                    readings[raw_tag] = native.read_tag(parsed)
+                except ModbusExceptionResponse as exc:
+                    tag_errors[raw_tag] = str(exc)
+            return _with_tag_errors(readings, tag_errors)
+
+
+def _with_tag_errors(readings: dict[str, Any], tag_errors: dict[str, str]) -> dict[str, Any]:
+    """Readings plus the refused tags; a poll in which every tag was refused is a failure."""
+    if tag_errors and not readings:
+        first_tag, first_error = next(iter(tag_errors.items()))
+        raise RuntimeError(
+            f"Modbus device refused every tag ({len(tag_errors)}), first {first_tag}: {first_error}"
+        )
+    if tag_errors:
+        readings[TAG_ERRORS_KEY] = tag_errors
+    return readings
 
 
 def poll_opcua(
@@ -446,19 +495,14 @@ def poll_opcua(
                 ) from exc
             raise
         readings: dict[str, Any] = {}
-        newest: datetime | None = None
+        # No source timestamp: an OPC UA server keeps the SourceTimestamp (and often the
+        # ServerTimestamp) of the last value change, so a value that holds steady would stamp
+        # every poll with the same old time. A polled read is valid at the moment of the poll,
+        # and the collector uses the gateway time, as for Modbus.
         for binding in tag_bindings:
             data_value = client.get_node(binding.source_tag).get_data_value()
             variant = getattr(data_value, "Value", None)
             readings[binding.source_tag] = getattr(variant, "Value", None)
-            measured = parse_source_timestamp(
-                getattr(data_value, "SourceTimestamp", None)
-                or getattr(data_value, "ServerTimestamp", None)
-            )
-            if measured is not None and (newest is None or measured > newest):
-                newest = measured
-        if newest is not None:
-            readings[SOURCE_TIMESTAMP_KEY] = newest
         return readings
     finally:
         with contextlib.suppress(Exception):
@@ -612,6 +656,12 @@ class MqttSubscriptionBuffer:
         self._latest_by_conn: dict[str, dict[str, Any]] = {}
         self._clients: dict[str, tuple[tuple[Any, ...], Any]] = {}
         self._dropped_by_conn: dict[str, int] = {}
+        # Tag bindings of each connection, read on every message: a binding edited in the
+        # console applies without restarting the MQTT session.
+        self._bindings_by_conn: dict[str, list[Any]] = {}
+        # Reason the broker gave for refusing the last connection attempt (bad credentials, not
+        # authorised), reported by every poll until a connection succeeds.
+        self._refused_by_conn: dict[str, str] = {}
 
     def ingest_payload(
         self,
@@ -674,10 +724,17 @@ class MqttSubscriptionBuffer:
         with self._lock:
             return dict(self._dropped_by_conn)
 
+    def _raise_if_refused(self, conn_id: str) -> None:
+        with self._lock:
+            reason = self._refused_by_conn.get(conn_id)
+        if reason:
+            raise RuntimeError(f"MQTT broker refused the connection: {reason}")
+
     def _stop(self, conn_id: str) -> None:
         entry = self._clients.pop(conn_id, None)
         with self._lock:
             self._latest_by_conn.pop(conn_id, None)
+            self._refused_by_conn.pop(conn_id, None)
         if entry is not None:
             client = entry[1]
             with contextlib.suppress(Exception):
@@ -689,11 +746,16 @@ class MqttSubscriptionBuffer:
         """Stop the clients of connections that are no longer configured."""
         for conn_id in [cid for cid in self._clients if cid not in active_ids]:
             self._stop(conn_id)
+            with self._lock:
+                self._bindings_by_conn.pop(conn_id, None)
 
     def ensure_started(self, conn: Any) -> None:
+        with self._lock:
+            self._bindings_by_conn[conn.id] = list(conn.tag_bindings)
         fingerprint = self._fingerprint(conn)
         current = self._clients.get(conn.id)
         if current is not None and current[0] == fingerprint:
+            self._raise_if_refused(conn.id)
             return
         try:
             import paho.mqtt.client as mqtt  # type: ignore[import-not-found]
@@ -719,13 +781,25 @@ class MqttSubscriptionBuffer:
 
             topic = conn.endpoint_or_topic
             conn_id = conn.id
-            bindings = conn.tag_bindings
 
             def on_connect(
                 cli: Any, _userdata: Any, _flags: Any, reason_code: Any, _props: Any
             ) -> None:
                 if reason_code == 0:
+                    with self._lock:
+                        self._refused_by_conn.pop(conn_id, None)
                     cli.subscribe(topic)
+                    return
+                reason = str(reason_code)
+                with self._lock:
+                    first = self._refused_by_conn.get(conn_id) != reason
+                    self._refused_by_conn[conn_id] = reason
+                if first:
+                    log_event(
+                        "ERROR",
+                        f"MQTT broker refused the connection: {reason}",
+                        connection_id=conn_id,
+                    )
 
             def on_message(_cli: Any, _userdata: Any, msg: Any) -> None:
                 try:
@@ -745,6 +819,8 @@ class MqttSubscriptionBuffer:
                         conn_id, str(msg.topic), "retained message without timestamp (age unknown)"
                     )
                     return
+                with self._lock:
+                    bindings = self._bindings_by_conn.get(conn_id, [])
                 self.ingest_payload(conn_id, payload, bindings, received_at=datetime.now(UTC))
 
             client.on_connect = on_connect

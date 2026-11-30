@@ -141,6 +141,15 @@ env:
   SMTP_SECURE: "false"
   SMTP_FROM: "alerts@plant.local"
   ALERT_EMAIL_TO: "maintenance@plant.local"
+  # Sign-in and audit policy. Empty = built-in default; out-of-range values stop the pod at start.
+  AUTH_SESSION_TTL_HOURS: ""
+  AUTH_SESSION_IDLE_MINUTES: ""
+  AUTH_PASSWORD_MIN_LENGTH: ""
+  AUTH_LOGIN_FREE_ATTEMPTS: ""
+  AUTH_LOGIN_MAX_DELAY_SEC: ""
+  AUTH_LOGIN_NOTICE: ""
+  AUDIT_RETENTION_DAYS: ""
+  PLCLAKE_DISABLED_FEATURES: ""
 
 # Name of an existing Kubernetes Secret (managed via ExternalSecrets, SealedSecrets, or CI)
 # Expected keys: DATABASE_URL, SECRETS_ENCRYPTION_KEY, AUTH_ADMIN_EMAIL, AUTH_ADMIN_PASSWORD,

@@ -1,6 +1,6 @@
 ---
 source: guides/operations.md
-source_hash: 203daaf232a9
+source_hash: e4ed6bc4050d
 ---
 # Gestione operativa
 
@@ -202,13 +202,15 @@ dell'aggiornamento.
 ```bash
 ./backup.sh
 # in .env imposta PLCLAKE_IMAGE sulla nuova versione, poi:
-docker compose pull plclake
-docker compose up -d plclake
+docker compose pull
+docker compose up -d
 curl -fsS http://localhost/api/v1/version
 ```
 
 L'app gira in un solo container, quindi l'aggiornamento comporta un breve fermo (un riavvio più
-l'healthcheck). Per tornare indietro rimetti il `PLCLAKE_IMAGE` precedente ed esegui
+l'healthcheck). Aggiorna tutto lo stack, non solo l'app: Compose ricrea soltanto i servizi con
+immagine o impostazioni cambiate, e una release può cambiare anche `pg-backup`, `pgbouncer` o il
+proxy. Per tornare indietro rimetti il `PLCLAKE_IMAGE` precedente ed esegui
 `docker compose up -d plclake`; dopo un cambio di schema ripristina anche il backup. Quando la
 nuova versione cambia i file Compose, sostituisci `deploy/onprem` con la nuova versione e
 conserva il tuo `.env` e `secrets/`.

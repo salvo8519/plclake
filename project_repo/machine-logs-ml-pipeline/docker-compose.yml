@@ -55,6 +55,27 @@ services:
       timeout: 5s
       retries: 5
 
+  # Applies deploy/postgres/init.sql on every start. The postgres image runs its init scripts only
+  # when the data volume is created, so without this step a database created by an earlier
+  # release never receives the new columns and views, and the builder fails on it. Every
+  # statement of init.sql is idempotent (IF NOT EXISTS, OR REPLACE), so re-running it is safe.
+  postgres-migrate:
+    image: postgres:16-alpine
+    container_name: machine-postgres-migrate
+    restart: "no"
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-mlops}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-mlops}
+      PGDATABASE: ${POSTGRES_DB:-machine_logs}
+      PGOPTIONS: "-c client_min_messages=warning"
+    command: ["psql", "-v", "ON_ERROR_STOP=1", "-q", "-f", "/migrations/init.sql"]
+    volumes:
+      - ./deploy/postgres/init.sql:/migrations/init.sql:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   loki:
     image: grafana/loki:3.2.0
     container_name: machine-loki
@@ -205,8 +226,8 @@ services:
     depends_on:
       rustfs:
         condition: service_healthy
-      postgres:
-        condition: service_healthy
+      postgres-migrate:
+        condition: service_completed_successfully
 
 volumes:
   rustfs_data:

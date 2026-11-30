@@ -18,6 +18,9 @@ WORKDIR /app
 COPY index.html tsconfig.json vite.config.ts server.ts ./
 COPY config ./config
 COPY src ./src
+# Static files served as-is (favicon, logo). Only the brand folder: the rest of public/ is not
+# part of the console.
+COPY public/assets/brand ./public/assets/brand
 
 RUN npm run build && npm run build:server
 

@@ -1,6 +1,6 @@
 ---
 source: guides/edge-gateway.md
-source_hash: ea54adea9091
+source_hash: 0910b22dfb98
 ---
 # Edge gateway
 
@@ -57,7 +57,7 @@ UA o di un gateway di protocollo davanti.
 
 | Protocollo | Indirizzo sorgente | Note |
 | --- | --- | --- |
-| Modbus TCP | `AREA:INDIRIZZO` oppure `AREA:INDIRIZZO:TIPO` | Aree `HR` (holding register), `IR` (input register), `COIL`, `DI` (ingressi digitali). Tipi `uint16` (predefinito per i registri), `int16`, `uint32`, `int32`, `float32` (big-endian, ABCD), `float32_le` (parole invertite, CDAB), `bool` (predefinito per coil e ingressi). Gli indirizzi Modicon `40001`, `30001`, `10001`, `1` diventano l'offset 0; gli altri numeri sono usati come offset a partire da 0 |
+| Modbus TCP | `AREA:INDIRIZZO` oppure `AREA:INDIRIZZO:TIPO` | Aree `HR` (holding register), `IR` (input register), `COIL`, `DI` (ingressi digitali). Tipi `uint16` (predefinito per i registri), `int16`, `uint32`, `int32`, `float32` (big-endian, ABCD), `float32_le` (parole invertite, CDAB), `bool` (predefinito per coil e ingressi). Gli indirizzi Modicon `40001`, `30001`, `10001`, `1` e le forme a 6 cifre `400001`, `300001`, `100001` diventano l'offset 0; gli altri numeri sono usati come offset a partire da 0 (al massimo 65535). Se il dispositivo rifiuta un tag (eccezione Modbus), gli altri tag vengono comunque raccolti e quello rifiutato compare in `invalid_values` |
 | Modbus TCP, unit id | Nel campo endpoint: `unit=3`, `slave=2`, `unit_id: 4` | Da 0 a 255, predefinito 1. Un valore non valido viene rifiutato, mai sostituito con 1 |
 | OPC UA | Node id, per esempio `ns=3;s="DB_Telemetry"."TempC"` | Il campo endpoint contiene l'URL completo `opc.tcp://host:porta/percorso` o un percorso |
 | MQTT | Percorso JSON nel messaggio, per esempio `metrics.pressure_bar` | Il campo endpoint contiene il topic. Viene cercata per nome anche una lista `metrics` di oggetti `{"name": ..., "value": ...}` |
@@ -318,7 +318,7 @@ fornisce.
 
 | Protocollo | Istante usato |
 | --- | --- |
-| OPC UA | Il source timestamp più recente dei nodi mappati (il server timestamp quando manca quello della sorgente) |
+| OPC UA | L'ora del polling. Il server conserva il source timestamp dell'ultima variazione, quindi un valore stabile ripeterebbe un orario vecchio |
 | MQTT | Il campo `timestamp` del messaggio, altrimenti l'istante di arrivo del messaggio |
 | Contatore HTTP | Il campo `timestamp` della risposta, altrimenti l'istante della lettura |
 | Modbus TCP | L'istante della lettura |

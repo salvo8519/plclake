@@ -214,6 +214,52 @@
           "updatedAt"
         ]
       },
+      "ApiError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string",
+            "enum": [
+              "permissive",
+              "strict"
+            ]
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidationErrorIssue"
+            }
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "ValidationErrorIssue": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "code",
+          "message"
+        ]
+      },
       "AuthWhoAmIResponse": {
         "type": "object",
         "properties": {
@@ -276,52 +322,6 @@
           "enforcementEnabled",
           "requestId",
           "allowedScopes"
-        ]
-      },
-      "ApiError": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "type": "string"
-          },
-          "tier": {
-            "type": "string",
-            "enum": [
-              "permissive",
-              "strict"
-            ]
-          },
-          "requestId": {
-            "type": "string"
-          },
-          "issues": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ValidationErrorIssue"
-            }
-          }
-        },
-        "required": [
-          "error"
-        ]
-      },
-      "ValidationErrorIssue": {
-        "type": "object",
-        "properties": {
-          "path": {
-            "type": "string"
-          },
-          "code": {
-            "type": "string"
-          },
-          "message": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "path",
-          "code",
-          "message"
         ]
       },
       "PlcCatalogListResponse": {
@@ -3346,7 +3346,18 @@
           "Sistema & Diagnostica"
         ],
         "summary": "Endpoint di esposizione Prometheus OpenMetrics (montato anche su /metrics)",
-        "description": "Exposes HTTP throughput/latency histograms, telemetry ingestion & quarantine counters, alert delivery counts, DB status, and aggregate plant OEE gauges.",
+        "description": "Exposes HTTP throughput/latency histograms, telemetry ingestion & quarantine counters, alert delivery counts, DB status, and aggregate plant OEE gauges. In production a read or edge credential is required (METRICS_AUTH_REQUIRED, default true).",
+        "security": [
+          {
+            "GatewayBearerAuth": []
+          },
+          {
+            "ApiKeyHeaderAuth": []
+          },
+          {
+            "GatewayHeaderAuth": []
+          }
+        ],
         "responses": {
           "200": {
             "description": "Prometheus text exposition format (0.0.4)",
@@ -3354,6 +3365,26 @@
               "text/plain": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential (METRICS_AUTH_REQUIRED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Credential without the read or edge scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }

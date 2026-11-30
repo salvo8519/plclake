@@ -30,6 +30,7 @@ import type {
   SmtpChannelConfig,
 } from '../types/pipeline';
 import { apiFetch } from '../utils/apiAuth';
+import { fetchApiJson } from '../utils/apiJson';
 import { formatUtcTimestamp } from '../utils/formatters';
 import {
   ERP_INPUT_CLASS,
@@ -135,15 +136,16 @@ export function NotificationsSection() {
   const loadAlerts = useCallback(async () => {
     setIsLoading(true);
     try {
-      const resp = await apiFetch('/api/v1/alerts');
-      if (resp.ok) {
-        const data = (await resp.json()) as AlertsStateResponse;
-        syncFormFromState(data);
+      const result = await fetchApiJson<AlertsStateResponse>('/api/v1/alerts');
+      if (result.ok) {
+        syncFormFromState(result.data);
+      } else {
+        setBanner({ kind: 'err', text: t('common:errors.loadFailed', { error: result.error }) });
       }
     } finally {
       setIsLoading(false);
     }
-  }, [syncFormFromState]);
+  }, [syncFormFromState, t]);
 
   useEffect(() => {
     void loadAlerts();

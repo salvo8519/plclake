@@ -22,6 +22,7 @@ from typing import Any
 from edge_gateway import safe_http
 from edge_gateway.drivers import (
     SOURCE_TIMESTAMP_KEY,
+    TAG_ERRORS_KEY,
     MqttSubscriptionBuffer,
     extract_unit_id,
     parse_modbus_tag,
@@ -283,7 +284,7 @@ def normalize_raw_sample(
         elif binding.target_metric == ERROR_CODE_TARGET:
             derived_error = _resolve_error_code(binding, value)
         else:
-            add_metric(binding.source_tag, binding.target_metric, binding.scale_factor, 4)
+            add_metric(binding.source_tag, binding.target_metric, binding.scale_factor, 6)
 
     if (
         "temp_c" not in metrics
@@ -1119,7 +1120,11 @@ class EdgeCollector:
                 continue
             self._next_poll_mono[conn.id] = now + conn.poll_interval_sec
             try:
-                raw = poll_connection(conn)
+                raw = poll_connection(conn) or {}
+                for source_tag, error in (raw.pop(TAG_ERRORS_KEY, None) or {}).items():
+                    invalid_values.append(
+                        {"connection_id": conn.id, "source_tag": source_tag, "error": error}
+                    )
                 if raw:
                     collected.append(normalize_raw_sample(conn, raw, value_errors=invalid_values))
             except Exception as exc:  # noqa: BLE001

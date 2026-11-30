@@ -298,7 +298,6 @@
     "messages": {
       "errNameRequired": "Il nome della chiave deve avere almeno 2 caratteri.",
       "errScopeRequired": "Seleziona almeno uno scope di autorizzazione.",
-      "errLoad": "Impossibile caricare le chiavi API ({{status}})",
       "errIssue": "Impossibile emettere la chiave API ({{status}})",
       "errSandbox": "Impossibile generare la chiave sandbox ({{status}})",
       "errRotate": "Impossibile ruotare la chiave API ({{status}})",

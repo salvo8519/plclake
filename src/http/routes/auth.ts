@@ -5,7 +5,7 @@ import { toPublicSecurityPolicy } from '../../config/securityPolicy.ts';
 import { logger } from '../../logger.ts';
 import { type ApiAuthScope, extractRequestCredential } from '../../security.ts';
 import { sanitizeCsvCell } from '../../utils/persistence.ts';
-import { sendPasswordChangeRequired } from '../authGuards.ts';
+import { capScopesToRole, sendPasswordChangeRequired } from '../authGuards.ts';
 import { getRequestContext } from '../requestInput.ts';
 import type { HttpContext } from '../context.ts';
 
@@ -52,9 +52,14 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
         });
         return;
       }
-      const primaryScope: ApiAuthScope = resolved.scopes.includes('admin')
+      // Same cap as requireScope: a token never reports more than its owner's role holds now.
+      const effectiveScopes = capScopesToRole(
+        resolved.scopes,
+        resolved.ownerUser?.role ?? resolved.record.ownerRole
+      );
+      const primaryScope: ApiAuthScope = effectiveScopes.includes('admin')
         ? 'admin'
-        : resolved.scopes.includes('edge')
+        : effectiveScopes.includes('edge')
         ? 'edge'
         : 'read';
       res.json({
@@ -63,7 +68,7 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
         grantedScope: primaryScope,
         enforcementEnabled,
         requestId,
-        allowedScopes: resolved.scopes,
+        allowedScopes: effectiveScopes,
         user: resolved.ownerUser ?? null,
         token: {
           id: resolved.record.id,
@@ -358,7 +363,12 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
   // Short-lived (1h) Sandbox Test API Key for Scalar interactive testing
   apiRouter.post('/tokens/sandbox', loginRateLimit, requireFeature(OPTIONAL_FEATURES.sandboxKeys), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
-    const { actor, sessionUser } = resolveActor(req);
+    const resolved = resolveActor(req);
+    const { actor } = resolved;
+    // Only an interactive console session (or the trusted OIDC proxy) may use the administrator
+    // branch below. A personal access token resolves to its owner, so without this check a token
+    // of any scope owned by an administrator could mint a full admin sandbox key.
+    const sessionUser = resolved.tokenId ? null : resolved.sessionUser;
     const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     const requestedName =

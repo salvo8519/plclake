@@ -79,10 +79,16 @@ services:
       DATABASE_URL: postgres://mlops:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/machine_logs
       DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-10}
       DATABASE_CONNECT_RETRIES: ${DATABASE_CONNECT_RETRIES:-}
+      # TLS to PostgreSQL (see docs/en/reference/configuration.md). Off for the bundled container.
+      DATABASE_SSL: ${DATABASE_SSL:-false}
+      DATABASE_SSL_REJECT_UNAUTHORIZED: ${DATABASE_SSL_REJECT_UNAUTHORIZED:-true}
+      DATABASE_SSL_CA_FILE: ${DATABASE_SSL_CA_FILE:-}
       # Production mode always enforces API authentication (see src/config/runtimeEnv.ts).
       API_ENFORCE_AUTH: "true"
       AUTH_ADMIN_EMAIL: ${AUTH_ADMIN_EMAIL:-admin@plant.local}
-      AUTH_ADMIN_PASSWORD: ${AUTH_ADMIN_PASSWORD:?Set AUTH_ADMIN_PASSWORD (min 12 chars) in .env}
+      # Creates the first administrator on an empty installation (the server refuses to start
+      # without it then); it can be removed from .env after the first sign-in.
+      AUTH_ADMIN_PASSWORD: ${AUTH_ADMIN_PASSWORD:-}
       SECRETS_ENCRYPTION_KEY: ${SECRETS_ENCRYPTION_KEY:?Set 64-hex SECRETS_ENCRYPTION_KEY in .env (openssl rand -hex 32)}
       # Legacy env tokens (managed API keys from the console are preferred).
       API_ADMIN_TOKEN: ${API_ADMIN_TOKEN:-}
@@ -93,6 +99,16 @@ services:
       TRUST_PROXY: ${TRUST_PROXY:-false}
       TRUST_PROXY_AUTH_HEADERS: ${TRUST_PROXY_AUTH_HEADERS:-false}
       TRUST_PROXY_AUTH_SECRET: ${TRUST_PROXY_AUTH_SECRET:-}
+      # Sign-in and audit policy (empty = built-in default; out-of-range values stop the
+      # server at start). See docs/en/reference/configuration.md.
+      AUTH_SESSION_TTL_HOURS: ${AUTH_SESSION_TTL_HOURS:-}
+      AUTH_SESSION_IDLE_MINUTES: ${AUTH_SESSION_IDLE_MINUTES:-}
+      AUTH_PASSWORD_MIN_LENGTH: ${AUTH_PASSWORD_MIN_LENGTH:-}
+      AUTH_LOGIN_FREE_ATTEMPTS: ${AUTH_LOGIN_FREE_ATTEMPTS:-}
+      AUTH_LOGIN_MAX_DELAY_SEC: ${AUTH_LOGIN_MAX_DELAY_SEC:-}
+      AUTH_LOGIN_NOTICE: ${AUTH_LOGIN_NOTICE:-}
+      AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-}
+      PLCLAKE_DISABLED_FEATURES: ${PLCLAKE_DISABLED_FEATURES:-}
       CORS_ORIGIN: ${CORS_ORIGIN:-}
       ALLOW_LOOPBACK_PROBE: ${ALLOW_LOOPBACK_PROBE:-false}
       # Alerts: Mailpit by default; point SMTP_* at a real relay to deliver mail.
@@ -116,6 +132,7 @@ services:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/readyz"]
       interval: 10s
       timeout: 5s
+      start_period: 90s
       retries: 6
 
   prometheus:

@@ -52,7 +52,8 @@
     "localDevUnauth": "Sviluppo Locale · Non Autenticato",
     "language": "Lingua",
     "changePassword": "Cambia password",
-    "signedOutIdle": "Sei stato disconnesso dopo {{minutes}} minuti senza attività."
+    "signedOutIdle_one": "Sei stato disconnesso dopo {{minutes}} minuto senza attività.",
+    "signedOutIdle_other": "Sei stato disconnesso dopo {{minutes}} minuti senza attività."
   },
   "actions": {
     "dismiss": "Chiudi",
@@ -69,7 +70,8 @@
     "exportJson": "Esporta JSON",
     "apply": "Applica",
     "clear": "Pulisci",
-    "closeDrawer": "Chiudi pannello"
+    "closeDrawer": "Chiudi pannello",
+    "retry": "Riprova"
   },
   "pagination": {
     "empty": "0 {{label}}",
@@ -115,7 +117,8 @@
     "controlRunStatus": "Errore nell'azione {{action}} sulla simulazione ({{status}})",
     "saveJobConfig": "Impossibile salvare la configurazione job",
     "saveJobConfigStatus": "Errore nel salvataggio della configurazione job ({{status}})",
-    "initWorkspace": "Errore nell'inizializzazione del workspace telemetrico"
+    "initWorkspace": "Errore nell'inizializzazione del workspace telemetrico",
+    "loadFailed": "Impossibile caricare i dati: {{error}}"
   },
   "password": {
     "intro": "Scegli una nuova password per il tuo account.",

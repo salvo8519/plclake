@@ -5,11 +5,21 @@ import { getRequestContext, logInternalError } from '../requestInput.ts';
 
 /** Notifications and alerting: channels, rules, alert events, SMTP diagnostics and the Mailpit inbox. */
 export function registerAlertRoutes(apiRouter: Router, ctx: HttpContext): void {
-  const { alertEngine, resolveActor, requireScope, requireFeature, probeRateLimit } = ctx;
+  const { alertEngine, authAuditManager, resolveActor, requireScope, requireFeature, probeRateLimit } = ctx;
   const mailInboxEnabled = requireFeature(OPTIONAL_FEATURES.mailInbox);
 
-  apiRouter.get('/alerts', requireScope('read'), (_req, res) => {
-    res.json(alertEngine.getPublicState());
+  apiRouter.get('/alerts', requireScope('read'), (req, res) => {
+    // Chat and incident webhook URLs usually embed their own access token (Slack, Teams), so
+    // the full URL is shown only to callers allowed to change the channels, the same check as
+    // PUT /alerts/channels; everyone else sees its scheme and host.
+    const grantedScope = String(res.getHeader('X-Auth-Scope') ?? '');
+    const { actorRole } = resolveActor(req);
+    const isUserRole = actorRole === 'admin' || actorRole === 'operator' || actorRole === 'viewer';
+    const canManageChannels =
+      grantedScope === 'anonymous' ||
+      (grantedScope === 'admin' &&
+        (!isUserRole || authAuditManager.getPermissionsForRole(actorRole).canManageAlerts));
+    res.json(alertEngine.getPublicState({ revealWebhookUrl: canManageChannels }));
   });
 
   apiRouter.put('/alerts/channels', requireScope('admin', 'canManageAlerts'), async (req, res) => {

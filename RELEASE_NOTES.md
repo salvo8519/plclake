@@ -37,6 +37,11 @@ users change their own password, and administrators can end the sessions of a us
 installation bundles and container images. Functions a plant does not use, such as the
 simulation, can be switched off, and the audit log can be kept for a set period.
 
+**Checked end to end before release.** A last review with live tests on a running plant setup
+fixed, among other things, the live view under authentication, the backlog a gateway sends after
+an outage, a Modbus tag that blocked the rest of its machine, and a way for an API key to obtain
+administrator rights.
+
 **Verifiable releases.** Every image is signed and lists the components it contains, so it can
 be checked before installation.
 

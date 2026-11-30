@@ -191,13 +191,15 @@ older image after a schema change requires the backup taken before the upgrade.
 ```bash
 ./backup.sh
 # in .env set PLCLAKE_IMAGE to the new version, then:
-docker compose pull plclake
-docker compose up -d plclake
+docker compose pull
+docker compose up -d
 curl -fsS http://localhost/api/v1/version
 ```
 
 The app runs as one container, so the upgrade causes a short downtime (one restart plus the
-health check). To roll back, restore the previous `PLCLAKE_IMAGE` and run
+health check). Update the whole stack, not only the app: Compose recreates just the services
+whose image or settings changed, and a release can change `pg-backup`, `pgbouncer` or the proxy
+too. To roll back, restore the previous `PLCLAKE_IMAGE` and run
 `docker compose up -d plclake`; after a schema change also restore the backup. When the new
 release changes the Compose files, replace `deploy/onprem` with the new version and keep your
 `.env` and `secrets/`.

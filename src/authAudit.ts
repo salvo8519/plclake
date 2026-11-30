@@ -644,6 +644,12 @@ export class AuthAuditManager {
         ? input.role
         : 'viewer';
     const salt = crypto.randomBytes(16).toString('hex');
+    const passwordHash = await hashPasswordScrypt(input.password, salt);
+    // Checked again after the asynchronous hash: two requests for the same address can both pass
+    // the first check while hashing, and only one account may own an email address.
+    if (this.users.some((u) => u.email === email)) {
+      throw new Error(`User with email '${email}' already exists.`);
+    }
     const created: StoredUserAccount = {
       id: `usr-${crypto.randomUUID().slice(0, 8)}`,
       email,
@@ -655,7 +661,7 @@ export class AuthAuditManager {
       // The administrator knows this initial password: the user replaces it at the first sign-in.
       mustChangePassword: true,
       passwordSalt: salt,
-      passwordHash: await hashPasswordScrypt(input.password, salt),
+      passwordHash,
     };
     this.users.push(created);
     await this.persistUsers();
@@ -790,7 +796,7 @@ export class AuthAuditManager {
     | { status: 'invalid' }
     | { status: 'throttled'; retryAfterSec: number }
   > {
-    const retryAfterSec = this.loginThrottle.retryAfterSec(emailInput);
+    const retryAfterSec = this.loginThrottle.begin(emailInput);
     if (retryAfterSec > 0) {
       logger.warn('security', 'Login attempt throttled for account', {
         event: 'auth.login_throttled',
@@ -799,17 +805,21 @@ export class AuthAuditManager {
       });
       return { status: 'throttled', retryAfterSec };
     }
-    const result = await this.authenticateLogin(emailInput, password);
-    if (!result) {
-      this.loginThrottle.recordFailure(emailInput);
-      logger.warn('security', 'Login failed', {
-        event: 'auth.login_failed',
-        email: emailInput.trim().toLowerCase().slice(0, 254),
-      });
-      return { status: 'invalid' };
+    try {
+      const result = await this.authenticateLogin(emailInput, password);
+      if (!result) {
+        this.loginThrottle.recordFailure(emailInput);
+        logger.warn('security', 'Login failed', {
+          event: 'auth.login_failed',
+          email: emailInput.trim().toLowerCase().slice(0, 254),
+        });
+        return { status: 'invalid' };
+      }
+      this.loginThrottle.recordSuccess(emailInput);
+      return { status: 'ok', result };
+    } finally {
+      this.loginThrottle.finish(emailInput);
     }
-    this.loginThrottle.recordSuccess(emailInput);
-    return { status: 'ok', result };
   }
 
   async authenticateLogin(
@@ -910,11 +920,18 @@ export class AuthAuditManager {
     const target = session ? this.users.find((u) => u.id === session.id && u.active) : undefined;
     if (!target) return { status: 'invalid_session' };
     // Guessing the current password from a stolen session costs the same as guessing it at login.
-    const retryAfterSec = this.loginThrottle.retryAfterSec(target.email);
+    const retryAfterSec = this.loginThrottle.begin(target.email);
     if (retryAfterSec > 0) return { status: 'throttled', retryAfterSec };
-    const currentHash = await hashPasswordScrypt(currentPassword, target.passwordSalt);
+    let currentHash: string;
+    try {
+      currentHash = await hashPasswordScrypt(currentPassword, target.passwordSalt);
+      if (!timingSafeStringEqual(currentHash, target.passwordHash)) {
+        this.loginThrottle.recordFailure(target.email);
+      }
+    } finally {
+      this.loginThrottle.finish(target.email);
+    }
     if (!timingSafeStringEqual(currentHash, target.passwordHash)) {
-      this.loginThrottle.recordFailure(target.email);
       await this.recordAudit({
         actor: target.email,
         actorRole: target.role,
@@ -1429,7 +1446,16 @@ export class AuthAuditManager {
     return publicRecord;
   }
 
-  resolveApiToken(rawToken: string, clientIp?: string): ResolvedApiTokenResult {
+  /**
+   * @param options.recordUse count this call as a use of the key (default). A lookup that only
+   * attributes a request already authorized elsewhere (audit actor) passes false, so one request
+   * counts once.
+   */
+  resolveApiToken(
+    rawToken: string,
+    clientIp?: string,
+    options: { recordUse?: boolean } = {}
+  ): ResolvedApiTokenResult {
     if (!rawToken?.startsWith('pat_live_')) {
       return { authorized: false, deniedReason: 'invalid' };
     }
@@ -1457,16 +1483,18 @@ export class AuthAuditManager {
       return { authorized: false, deniedReason: 'owner_disabled', record: toPublicApiToken(matched) };
     }
 
-    matched.usageCount += 1;
-    matched.lastUsedAt = new Date().toISOString();
-    if (clientIp) {
-      matched.lastUsedIp = clientIp.slice(0, 64);
-    }
+    if (options.recordUse !== false) {
+      matched.usageCount += 1;
+      matched.lastUsedAt = new Date().toISOString();
+      if (clientIp) {
+        matched.lastUsedIp = clientIp.slice(0, 64);
+      }
 
-    const nowMs = Date.now();
-    if (matched.usageCount === 1 || nowMs - this.lastTokenUsagePersistMs > 5_000) {
-      this.lastTokenUsagePersistMs = nowMs;
-      void this.track(this.persistApiTokens());
+      const nowMs = Date.now();
+      if (matched.usageCount === 1 || nowMs - this.lastTokenUsagePersistMs > 5_000) {
+        this.lastTokenUsagePersistMs = nowMs;
+        void this.track(this.persistApiTokens());
+      }
     }
 
     return {

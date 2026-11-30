@@ -641,3 +641,31 @@ describe('F11: strict tier accepts the fields sent by the edge gateway', () => {
     }
   });
 });
+
+describe('Windows with many readings', () => {
+  it('computes the p95 and the time in fault over the whole window, not its first readings', () => {
+    vi.useFakeTimers({ now: BASE_MS + 120_000 });
+    const manager = new SimulationRunManager();
+    // 6000 readings 10 ms apart inside one minute: cycle_ms 100 in the first half, 1000 after,
+    // FAULT state for the last 1000 readings (10 s).
+    const events = Array.from({ length: 6000 }, (_, k) => ({
+      event_id: `dense-${k}`,
+      timestamp: new Date(BASE_MS + k * 10).toISOString(),
+      machine_id: 'PLC-01',
+      line_id: 'line-01',
+      machine_type: 'plc-controller',
+      state: k >= 5000 ? 'FAULT' : 'RUNNING',
+      sample_interval_ms: 10,
+      metrics: { cycle_ms: k < 3000 ? 100 : 1000 },
+    }));
+    for (let i = 0; i < events.length; i += 500) {
+      manager.ingestExternalBatch(events.slice(i, i + 500), ONE_MINUTE);
+    }
+    const [row] = ingestFeatures(manager);
+    expect(row.sample_count).toBe(6000);
+    expect(row.primary_metric_p95).toBe(1000);
+    expect(row.time_in_fault_sec).toBeGreaterThan(9);
+    expect(row.time_in_fault_sec).toBeLessThanOrEqual(10.1);
+    manager.stopAllRuns();
+  });
+});

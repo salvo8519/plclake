@@ -1086,9 +1086,12 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
     path: '/api/v1/metrics',
     tags: ['System & Diagnostics'],
     summary: 'Prometheus OpenMetrics exposition endpoint (also mounted at /metrics)',
-    description: 'Exposes HTTP throughput/latency histograms, telemetry ingestion & quarantine counters, alert delivery counts, DB status, and aggregate plant OEE gauges.',
+    description: 'Exposes HTTP throughput/latency histograms, telemetry ingestion & quarantine counters, alert delivery counts, DB status, and aggregate plant OEE gauges. In production a read or edge credential is required (METRICS_AUTH_REQUIRED, default true).',
+    security: allAuthSecurity,
     responses: {
       200: { description: 'Prometheus text exposition format (0.0.4)', content: { 'text/plain': { schema: z.string() } } },
+      401: { description: 'Missing or invalid credential (METRICS_AUTH_REQUIRED)', content: { 'application/json': { schema: ApiErrorSchema } } },
+      403: { description: 'Credential without the read or edge scope', content: { 'application/json': { schema: ApiErrorSchema } } },
     },
   });
 

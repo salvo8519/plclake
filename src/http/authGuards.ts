@@ -86,7 +86,7 @@ export function createAuthGuards({ authAuditManager, connectionManager }: AuthGu
       return { actor: sessionUser.email, actorRole: sessionUser.role, sessionUser };
     }
     if (credential.startsWith('pat_live_')) {
-      const tokRes = authAuditManager.resolveApiToken(credential);
+      const tokRes = authAuditManager.resolveApiToken(credential, undefined, { recordUse: false });
       if (tokRes.authorized && tokRes.record) {
         return {
           actor: `token:${tokRes.record.name} (${tokRes.record.ownerEmail})`,

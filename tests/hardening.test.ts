@@ -411,6 +411,16 @@ describe('Bounded ingestion state', () => {
     const afterLate = manager.getLatestSnapshot();
     expect(afterLate?.featureRowsCount).toBe(totalWindows);
     expect(afterLate?.lateEventsDropped).toBe(1);
+
+    // Another machine whose gateway comes back with an older backlog is not affected by the
+    // windows evicted for M-01: its readings are aggregated, not dropped as late.
+    const backlog = manager.ingestExternalBatch(
+      [{ ...events[10], event_id: 'evt-m02-backlog', machine_id: 'M-02' }],
+      { windowMinutes: 60 }
+    );
+    expect(backlog.accepted).toBe(1);
+    expect(backlog.lateDropped).toBe(0);
+    expect(manager.getLatestSnapshot()?.featureRowsCount).toBe(totalWindows + 1);
     manager.stopAllRuns();
   });
 });

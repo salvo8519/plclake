@@ -20,6 +20,8 @@ interface FailureRecord {
 
 export class LoginThrottle {
   private readonly failures = new Map<string, FailureRecord>();
+  /** Accounts with a password check in progress (see begin()). */
+  private readonly inFlight = new Set<string>();
   private readonly freeAttempts: number;
   private readonly maxDelaySec: number;
   private readonly maxTrackedAccounts: number;
@@ -50,6 +52,26 @@ export class LoginThrottle {
     return readyAtMs > nowMs ? Math.ceil((readyAtMs - nowMs) / 1000) : 0;
   }
 
+  /**
+   * Starts a password check for the account: returns 0 when it may proceed (the caller must then
+   * call finish()), otherwise the seconds to wait. Only one check per account runs at a time.
+   * Password hashing is asynchronous, so without this a burst of parallel guesses would all pass
+   * retryAfterSec() before the first failure is recorded and escape the throttle.
+   */
+  begin(email: string, nowMs = Date.now()): number {
+    const key = this.key(email);
+    if (this.inFlight.has(key)) return 1;
+    const wait = this.retryAfterSec(email, nowMs);
+    if (wait > 0) return wait;
+    this.inFlight.add(key);
+    return 0;
+  }
+
+  /** Ends the check started by begin(). */
+  finish(email: string): void {
+    this.inFlight.delete(this.key(email));
+  }
+
   recordFailure(email: string, nowMs = Date.now()): void {
     const key = this.key(email);
     const previous = this.failures.get(key);
@@ -57,8 +79,18 @@ export class LoginThrottle {
     this.failures.delete(key);
     this.failures.set(key, { failures: fresh ? 1 : previous.failures + 1, lastFailureMs: nowMs });
     if (this.failures.size > this.maxTrackedAccounts) {
-      const oldest = this.failures.keys().next().value;
-      if (oldest !== undefined) this.failures.delete(oldest);
+      // Evict the oldest account that is not being slowed down; only when every tracked account
+      // is, the oldest one. A flood of failures on random addresses then cannot push out the
+      // record of the account under attack and reset its delay.
+      let victim: string | undefined;
+      for (const [candidate, record] of this.failures) {
+        if (record.failures < this.freeAttempts) {
+          victim = candidate;
+          break;
+        }
+      }
+      victim ??= this.failures.keys().next().value;
+      if (victim !== undefined) this.failures.delete(victim);
     }
   }
 

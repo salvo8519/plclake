@@ -39,6 +39,24 @@ describe('Server-side enforcement of role capabilities', () => {
     await fs.rm(tmpDir, { recursive: true, force: true });
   });
 
+  it('shows the full webhook URL only to roles that may change the alert channels', async () => {
+    const secretUrl = 'https://hooks.example.com/services/T000/B000/secret-token?x=1';
+    const saved = await request(app)
+      .put('/api/v1/alerts/channels')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ webhook: { url: secretUrl } });
+    expect(saved.status).toBe(200);
+    expect(saved.body.webhook.url).toBe(secretUrl);
+
+    const asAdmin = await request(app).get('/api/v1/alerts').set('Authorization', `Bearer ${adminToken}`);
+    expect(asAdmin.body.webhook.url).toBe(secretUrl);
+
+    const asViewer = await request(app).get('/api/v1/alerts').set('Authorization', `Bearer ${viewerToken}`);
+    expect(asViewer.status).toBe(200);
+    expect(asViewer.body.webhook.url).toBe('https://hooks.example.com/...');
+    expect(JSON.stringify(asViewer.body)).not.toContain('secret-token');
+  });
+
   it('denies an Operator the routes that need canManageUsers or canWriteConfig', async () => {
     const auth = { Authorization: `Bearer ${operatorToken}` };
     const denied: Array<[string, Promise<request.Response>]> = [
