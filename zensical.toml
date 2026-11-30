@@ -29,6 +29,7 @@ nav = [
     "guides/plant-connections.md",
     "guides/api-keys-and-users.md",
     "guides/operations.md",
+    "guides/verify-release.md",
     "guides/troubleshooting.md",
   ] },
   { "Data" = [
