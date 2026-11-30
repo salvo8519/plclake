@@ -55,7 +55,7 @@ their role.
 | Threat | Example | Mitigation in PLCLake | Left to the plant |
 | --- | --- | --- | --- |
 | Credential guessing | Repeated sign-ins against an account | Growing wait after failed attempts, per-address limit, minimum password length, no default passwords | Single sign-on with multi-factor authentication through the proxy |
-| Stolen or shared session | A console left open on a shared workstation | Sign-out after inactivity, session lifetime, administrators can end sessions | Workstation lock policy |
+| Stolen or shared session | A console left open on a shared workstation, a copied token | The console signs out after inactivity and the server ends unused sessions; a session lifetime; administrators can end console sessions; a password reset by an administrator suspends the personal keys created before it | Workstation lock policy; ending single sign-on sessions at the identity provider |
 | Privilege escalation | An operator grants himself user management | Role checks on every request, user management reserved to administrators, keys capped by the owner's role | Review of the role matrix |
 | Data forgery from the network | A device sends fabricated readings | Edge key required, schema validation, quarantine of invalid readings | Network segmentation so only the gateway reaches the platform |
 | Tampered image | A modified container image is installed | Signed images with provenance and SBOM | Verifying the signature before install ([guide](../guides/verify-release.md)) |

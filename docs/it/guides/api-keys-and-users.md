@@ -1,6 +1,6 @@
 ---
 source: guides/api-keys-and-users.md
-source_hash: 96332e701ed0
+source_hash: b0c61979ac82
 ---
 # Chiavi API e utenti
 
@@ -25,8 +25,14 @@ operatore e un viewer dimostrativi.
 
 Gli amministratori gestiscono gli account in **Utenti**:
 
-- le password hanno almeno 12 caratteri, per ogni account;
-- cambiare una password chiude le sessioni aperte di quell'account;
+- le password hanno almeno 12 caratteri, per ogni account (`AUTH_PASSWORD_MIN_LENGTH` può alzare
+  il minimo);
+- una password impostata o reimpostata da un amministratore è provvisoria: l'utente deve
+  sceglierne una nuova all'accesso successivo; fino ad allora le sue sessioni vengono rifiutate,
+  come i token API personali creati prima di un reset;
+- impostare una password chiude le sessioni aperte di quell'account;
+- la colonna **Sessioni aperte** mostra le sessioni della console di ogni utente, e **Chiudi
+  sessioni** le termina, per esempio quando una postazione è rimasta collegata;
 - disabilitare un account ne chiude le sessioni e ne revoca i token API personali;
 - l'ultimo amministratore attivo non può essere declassato né disabilitato.
 
@@ -36,7 +42,12 @@ che richiede l'accesso alla shell dell'host o del container: vedi
 [Reimpostare una password dal server](operations.md#reimpostare-una-password-dal-server). Tenere
 due account amministratore evita di doverlo usare.
 
-Una sessione della console dura 12 ore.
+Ogni utente cambia la propria password con **Cambia password** nell'intestazione della console;
+le altre sessioni dell'account terminano, quella corrente resta aperta.
+
+Una sessione della console dura 12 ore (`AUTH_SESSION_TTL_HOURS`) e termina dopo 30 minuti senza
+uso (`AUTH_SESSION_IDLE_MINUTES`). La pagina di accesso può mostrare l'avviso dell'impianto
+(`AUTH_LOGIN_NOTICE`).
 
 ## Permessi applicati dal server
 
@@ -137,7 +148,7 @@ ruolo, e un amministratore può chiedere una chiave limitata agli scope di opera
 | Protezione | Comportamento |
 | --- | --- |
 | Per indirizzo | 20 richieste di accesso o di chiave sandbox al minuto dallo stesso indirizzo client, poi 429 `Rate limit exceeded for login` |
-| Per account | Dopo 5 accessi falliti su un account entro un'ora, ogni nuovo tentativo deve attendere 2, 4, 8 secondi e così via, fino a 15 minuti; il server risponde 429 con `Retry-After`. Un accesso riuscito azzera il conteggio; l'account non viene mai bloccato |
+| Per account | Dopo 5 accessi falliti (`AUTH_LOGIN_FREE_ATTEMPTS`) su un account entro un'ora, ogni nuovo tentativo deve attendere 2, 4, 8 secondi e così via, fino a 15 minuti (`AUTH_LOGIN_MAX_DELAY_SEC`); il server risponde 429 con `Retry-After`. Un accesso riuscito azzera il conteggio; l'account non viene mai bloccato |
 
 Gli accessi falliti e rallentati compaiono nel **Registro Audit**. Dietro un reverse proxy
 imposta `TRUST_PROXY`, così limiti e registro di audit vedono l'indirizzo del client e non

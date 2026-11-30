@@ -1,6 +1,6 @@
 ---
 source: concepts/security-model.md
-source_hash: 94bf094d048c
+source_hash: 221aa6410cab
 ---
 # Modello di sicurezza
 
@@ -94,17 +94,24 @@ controllate all'avvio ([configurazione](../reference/configuration.md)):
 
 - un avviso mostrato nella pagina di accesso (`AUTH_LOGIN_NOTICE`);
 - la console disconnette dopo un periodo senza attività (`AUTH_SESSION_IDLE_MINUTES`, 30 minuti
-  per impostazione predefinita) e ogni sessione termina dopo `AUTH_SESSION_TTL_HOURS`;
+  per impostazione predefinita), il server chiude una sessione rimasta inutilizzata per quel
+  tempo, e ogni sessione termina dopo `AUTH_SESSION_TTL_HOURS`;
 - la lunghezza minima delle password (`AUTH_PASSWORD_MIN_LENGTH`, mai sotto 12) e le soglie del
   ritardo di accesso (`AUTH_LOGIN_FREE_ATTEMPTS`, `AUTH_LOGIN_MAX_DELAY_SEC`).
 
 Gli utenti cambiano la propria password dalla console, e le altre sessioni dell'account
-terminano. Una password impostata da altri (un amministratore, il comando di reset, il primo
-avvio) va sostituita all'accesso successivo: fino ad allora il server rifiuta ogni altra
-richiesta. Gli amministratori vedono le sessioni aperte di ogni utente e possono chiuderle.
+terminano. Una password impostata da altri (un amministratore, il comando di reset, una password
+generata al primo avvio fuori produzione) va sostituita all'accesso successivo: fino ad allora il
+server rifiuta ogni altra richiesta di quell'account dalle sue sessioni e chiavi sandbox, e le
+chiavi API personali create prima del reset restano sospese. L'amministratore creato da `AUTH_ADMIN_PASSWORD`
+mantiene la password scelta all'installazione. Gli amministratori vedono le sessioni della
+console aperte di ogni utente e possono chiuderle; le chiavi API si revocano a parte, e le
+sessioni single sign-on terminano presso il provider di identità.
 
 Le funzioni che un impianto non usa si possono spegnere con `PLCLAKE_DISABLED_FEATURES`: la
-simulazione dal vivo e la casella di prova Mailpit. Le immagini di rilascio sono firmate e
+simulazione dal vivo, la casella di prova Mailpit, il riferimento interattivo dell'API (che
+carica il proprio visualizzatore da una CDN) e le chiavi sandbox per provare l'API. Sono attive
+per impostazione predefinita. Le immagini di rilascio sono firmate e
 portano la provenienza della build e una distinta dei componenti software
 ([verificare un'immagine di rilascio](../guides/verify-release.md)).
 

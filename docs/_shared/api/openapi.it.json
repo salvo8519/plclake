@@ -5984,7 +5984,9 @@
                         "type": "string",
                         "enum": [
                           "simulation",
-                          "mail-inbox"
+                          "mail-inbox",
+                          "api-docs",
+                          "sandbox-keys"
                         ]
                       }
                     }

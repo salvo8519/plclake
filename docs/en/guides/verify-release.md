@@ -18,11 +18,11 @@ Install [cosign](https://docs.sigstore.dev/cosign/system_config/installation/), 
 
 ```bash
 cosign verify ghcr.io/salvo8519/plclake:1.2.0 \
-  --certificate-identity-regexp '^https://github\.com/salvo8519/plclake/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-identity 'https://github.com/salvo8519/plclake/.github/workflows/release.yml@refs/tags/v1.2.0' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-The command succeeds only for an image signed by `release.yml` running on a release tag. Staging
+The command succeeds only for an image signed by `release.yml` running on the tag `v1.2.0`; for another version, change both the image tag and the identity. It prints the verified digest (`sha256:...`): use that digest in the commands below, so that what you read is exactly the image you verified. Staging
 images built from `main` are signed too, with the identity ending in `@refs/heads/main`; do not
 accept that identity for a production installation. An unsigned or altered image fails with
 `no matching signatures`: do not run it.
@@ -30,8 +30,8 @@ accept that identity for a production installation. An unsigned or altered image
 ## Read the SBOM and the provenance
 
 ```bash
-docker buildx imagetools inspect ghcr.io/salvo8519/plclake:1.2.0 --format '{{ json .SBOM }}'
-docker buildx imagetools inspect ghcr.io/salvo8519/plclake:1.2.0 --format '{{ json .Provenance }}'
+docker buildx imagetools inspect ghcr.io/salvo8519/plclake@sha256:<digest> --format '{{ json .SBOM }}'
+docker buildx imagetools inspect ghcr.io/salvo8519/plclake@sha256:<digest> --format '{{ json .Provenance }}'
 ```
 
 The SBOM can be imported into a vulnerability scanner or an asset inventory; the provenance names

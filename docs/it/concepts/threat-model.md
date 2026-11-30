@@ -1,6 +1,6 @@
 ---
 source: concepts/threat-model.md
-source_hash: d8c1c8bd4b86
+source_hash: c2feeb2053d0
 ---
 # Threat model
 
@@ -59,7 +59,7 @@ e le persone agiscono secondo il proprio ruolo.
 | Minaccia | Esempio | Contromisura in PLCLake | Lasciato all'impianto |
 | --- | --- | --- | --- |
 | Tentativi sulle credenziali | Accessi ripetuti su un account | Attesa crescente dopo i tentativi falliti, limite per indirizzo, lunghezza minima delle password, nessuna password predefinita | Single sign-on con autenticazione a più fattori tramite il proxy |
-| Sessione rubata o condivisa | Una console lasciata aperta su una postazione condivisa | Disconnessione per inattività, durata massima della sessione, chiusura delle sessioni da parte degli amministratori | Politica di blocco delle postazioni |
+| Sessione rubata o condivisa | Una console lasciata aperta su una postazione condivisa, un token copiato | La console disconnette dopo un periodo di inattività e il server chiude le sessioni inutilizzate; una durata massima della sessione; gli amministratori possono chiudere le sessioni della console; un reset della password da parte di un amministratore sospende le chiavi personali create prima del reset | Politica di blocco delle postazioni; chiusura delle sessioni single sign-on presso il provider di identità |
 | Escalation dei privilegi | Un operatore si attribuisce la gestione utenti | Controllo del ruolo su ogni richiesta, gestione utenti riservata agli amministratori, chiavi limitate al ruolo del proprietario | Revisione della matrice dei ruoli |
 | Dati falsificati dalla rete | Un dispositivo invia letture inventate | Chiave edge obbligatoria, validazione dello schema, quarantena delle letture non valide | Segmentazione di rete, perché solo il gateway raggiunga la piattaforma |
 | Immagine manomessa | Viene installata un'immagine container modificata | Immagini firmate con provenienza e SBOM | Verifica della firma prima dell'installazione ([guida](../guides/verify-release.md)) |

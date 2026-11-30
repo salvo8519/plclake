@@ -925,9 +925,9 @@ function checkViewComments(): string[] {
 }
 
 // ---------------------------------------------------------------------------------------------
-// IEC 62443-4-2 self-assessment (docs/_shared/iec62443-4-2.yaml)
+// IEC 62443-4-2 self-assessment (docs/assessments/iec62443-4-2.yaml)
 
-const IEC_FILE = 'docs/_shared/iec62443-4-2.yaml';
+const IEC_FILE = 'docs/assessments/iec62443-4-2.yaml';
 const IEC_PAGE = 'concepts/iec-62443.md';
 const IEC_STATUSES = {
   supported: 'Supported',
@@ -959,8 +959,8 @@ function loadIecAssessment(): IecAssessment {
 
 const iecSlug = (id: string) => id.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 
-/** Link to an evidence: a documentation page in the reader's language, or a repository file. */
-function iecEvidenceLink(lang: Lang, evidence: string): string {
+/** Link to an evidence: a page of the same documentation site (relative, so each language links to its own page), or a repository file. */
+function iecEvidenceLink(evidence: string): string {
   if (evidence.startsWith('docs:')) {
     const page = evidence.slice('docs:'.length);
     const fromPage = path.posix.relative(path.posix.dirname(IEC_PAGE), page);
@@ -990,7 +990,7 @@ function renderIecRequirements(lang: Lang): string {
     [t(lang, 'Requirement'), 'SL', t(lang, 'Status'), t(lang, 'How PLCLake addresses it')],
     requirements.map((r) => {
       const note = describe(lang, `iec62443.${iecSlug(r.id)}.note`, r.note);
-      const evidence = r.evidence.map((e) => iecEvidenceLink(lang, e)).join(', ');
+      const evidence = r.evidence.map((e) => iecEvidenceLink(e)).join(', ');
       return [
         `${r.id} ${describe(lang, `iec62443.${iecSlug(r.id)}.title`, r.title)}`,
         String(r.sl),

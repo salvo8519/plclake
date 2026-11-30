@@ -29,8 +29,8 @@ Second hardening round, from an independent review panel and four security/relia
 - **`AUTH_ADMIN_PASSWORD`** is needed in production only to create the first accounts on an empty installation; when set, it must still be at least 12 characters.
 - **Edge spool cap**: `EDGE_SPOOL_MAX_MB` set in the gateway environment now pins the cap, like `EDGE_INGEST_URL`. Bundles generated before this release set it explicitly: comment the line out to keep following the console.
 - **`npm run dev`** loads `.env` when it exists; variables already exported win.
-- **Forced password change**: users created by an administrator, or whose password an administrator, `admin-reset-password` or the first start set, must choose a new password at the next sign-in; until then the API refuses their other requests with code `password_change_required`. Accounts seeded from `AUTH_ADMIN_PASSWORD` are not affected.
-- **Idle sign-out**: the console signs out after 30 minutes without keyboard or pointer input (`AUTH_SESSION_IDLE_MINUTES`, 0 to disable). Consoles left on a wall display will sign out; use Grafana there.
+- **Forced password change**: users created by an administrator, or whose password an administrator, `admin-reset-password` or the first start set, must choose a new password at the next sign-in; until then the API refuses their other requests, sandbox keys included, with code `password_change_required`, and personal API keys created before a reset by someone else are suspended. Keys an administrator issues afterwards work. Accounts seeded from `AUTH_ADMIN_PASSWORD` are not affected.
+- **Idle sign-out**: the console signs out after 30 minutes without keyboard or pointer input, and the server ends a session left unused for that time (`AUTH_SESSION_IDLE_MINUTES`, 0 to disable). Consoles left on a wall display will sign out; use Grafana there.
 - **New settings, validated at start**: `AUTH_SESSION_TTL_HOURS`, `AUTH_SESSION_IDLE_MINUTES`, `AUTH_PASSWORD_MIN_LENGTH`, `AUTH_LOGIN_FREE_ATTEMPTS`, `AUTH_LOGIN_MAX_DELAY_SEC`, `AUTH_LOGIN_NOTICE`, `AUDIT_RETENTION_DAYS` and `PLCLAKE_DISABLED_FEATURES`. A value out of range stops the server instead of falling back to a default.
 - **ML pipeline kit**: `S3_ML_BUCKET`, `ENV` and `SERVICE_NAME` are removed (no code read them; the builder uses `S3_COLD_BUCKET`); `SIM_MACHINES` now reaches the simulator. The development stack starts the builder with `--mark-simulated`, so its rows are flagged as simulated.
 
@@ -50,7 +50,7 @@ Second hardening round, from an independent review panel and four security/relia
 ### Added
 - Sign-in policy a plant can tune: notice on the sign-in page, idle sign-out, session lifetime, minimum password length and login delay thresholds.
 - `POST /api/v1/auth/password` and **Change password** in the console header; `POST /api/v1/users/{id}/sessions/end` and **End Sessions** in Users, which also shows the open sessions; `GET /api/v1/auth/policy` (public) for the sign-in page.
-- `PLCLAKE_DISABLED_FEATURES` switches off the live simulation (`simulation`) and the Mailpit test mailbox (`mail-inbox`).
+- `PLCLAKE_DISABLED_FEATURES` switches off the live simulation (`simulation`), the Mailpit test mailbox (`mail-inbox`), the interactive API reference (`api-docs`) and the sandbox keys (`sandbox-keys`).
 - `AUDIT_RETENTION_DAYS` and the `telemetry_audit_log_entries` gauge; `telemetry_persistence_failures_total{store}` counts failed durable writes.
 - `GET /api/v1/ingest/quarantine` (read scope) lists quarantined events with `limit`, `offset`, `reason` and `since`.
 - `npm run admin:reset-password` resets a password, reactivates the account and writes an audit entry.
@@ -59,7 +59,7 @@ Second hardening round, from an independent review panel and four security/relia
 ### Fixed
 - Data path: every changed or evicted feature window is persisted and merged with the stored row after a restart (previously only the latest 360 were written and partial rows overwrote complete ones); shutdown waits for the queued windows; completeness uses `sample_interval_ms`; Job Configuration applies to the live stream at the next window boundary; quarantine is persisted for 30 days; `/ba/kpi` is paginated and no longer falls back silently to memory when PostgreSQL is configured.
 - Aggregates of optional channels are computed over the readings that carry them; a window without vibration is no longer flagged anomalous for vibration; the temperature mean is no longer diluted by readings without temperature.
-- Failed writes of audit entries, users and the role matrix to PostgreSQL were ignored; they are now logged and counted.
+- Failed writes of audit entries, users, the role matrix and API keys (to PostgreSQL, or to the local files when they are the only store) were ignored; they are now logged and counted. A lost key revocation could bring a revoked key back after a restart.
 - The security model page described pre-1.2 defaults (admin password at every start, audit view for viewers); the OpenAPI schema of `POST /users` declared an 8-character password.
 - `telemetry_plant_oee_availability_pct` is computed from known-state readings only and omitted when none is known, instead of reporting 100 %.
 - Ingested data lives in its own run; simulated rows are flagged and excluded from views and KPIs.
@@ -84,6 +84,7 @@ Second hardening round, from an independent review panel and four security/relia
 - Console and API texts describe PLCLake as a data connector and no longer claim features that do not exist (immutable audit log, spool event estimates, ERP/SCADA integrations).
 
 ### Build and supply chain
+- CI runs the tests against a real PostgreSQL 16 database on every change.
 - Release images are signed with cosign keyless signing and carry an SLSA build provenance and an SPDX software bill of materials.
 - Build and test tooling (Vite, Vitest, React, test libraries) is no longer installed in the production image.
 - Renovate pins Docker image and GitHub Action digests.

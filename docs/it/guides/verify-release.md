@@ -1,6 +1,6 @@
 ---
 source: guides/verify-release.md
-source_hash: 843caacd503d
+source_hash: 76e46c0b792c
 ---
 # Verificare un'immagine di rilascio
 
@@ -23,11 +23,11 @@ Installate [cosign](https://docs.sigstore.dev/cosign/system_config/installation/
 
 ```bash
 cosign verify ghcr.io/salvo8519/plclake:1.2.0 \
-  --certificate-identity-regexp '^https://github\.com/salvo8519/plclake/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-identity 'https://github.com/salvo8519/plclake/.github/workflows/release.yml@refs/tags/v1.2.0' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-Il comando riesce solo per un'immagine firmata da `release.yml` eseguito su un tag di rilascio.
+Il comando riesce solo per un'immagine firmata da `release.yml` eseguito sul tag `v1.2.0`; per un'altra versione cambiate sia il tag dell'immagine sia l'identità. Stampa il digest verificato (`sha256:...`): usate quel digest nei comandi che seguono, così leggete esattamente l'immagine verificata.
 Anche le immagini di staging costruite da `main` sono firmate, con l'identità che termina in
 `@refs/heads/main`: non accettate quell'identità per un'installazione di produzione. Un'immagine
 non firmata o alterata fallisce con `no matching signatures`: non avviatela.
@@ -35,8 +35,8 @@ non firmata o alterata fallisce con `no matching signatures`: non avviatela.
 ## Leggere SBOM e provenienza
 
 ```bash
-docker buildx imagetools inspect ghcr.io/salvo8519/plclake:1.2.0 --format '{{ json .SBOM }}'
-docker buildx imagetools inspect ghcr.io/salvo8519/plclake:1.2.0 --format '{{ json .Provenance }}'
+docker buildx imagetools inspect ghcr.io/salvo8519/plclake@sha256:<digest> --format '{{ json .SBOM }}'
+docker buildx imagetools inspect ghcr.io/salvo8519/plclake@sha256:<digest> --format '{{ json .Provenance }}'
 ```
 
 La SBOM si può importare in uno scanner di vulnerabilità o in un inventario degli asset; la

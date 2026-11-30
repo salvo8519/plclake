@@ -20,8 +20,14 @@ automatically; outside production `AUTH_SEED_DEMO_USERS=true` adds a demo operat
 
 Administrators manage accounts in **Users**:
 
-- passwords have at least 12 characters, for every account;
-- changing a password ends the existing sessions of that account;
+- passwords have at least 12 characters, for every account (`AUTH_PASSWORD_MIN_LENGTH` can raise
+  the minimum);
+- a password set or reset by an administrator is temporary: the user must choose a new one at
+  the next sign-in; until then its sessions are refused, and so are the personal API tokens
+  created before a reset;
+- setting a password ends the existing sessions of that account;
+- the **Open sessions** column shows the console sessions of each user, and **End Sessions**
+  ends them, for example when a workstation was left signed in;
 - disabling an account ends its sessions and revokes its personal API tokens;
 - the last active administrator cannot be demoted or disabled.
 
@@ -31,7 +37,12 @@ access to the host or the container: see
 [Reset a password from the server](operations.md#reset-a-password-from-the-server). Keeping two
 administrator accounts avoids the need for it.
 
-A console session lasts 12 hours.
+Every user changes their own password with **Change password** in the console header; the
+other sessions of the account end, the current one stays open.
+
+A console session lasts 12 hours (`AUTH_SESSION_TTL_HOURS`) and ends after 30 minutes without
+use (`AUTH_SESSION_IDLE_MINUTES`). The sign-in page can show the plant's notice
+(`AUTH_LOGIN_NOTICE`).
 
 ## Permissions enforced by the server
 
@@ -130,7 +141,7 @@ and an administrator can ask for a key limited to the operator or viewer scopes.
 | Protection | Behaviour |
 | --- | --- |
 | Per address | 20 login or sandbox requests per minute from one client address, then 429 `Rate limit exceeded for login` |
-| Per account | After 5 failed logins on one account within an hour, each new attempt must wait 2, 4, 8 seconds and so on, up to 15 minutes; the server answers 429 with `Retry-After`. A successful login clears the count; the account is never locked |
+| Per account | After 5 failed logins (`AUTH_LOGIN_FREE_ATTEMPTS`) on one account within an hour, each new attempt must wait 2, 4, 8 seconds and so on, up to 15 minutes (`AUTH_LOGIN_MAX_DELAY_SEC`); the server answers 429 with `Retry-After`. A successful login clears the count; the account is never locked |
 
 Failed and throttled logins appear in the **Audit Log**. Behind a reverse proxy, set
 `TRUST_PROXY` so that the limits and the audit log see the client address instead of the proxy.

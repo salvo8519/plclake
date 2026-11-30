@@ -85,17 +85,23 @@ Each plant can align the sign-in rules with its own policy, through settings val
 
 - a notice shown on the sign-in page (`AUTH_LOGIN_NOTICE`);
 - the console signs out after a period without input (`AUTH_SESSION_IDLE_MINUTES`, 30 minutes by
-  default) and every session ends after `AUTH_SESSION_TTL_HOURS`;
+  default), the server ends a session left unused for that time, and every session ends after
+  `AUTH_SESSION_TTL_HOURS`;
 - the minimum password length (`AUTH_PASSWORD_MIN_LENGTH`, never below 12) and the thresholds of
   the login delay (`AUTH_LOGIN_FREE_ATTEMPTS`, `AUTH_LOGIN_MAX_DELAY_SEC`).
 
 Users change their own password from the console, and the other sessions of the account end. A
-password set by someone else (an administrator, the reset command, the first start) must be
-replaced at the next sign-in: until then the server refuses every other request. Administrators
-see the open sessions of each user and can end them.
+password set by someone else (an administrator, the reset command, a password generated at the
+first start outside production) must be replaced at the next sign-in: until then the server
+refuses every other request of that account through its sessions and sandbox keys, and the
+personal API keys created before the reset are suspended until then. The administrator created from `AUTH_ADMIN_PASSWORD` keeps the password
+chosen at installation. Administrators see the open console sessions of each user and can end
+them; API keys are revoked separately, and single sign-on sessions end at the identity
+provider.
 
 Functions a plant does not need can be switched off with `PLCLAKE_DISABLED_FEATURES`: the live
-simulation and the Mailpit test mailbox. Release images are signed and carry a build provenance
+simulation, the Mailpit test mailbox, the interactive API reference (which loads its viewer from
+a CDN) and the sandbox keys used to try the API. They are on by default. Release images are signed and carry a build provenance
 and a software bill of materials ([verify a release image](../guides/verify-release.md)).
 
 ## Production fails closed

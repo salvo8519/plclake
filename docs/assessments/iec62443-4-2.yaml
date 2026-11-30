@@ -25,9 +25,9 @@ requirements:
   - id: CR 1.2
     title: Software process and device identification and authentication
     sl: 2
-    status: supported
+    status: partial
     evidence: [docs:reference/credentials-and-scopes.md, tests/api_tokens.test.ts]
-    note: Gateways and integrations use machine or personal keys with a scope; the edge key can only send readings.
+    note: "Gateways and integrations use keys limited to a scope, and the edge key can only send readings; there is one edge key per installation, so gateways are not identified one by one unless each gets its own personal key."
   - id: CR 1.3
     title: Account management
     sl: 1
@@ -37,15 +37,21 @@ requirements:
   - id: CR 1.4
     title: Identifier management
     sl: 1
-    status: supported
+    status: partial
     evidence: [docs:guides/api-keys-and-users.md]
-    note: One account per e-mail address; every key has an identifier and an owner.
+    note: "One account per e-mail address and an owner for every personal key; machine keys are shared within their scope."
   - id: CR 1.5
     title: Authenticator management
     sl: 1
     status: supported
     evidence: [docs:concepts/security-model.md, tests/security_policy.test.ts]
-    note: Passwords are stored as salted scrypt hashes and keys as hashes; a password set by someone else must be replaced at the next sign-in; no built-in default password.
+    note: "Passwords are stored as salted scrypt hashes and keys as hashes. A password set by someone else must be replaced at the next sign-in: until then the sessions and sandbox keys of the account are refused, and the personal keys created before a reset are suspended. The administrator created from AUTH_ADMIN_PASSWORD keeps the password chosen at installation."
+  - id: CR 1.6
+    title: Wireless access management
+    sl: 1
+    status: not-applicable
+    evidence: []
+    note: PLCLake has no wireless interface of its own.
   - id: CR 1.7
     title: Strength of password-based authentication
     sl: 1
@@ -109,21 +115,21 @@ requirements:
   - id: SAR 2.4
     title: Mobile code
     sl: 1
-    status: supported
+    status: partial
     evidence: [docs:concepts/security-model.md]
-    note: A Content Security Policy limits the console to its own scripts; uploaded content is never executed.
+    note: "A Content Security Policy limits the console to its own scripts and uploaded content is never executed; the interactive API reference loads its viewer from a CDN without that policy, and can be switched off (api-docs)."
   - id: CR 2.5
     title: Session lock
     sl: 1
     status: supported
     evidence: [docs:reference/configuration.md, tests/idle_timeout.test.ts]
-    note: The console signs out after AUTH_SESSION_IDLE_MINUTES without input (default 30); sessions also end after AUTH_SESSION_TTL_HOURS.
+    note: "The console signs out after AUTH_SESSION_IDLE_MINUTES without input (default 30) and the server ends a session left unused for that time; every session ends after AUTH_SESSION_TTL_HOURS."
   - id: CR 2.6
     title: Remote session termination
     sl: 2
-    status: supported
+    status: partial
     evidence: [docs:guides/api-keys-and-users.md, tests/security_policy.test.ts]
-    note: Administrators can end the sessions of any user; a password change ends the other sessions of the account.
+    note: "Administrators can end the console sessions of a user, and a password change ends the other sessions of the account; API keys are revoked separately, and single sign-on sessions end at the identity provider."
   - id: CR 2.7
     title: Concurrent session control
     sl: 3
@@ -133,21 +139,21 @@ requirements:
   - id: CR 2.8
     title: Auditable events
     sl: 1
-    status: supported
+    status: partial
     evidence: [docs:concepts/security-model.md, tests/admin_authorization.test.ts]
-    note: Every change, refused request and failed sign-in is recorded with actor, role, outcome and request id.
+    note: "Every change made through the API (POST, PUT, PATCH, DELETE), refused ones included, and every failed sign-in is recorded with actor, role, outcome and request id; refused reads and anonymous refusals are not recorded."
   - id: CR 2.9
     title: Audit storage capacity
     sl: 1
     status: supported
     evidence: [docs:reference/observability.md, tests/data_path_postgres.test.ts]
-    note: Retention is configurable (AUDIT_RETENTION_DAYS) and the telemetry_audit_log_entries gauge allows an alert on growth.
+    note: "Retention is configurable (AUDIT_RETENTION_DAYS) and the telemetry_audit_log_entries gauge allows an alert on growth; without PostgreSQL the local file keeps the latest 2,000 entries."
   - id: CR 2.10
     title: Response to audit processing failures
     sl: 1
     status: supported
     evidence: [docs:reference/observability.md, tests/auth_persistence.test.ts]
-    note: A failed audit write is logged and counted in telemetry_persistence_failures_total; the service keeps running.
+    note: "A failed audit write, in PostgreSQL or in the local file, is logged and counted in telemetry_persistence_failures_total; the service keeps running."
   - id: CR 2.11
     title: Timestamps
     sl: 1
@@ -189,13 +195,13 @@ requirements:
     sl: 1
     status: partial
     evidence: [docs:guides/verify-release.md, .github/workflows/release.yml]
-    note: Release images are signed and carry a build provenance; integrity is checked at installation, not while running.
+    note: "Release images of the platform are signed and carry a build provenance, checked at installation, not while running; the edge gateway image is built locally and is not signed."
   - id: CR 3.5
     title: Input validation
     sl: 1
-    status: supported
+    status: partial
     evidence: [docs:concepts/telemetry-envelope.md, tests/ingestion_limits.test.ts]
-    note: Every route validates its input against a schema; invalid readings are quarantined, not stored.
+    note: "Readings, configuration and run creation are validated against schemas, and invalid readings are quarantined; the other routes check their fields in code."
   - id: CR 3.6
     title: Deterministic output
     sl: 1
@@ -285,7 +291,7 @@ requirements:
     sl: 2
     status: supported
     evidence: [docs:reference/observability.md]
-    note: Prometheus metrics, health probes, Grafana dashboards and alerts.
+    note: "Prometheus metrics, health probes and Grafana dashboards; alert rules on these metrics are left to the plant."
   - id: CR 7.1
     title: Denial of service protection
     sl: 1
@@ -309,7 +315,7 @@ requirements:
     sl: 1
     status: supported
     evidence: [docs:guides/operations.md]
-    note: Documented restore; the service does not start without its database.
+    note: "Documented restore; with DATABASE_URL set, the service does not start without its database."
   - id: CR 7.6
     title: Network and security configuration settings
     sl: 1
@@ -319,12 +325,12 @@ requirements:
   - id: CR 7.7
     title: Least functionality
     sl: 1
-    status: supported
+    status: partial
     evidence: [docs:reference/configuration.md, tests/security_policy.test.ts]
-    note: Demo accounts are never created in production; the simulation and the test mailbox can be switched off (PLCLAKE_DISABLED_FEATURES).
+    note: "Demo accounts are never created in production; the optional functions (simulation, test mailbox, interactive API reference, sandbox keys) are on by default and can be switched off with PLCLAKE_DISABLED_FEATURES."
   - id: CR 7.8
     title: Control system component inventory
     sl: 2
-    status: supported
+    status: partial
     evidence: [docs:guides/verify-release.md]
-    note: Every release image carries a software bill of materials (SPDX).
+    note: "Every release image of the platform carries a software bill of materials (SPDX); the edge gateway image is built locally and has none."
