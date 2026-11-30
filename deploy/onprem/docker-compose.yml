@@ -49,7 +49,7 @@ services:
 
   plclake:
     <<: *hardening
-    image: ${PLCLAKE_IMAGE:-ghcr.io/salvo8519/plclake:1.1.0}
+    image: ${PLCLAKE_IMAGE:-ghcr.io/salvo8519/plclake:1.2.0}
     container_name: plclake-app
     restart: unless-stopped
     depends_on:

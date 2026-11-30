@@ -11,7 +11,7 @@ them are checked by a script, a test or CI; the check is named next to each rule
 | Types | `feat`, `fix`, `perf`, `refactor`, `build`, `ci`, `docs`, `test`, `chore` | |
 | Scopes | the area changed, such as `api`, `auth`, `edge`, `ingestion`, `deploy`, `onprem`, `helm`, `ml-pipeline`, `docs` | |
 | Branch | `<type>/<short-slug>` | `docs/house-template` |
-| Release | tag `v<semver>`, version in `config/app.json` | `v1.1.0` |
+| Release | tag `v<semver>`, version in `config/app.json` | `v1.2.0` |
 
 Every pull request follows the template of the repository: summary, linked issue, changes by
 area, contract changes, tests and a checklist. User-visible changes are added to

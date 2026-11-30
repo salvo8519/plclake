@@ -3,7 +3,7 @@
   "shortMark": "PL",
   "fullName": "PLCLake — Industrial data connector",
   "slug": "plclake",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "channel": "stable",
   "apiContract": "common-telemetry-envelope-v2",
   "license": "Apache-2.0"

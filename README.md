@@ -18,7 +18,7 @@ ready for a live console, alerts, SQL, an API, Grafana, Power BI and datasets.
 <p align="center">
   <a href="https://github.com/salvo8519/plclake/actions/workflows/ci.yml"><img src="https://github.com/salvo8519/plclake/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://salvo8519.github.io/plclake/"><img src="https://github.com/salvo8519/plclake/actions/workflows/docs.yml/badge.svg" alt="Docs" /></a>
-  <a href="https://salvo8519.github.io/plclake/project/release-notes/"><img src="https://img.shields.io/badge/release-v1.1.0-C88A1E?style=flat-square&labelColor=0B1622" alt="Release" /></a>
+  <a href="https://salvo8519.github.io/plclake/project/release-notes/"><img src="https://img.shields.io/badge/release-v1.2.0-C88A1E?style=flat-square&labelColor=0B1622" alt="Release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-C88A1E?style=flat-square&labelColor=0B1622" alt="License" /></a>
   <br />
   <a href="https://salvo8519.github.io/plclake/getting-started/installation/"><img src="https://img.shields.io/badge/Node.js-22-16324F?style=flat-square&labelColor=0B1622" alt="Node.js" /></a>
