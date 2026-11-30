@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { IngestBatchStrictSchema } from '../src/apiSchemas.ts';
 import type { DatabaseStore } from '../src/db.ts';
-import { SimulationRunManager } from '../src/simulationRunner.ts';
+import { mergeFeatureRows, SimulationRunManager } from '../src/simulationRunner.ts';
 import type { LiveRunConfig, MlFeatureRow, QuarantineRecord } from '../src/types/pipeline.ts';
 
 /**
@@ -79,6 +79,44 @@ const ONE_MINUTE: Partial<LiveRunConfig> = { windowMinutes: 1 };
 
 function ingestFeatures(manager: SimulationRunManager): MlFeatureRow[] {
   return manager.getIngestSnapshot()?.features ?? [];
+}
+
+function sampleRow(): MlFeatureRow {
+  return {
+    machine_id: 'M-1',
+    window_start: iso(0),
+    window_minutes: 1,
+    dt: iso(0).slice(0, 10),
+    line_id: 'line-01',
+    machine_type: 'plc-controller',
+    domain: 'manufacturing',
+    sample_count: 1,
+    valid_sample_ratio: 1,
+    primary_metric_name: 'cycle_ms',
+    primary_metric_unit: 'ms',
+    primary_metric_mean: 900,
+    primary_metric_p95: 900,
+    primary_metric_max: 900,
+    secondary_metric_name: 'vibration_mm_s',
+    secondary_metric_unit: 'mm/s',
+    secondary_metric_mean: 1,
+    temp_mean: null,
+    temp_max: null,
+    vibration_mean: 1,
+    vibration_p95: 1,
+    vibration_max: 1,
+    cycle_ms_mean: 900,
+    cycle_ms_std: 0,
+    error_count: 0,
+    fault_count: 0,
+    degraded_count: 0,
+    state_transitions_count: 0,
+    time_in_fault_sec: 0,
+    missing_heartbeat_count: 0,
+    is_anomalous_window: 0,
+    will_fail_next_window: null,
+    dataset_version: 'v1.0.0',
+  };
 }
 
 afterEach(() => {
@@ -166,6 +204,164 @@ describe('F2: primary channel of the machine type, temp_c optional', () => {
     expect(row.temp_max).toBe(40);
     expect(row.primary_metric_mean).toBe(1000);
     manager.stopAllRuns();
+  });
+});
+
+describe('F12: optional channels are null when absent, never invented', () => {
+  it('keeps secondary, vibration and cycle aggregates null when no reading carries them', () => {
+    vi.useFakeTimers({ now: BASE_MS + 120_000 });
+    const manager = new SimulationRunManager();
+    const result = manager.ingestExternalBatch(
+      [
+        {
+          event_id: 'pm-only-primary',
+          timestamp: iso(5),
+          machine_id: 'PM-02',
+          line_id: 'line-01',
+          machine_type: 'power-meter',
+          state: 'RUNNING',
+          metrics: { power_kw: 80 },
+        },
+      ],
+      ONE_MINUTE
+    );
+    expect(result.accepted).toBe(1);
+    const [row] = ingestFeatures(manager);
+    expect(row.secondary_metric_name).toBe('frequency_hz');
+    expect(row.secondary_metric_mean).toBeNull();
+    expect(row.vibration_mean).toBeNull();
+    expect(row.vibration_p95).toBeNull();
+    expect(row.vibration_max).toBeNull();
+    expect(row.cycle_ms_mean).toBeNull();
+    expect(row.cycle_ms_std).toBeNull();
+    expect(row.secondary_sample_count).toBe(0);
+    expect(row.vibration_sample_count).toBe(0);
+    expect(row.cycle_sample_count).toBe(0);
+    const [log] = manager.getIngestSnapshot()?.recentLogs ?? [];
+    expect(log.vibration_mm_s).toBeNull();
+    expect(log.cycle_ms).toBeNull();
+    // The stored envelope carries only the channels that were sent.
+    expect(JSON.parse(log.raw).metrics).toEqual({ power_kw: 80 });
+    manager.stopAllRuns();
+  });
+
+  it('aggregates each channel only over the readings that carry it', () => {
+    vi.useFakeTimers({ now: BASE_MS + 120_000 });
+    const manager = new SimulationRunManager();
+    manager.ingestExternalBatch(
+      [
+        plcEvent(1, { metrics: { cycle_ms: 900, vibration_mm_s: 2 } }),
+        plcEvent(2, { metrics: { cycle_ms: 1100 } }),
+        plcEvent(3, { metrics: { cycle_ms: 1000, vibration_mm_s: 4 } }),
+      ],
+      ONE_MINUTE
+    );
+    const [row] = ingestFeatures(manager);
+    expect(row.sample_count).toBe(3);
+    // plc-controller: primary cycle_ms, secondary vibration_mm_s.
+    expect(row.secondary_metric_mean).toBe(3);
+    expect(row.secondary_sample_count).toBe(2);
+    expect(row.vibration_mean).toBe(3);
+    expect(row.vibration_max).toBe(4);
+    expect(row.vibration_sample_count).toBe(2);
+    expect(row.cycle_ms_mean).toBe(1000);
+    expect(row.cycle_sample_count).toBe(3);
+    manager.stopAllRuns();
+  });
+
+  it('does not flag a window as anomalous for vibration when no reading carries it', () => {
+    vi.useFakeTimers({ now: BASE_MS + 120_000 });
+    const manager = new SimulationRunManager();
+    manager.ingestExternalBatch([plcEvent(1, { metrics: { cycle_ms: 900 } })], { ...ONE_MINUTE, vibrationP95Threshold: 2.5 });
+    const [row] = ingestFeatures(manager);
+    expect(row.vibration_p95).toBeNull();
+    expect(row.is_anomalous_window).toBe(0);
+    manager.stopAllRuns();
+  });
+
+  it('treats an invalid optional channel as absent', () => {
+    vi.useFakeTimers({ now: BASE_MS + 120_000 });
+    const manager = new SimulationRunManager();
+    const result = manager.ingestExternalBatch(
+      [plcEvent(1, { metrics: { cycle_ms: 900, vibration_mm_s: -1 } })],
+      ONE_MINUTE
+    );
+    expect(result.accepted).toBe(1);
+    const [row] = ingestFeatures(manager);
+    expect(row.vibration_mean).toBeNull();
+    expect(row.secondary_metric_mean).toBeNull();
+    manager.stopAllRuns();
+  });
+
+  it('merges per-channel means with per-channel counts', () => {
+    const base = {
+      ...sampleRow(),
+      sample_count: 3,
+      temp_mean: 40,
+      temp_max: 40,
+      temp_sample_count: 1,
+      vibration_mean: null,
+      vibration_p95: null,
+      vibration_max: null,
+      vibration_sample_count: 0,
+      cycle_ms_mean: 1000,
+      cycle_ms_std: 0,
+      cycle_sample_count: 3,
+      secondary_metric_mean: null,
+      secondary_sample_count: 0,
+    };
+    const inc = {
+      ...sampleRow(),
+      sample_count: 1,
+      temp_mean: 60,
+      temp_max: 60,
+      temp_sample_count: 1,
+      vibration_mean: 3,
+      vibration_p95: 3,
+      vibration_max: 3,
+      vibration_sample_count: 1,
+      cycle_ms_mean: null,
+      cycle_ms_std: null,
+      cycle_sample_count: 0,
+      secondary_metric_mean: 3,
+      secondary_sample_count: 1,
+    };
+    const merged = mergeFeatureRows(base, inc);
+    expect(merged.sample_count).toBe(4);
+    expect(merged.temp_mean).toBe(50);
+    expect(merged.temp_sample_count).toBe(2);
+    expect(merged.vibration_mean).toBe(3);
+    expect(merged.vibration_p95).toBe(3);
+    expect(merged.vibration_max).toBe(3);
+    expect(merged.vibration_sample_count).toBe(1);
+    expect(merged.cycle_ms_mean).toBe(1000);
+    expect(merged.cycle_ms_std).toBe(0);
+    expect(merged.cycle_sample_count).toBe(3);
+    expect(merged.secondary_metric_mean).toBe(3);
+    expect(merged.secondary_sample_count).toBe(1);
+
+    const none = mergeFeatureRows({ ...base, cycle_ms_mean: null, cycle_ms_std: null, cycle_sample_count: 0 }, inc);
+    expect(none.cycle_ms_mean).toBeNull();
+    expect(none.cycle_ms_std).toBeNull();
+    expect(none.cycle_sample_count).toBe(0);
+  });
+
+  it('merges a stored row of an earlier version as if every reading carried its channels', () => {
+    const legacy: MlFeatureRow = { ...sampleRow(), sample_count: 3, vibration_mean: 1, cycle_ms_mean: 900, cycle_ms_std: 0 };
+    const inc: MlFeatureRow = {
+      ...sampleRow(),
+      sample_count: 1,
+      vibration_mean: 5,
+      vibration_sample_count: 1,
+      cycle_ms_mean: null,
+      cycle_ms_std: null,
+      cycle_sample_count: 0,
+    };
+    const merged = mergeFeatureRows(legacy, inc);
+    expect(merged.vibration_mean).toBe(2);
+    expect(merged.vibration_sample_count).toBe(4);
+    expect(merged.cycle_ms_mean).toBe(900);
+    expect(merged.cycle_sample_count).toBe(3);
   });
 });
 

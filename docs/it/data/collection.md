@@ -1,6 +1,6 @@
 ---
 source: data/collection.md
-source_hash: 744c493c695b
+source_hash: af287d33bcc0
 ---
 # Raccolta
 
@@ -38,6 +38,13 @@ a nomi di canale, con un fattore di scala facoltativo. Nomi e unità dei canali 
     `missing_primary_metric` gli eventi che ne sono privi. Associare un tag di ogni connessione a
     quel canale. `temp_c` è facoltativo: associarlo quando la macchina ha una temperatura (gradi
     Celsius, tra -50 e 250).
+
+Gli altri canali sono facoltativi e il server non li completa mai con valori propri. Quando un
+evento non contiene `temp_c`, il canale secondario del tipo di catalogo, `vibration_mm_s` o
+`cycle_ms`, gli aggregati di quel canale nella finestra (ad esempio `temp_mean`,
+`secondary_metric_mean`, `vibration_p95`, `cycle_ms_mean`) sono calcolati sugli eventi che lo
+contengono e restano vuoti (null) quando nessuno lo contiene; la console li mostra come `--`. Un
+`vibration_mm_s` negativo o un `cycle_ms` non maggiore di zero vale come assente.
 
 ### Con quale frequenza
 
@@ -86,6 +93,18 @@ riporta il conteggio nel proprio log. Con PostgreSQL, gli eventi in quarantena r
 dall'API di ingestione vengono salvati anche nella tabella `ingest_quarantine` (motivo, ora, i
 primi 4.096 caratteri del contenuto e il suo hash) per 30 giorni, al massimo 100.000 record;
 senza PostgreSQL restano solo in memoria.
+
+Per leggere la quarantena da uno script, chiamare `GET /api/v1/ingest/quarantine` con un token
+che abbia lo scope `read`. Restituisce i record dal più recente e accetta `limit` (da 1 a 1000,
+100 come impostazione predefinita), `offset`, `reason` (uno dei motivi elencati sopra) e `since`
+(un'ora in formato ISO 8601). Con PostgreSQL la risposta viene da `ingest_quarantine`; senza,
+dagli ultimi 200 record tenuti in memoria, che un riavvio azzera. La descrizione completa è nel
+[riferimento API](../reference/api.md).
+
+```bash
+curl -sS "$PLCLAKE_URL/api/v1/ingest/quarantine?reason=missing_primary_metric&limit=20" \
+  -H "X-API-Key: $PLCLAKE_READ_KEY"
+```
 
 `timestamp_in_future` indica di solito un orologio errato sul PLC o sul gateway: sincronizzarli
 entrambi con NTP. Il gateway sostituisce già con la propria ora un timestamp del dispositivo che

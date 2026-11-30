@@ -61,14 +61,14 @@ name is the 95th percentile in the window. Exporting the table as a dataset is d
 | `primary_metric_max` | DOUBLE PRECISION |  | no | `0` | Maximum of the primary channel in the window. |
 | `secondary_metric_name` | TEXT |  | no | `'vibration_mm_s'` | Secondary channel of the catalog profile. |
 | `secondary_metric_unit` | TEXT |  | no | `'mm/s'` | Unit of the secondary channel. |
-| `secondary_metric_mean` | DOUBLE PRECISION |  | no | `0` | Mean of the secondary channel in the window (the catalog nominal value when not sent). |
+| `secondary_metric_mean` | DOUBLE PRECISION |  | yes |  | Mean of the secondary channel in the window, over the readings that carry it (secondary_sample_count); null when none does. |
 | `temp_mean` | DOUBLE PRECISION |  | yes |  | Mean temperature in the window, degrees Celsius (metric temp_c), over the readings that carry it; null when none does. |
 | `temp_max` | DOUBLE PRECISION |  | yes |  | Maximum temperature in the window, degrees Celsius; null when no reading carries temp_c. |
-| `vibration_mean` | DOUBLE PRECISION |  | no |  | Mean of metric vibration_mm_s in the window, mm/s (0 when not sent). |
-| `vibration_p95` | DOUBLE PRECISION |  | no |  |  |
-| `vibration_max` | DOUBLE PRECISION |  | no |  | Maximum of vibration_mm_s in the window, mm/s. |
-| `cycle_ms_mean` | DOUBLE PRECISION |  | no |  | Mean of metric cycle_ms in the window, milliseconds (1000 is used for readings without it). |
-| `cycle_ms_std` | DOUBLE PRECISION |  | no |  | Standard deviation of cycle_ms in the window, milliseconds. |
+| `vibration_mean` | DOUBLE PRECISION |  | yes |  | Mean of metric vibration_mm_s in the window, mm/s, over the readings that carry it (vibration_sample_count); null when none does. |
+| `vibration_p95` | DOUBLE PRECISION |  | yes |  | 95th percentile of vibration_mm_s in the window, mm/s; null when no reading carries it. |
+| `vibration_max` | DOUBLE PRECISION |  | yes |  | Maximum of vibration_mm_s in the window, mm/s; null when no reading carries it. |
+| `cycle_ms_mean` | DOUBLE PRECISION |  | yes |  | Mean of metric cycle_ms in the window, milliseconds, over the readings that carry it (cycle_sample_count); null when none does. |
+| `cycle_ms_std` | DOUBLE PRECISION |  | yes |  | Standard deviation of cycle_ms in the window, milliseconds; null when no reading carries it. |
 | `error_count` | INTEGER |  | no |  | Readings with an error code, excluding the ignored error codes of the job configuration. |
 | `fault_count` | INTEGER |  | no |  | Readings in state FAULT, excluding those with an ignored error code. |
 | `degraded_count` | INTEGER |  | no |  | Readings in state DEGRADED. |
@@ -84,6 +84,10 @@ name is the 95th percentile in the window. Exporting the table as a dataset is d
 | `availability_pct` | DOUBLE PRECISION |  | yes |  | 100 x (1 - time_in_fault_sec / monitored seconds with a known state), where the monitored seconds are the window length scaled by state_known_count / sample_count; null when no reading had a state. |
 | `expected_sample_interval_sec` | DOUBLE PRECISION |  | yes |  | Sampling interval used for the expected samples: sample_interval_ms sent with the readings, otherwise the median interval between the readings of the window (simulation runs: the simulated interval). |
 | `is_simulated` | BOOLEAN |  | no | `FALSE` | True for rows of a simulation run. The views exclude them, and they never replace a real row. |
+| `temp_sample_count` | INTEGER |  | yes |  | Readings of the window that carry temp_c. Null on rows written by earlier versions. |
+| `secondary_sample_count` | INTEGER |  | yes |  | Readings of the window that carry the secondary channel. Null on rows written by earlier versions, where every reading had a value (the catalog nominal value when not sent). |
+| `vibration_sample_count` | INTEGER |  | yes |  | Readings of the window that carry vibration_mm_s. Null on rows written by earlier versions, where readings without it counted as 0 mm/s. |
+| `cycle_sample_count` | INTEGER |  | yes |  | Readings of the window that carry cycle_ms. Null on rows written by earlier versions, where readings without it counted as 1000 ms. |
 | `updated_at` | TIMESTAMPTZ |  | no | `NOW()` | Time the row was last written. |
 
 <!-- END GENERATED -->

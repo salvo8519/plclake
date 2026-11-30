@@ -5,7 +5,7 @@ source_hash: a5dbd830ce85
 # Riferimento API
 
 Tutte le operazioni dell'API HTTP di PLCLake, dal documento OpenAPI 3.1
-(<!-- BEGIN GENERATED: api-operation-count -->60<!-- END GENERATED --> operazioni), con la
+(<!-- BEGIN GENERATED: api-operation-count -->61<!-- END GENERATED --> operazioni), con la
 credenziale che ciascuna richiede. Per esempi pratici vedi [Estrazione](../data/extraction.md) e
 [Chiavi API e utenti](../guides/api-keys-and-users.md).
 
@@ -120,6 +120,7 @@ uno scope perché la sua protezione dipende da `METRICS_AUTH_REQUIRED` (vedi
 | DELETE | `/api/v1/catalog/machines/{typeId}` | `admin` | `canWriteConfig` |  | Elimina un profilo PLC custom o ripristina un preset di fabbrica (scope: admin) |
 | POST | `/api/v1/catalog/machines/{typeId}/preview-output` | `read` |  |  | Anteprima di envelope telemetrico, finestra di feature e KPI BA di un profilo PLC (scope: read) |
 | POST | `/api/v1/ingest/batch` | `edge` |  | `ingest` | Acquisisce batch normalizzati Common Telemetry Envelope |
+| GET | `/api/v1/ingest/quarantine` | `read` |  |  | Elenca gli eventi di telemetria in quarantena (scope: read) |
 | GET | `/api/v1/edge/config` | `edge` |  |  | Sincronizzazione della configurazione dell'edge gateway (connessioni e impostazioni) |
 | GET | `/api/v1/connections` | `read` |  |  | Elenca gli endpoint PLC e contatori industriali configurati (scope: read) |
 | POST | `/api/v1/connections` | `admin` | `canWriteConfig` |  | Crea o aggiorna un endpoint PLC/contatore (scope: admin) |

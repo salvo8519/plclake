@@ -1,7 +1,7 @@
 # API reference
 
 Every operation of the PLCLake HTTP API, from the OpenAPI 3.1 document
-(<!-- BEGIN GENERATED: api-operation-count -->60<!-- END GENERATED --> operations), with the
+(<!-- BEGIN GENERATED: api-operation-count -->61<!-- END GENERATED --> operations), with the
 credential each one needs. For worked examples see [Extraction](../data/extraction.md) and
 [API keys and users](../guides/api-keys-and-users.md).
 
@@ -115,6 +115,7 @@ group. `GET /api/v1/metrics` shows no scope because its protection depends on
 | DELETE | `/api/v1/catalog/machines/{typeId}` | `admin` | `canWriteConfig` |  | Delete custom PLC profile or reset built-in preset (scope: admin) |
 | POST | `/api/v1/catalog/machines/{typeId}/preview-output` | `read` |  |  | Preview the telemetry envelope, feature window, and BA KPI output of a PLC profile (scope: read) |
 | POST | `/api/v1/ingest/batch` | `edge` |  | `ingest` | Ingest normalized Common Telemetry Envelope batches |
+| GET | `/api/v1/ingest/quarantine` | `read` |  |  | List quarantined telemetry events (scope: read) |
 | GET | `/api/v1/edge/config` | `edge` |  |  | Edge gateway configuration sync (connections and settings) |
 | GET | `/api/v1/connections` | `read` |  |  | List configured PLC & industrial meter endpoints (scope: read) |
 | POST | `/api/v1/connections` | `admin` | `canWriteConfig` |  | Create or update a PLC/Meter endpoint (scope: admin) |

@@ -51,6 +51,7 @@ ROUTER /^\/api\/v1\/?(?=\/|$)/i
   DELETE /catalog/machines/:typeId  [requireScope(admin, canWriteConfig) > anonymous]
   POST /catalog/machines/:typeId/preview-output  [requireScope(read) > anonymous]
   GET /edge/config  [requireScope(edge) > anonymous]
+  GET /ingest/quarantine  [requireScope(read) > anonymous]
   GET /job/config  [requireScope(read) > anonymous]
   PUT /job/config  [requireScope(admin, canWriteConfig) > anonymous]
   POST /ingest/batch  [rateLimit(ingest) > requireScope(edge) > anonymous]

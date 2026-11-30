@@ -1048,6 +1048,119 @@
           "event": {}
         }
       },
+      "IngestQuarantineResponse": {
+        "type": "object",
+        "properties": {
+          "dataSource": {
+            "type": "string",
+            "enum": [
+              "postgres",
+              "memory"
+            ],
+            "description": "postgres: the stored records. memory: the latest records kept in memory when no database is configured."
+          },
+          "filters": {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "since": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "reason",
+              "since"
+            ]
+          },
+          "pagination": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer"
+              },
+              "offset": {
+                "type": "integer"
+              },
+              "hasMore": {
+                "type": "boolean"
+              },
+              "nextOffset": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "Offset of the next page; null on the last page."
+              }
+            },
+            "required": [
+              "limit",
+              "offset",
+              "hasMore",
+              "nextOffset"
+            ]
+          },
+          "rowCount": {
+            "type": "integer"
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IngestQuarantineRecord"
+            }
+          }
+        },
+        "required": [
+          "dataSource",
+          "filters",
+          "pagination",
+          "rowCount",
+          "records"
+        ]
+      },
+      "IngestQuarantineRecord": {
+        "type": "object",
+        "properties": {
+          "quarantine_id": {
+            "type": "string",
+            "description": "SHA-256 based id of reason and payload (16 hex characters)."
+          },
+          "quarantined_at": {
+            "type": "string",
+            "description": "Time the server rejected the event (ISO 8601, UTC)."
+          },
+          "source": {
+            "type": "string",
+            "description": "http_ingest for events received by the ingest API."
+          },
+          "error_reason": {
+            "type": "string",
+            "description": "Quarantine reason code."
+          },
+          "raw_payload": {
+            "type": "string",
+            "description": "Rejected payload as received, cut to 4096 characters."
+          },
+          "run_id": {
+            "type": "string",
+            "description": "Ingest run that received the event (PostgreSQL records only)."
+          }
+        },
+        "required": [
+          "quarantine_id",
+          "quarantined_at",
+          "source",
+          "error_reason",
+          "raw_payload"
+        ]
+      },
       "EdgeSyncConfig": {
         "type": "object",
         "properties": {
@@ -3709,6 +3822,118 @@
           },
           "413": {
             "description": "Batch exceeds 5,000 events per call",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ingest/quarantine": {
+      "get": {
+        "tags": [
+          "Ingestion & Edge Gateway"
+        ],
+        "summary": "List quarantined telemetry events (scope: read)",
+        "description": "Events rejected by `POST /api/v1/ingest/batch` in permissive mode, newest first, with the reason code and the payload as received. With PostgreSQL configured the answer comes from the table `ingest_quarantine` (kept 30 days, at most 100,000 records); `503` when the query fails. Without a database it lists the latest 200 records kept in memory by the ingest run, which are lost on restart. Filters: `reason`, `since`. Paging: `limit` (1 to 1000, default 100) and `offset`.",
+        "security": [
+          {
+            "GatewayBearerAuth": []
+          },
+          {
+            "ApiKeyHeaderAuth": []
+          },
+          {
+            "GatewayHeaderAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "Records per page, 1 to 1000 (default 100)."
+            },
+            "required": false,
+            "description": "Records per page, 1 to 1000 (default 100).",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "description": "Records to skip (default 0)."
+            },
+            "required": false,
+            "description": "Records to skip (default 0).",
+            "name": "offset",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "Quarantine reason code, for example missing_primary_metric."
+            },
+            "required": false,
+            "description": "Quarantine reason code, for example missing_primary_metric.",
+            "name": "reason",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Only records quarantined at or after this time (ISO 8601)."
+            },
+            "required": false,
+            "description": "Only records quarantined at or after this time (ISO 8601).",
+            "name": "since",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Quarantined events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestQuarantineResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameter (for example limit above 1000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PostgreSQL is configured but the query failed",
             "content": {
               "application/json": {
                 "schema": {

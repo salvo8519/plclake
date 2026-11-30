@@ -122,6 +122,50 @@ describe.skipIf(!url)('PostgreSQL data path (real database)', () => {
     expect(cost.rows[0].avg_availability_pct).toBeNull();
   });
 
+  it('accepts null optional channels with per-channel counts and reads them back for merging', async () => {
+    await store.upsertFeatureRows([
+      row({
+        machine_id: 'NOCHAN',
+        secondary_metric_mean: null,
+        vibration_mean: null,
+        vibration_p95: null,
+        vibration_max: null,
+        cycle_ms_mean: null,
+        cycle_ms_std: null,
+        temp_mean: null,
+        temp_max: null,
+        temp_sample_count: 0,
+        secondary_sample_count: 0,
+        vibration_sample_count: 0,
+        cycle_sample_count: 0,
+      }),
+    ]);
+    const [stored] = await store.fetchFeatureRows([
+      { dt: '2026-11-22', machine_id: 'NOCHAN', window_start: '2026-11-22T06:00:00.000Z', window_minutes: 5 },
+    ]);
+    expect(stored.secondary_metric_mean).toBeNull();
+    expect(stored.vibration_mean).toBeNull();
+    expect(stored.vibration_p95).toBeNull();
+    expect(stored.vibration_max).toBeNull();
+    expect(stored.cycle_ms_mean).toBeNull();
+    expect(stored.cycle_ms_std).toBeNull();
+    expect(stored.vibration_sample_count).toBe(0);
+    expect(stored.cycle_sample_count).toBe(0);
+    expect(stored.secondary_sample_count).toBe(0);
+    expect(stored.temp_sample_count).toBe(0);
+    const [kpi] = await store.queryBaKpiDaily({ machineId: 'NOCHAN' });
+    expect(kpi.total_samples).toBe(10);
+  });
+
+  it('reads a legacy row without per-channel counts as absent counts', async () => {
+    const [legacy] = await store.fetchFeatureRows([
+      { dt: '2026-11-20', machine_id: 'LEGACY', window_start: '2026-11-20T06:00:00.000Z', window_minutes: 60 },
+    ]);
+    expect(legacy.vibration_mean).toBe(1);
+    expect(legacy.vibration_sample_count).toBeUndefined();
+    expect(legacy.cycle_sample_count).toBeUndefined();
+  });
+
   it('never lets a simulated row replace a real one, and keeps simulated rows out of the views', async () => {
     await store.upsertFeatureRows([row({ machine_id: 'SHARED', sample_count: 7 })]);
     await store.upsertFeatureRows([row({ machine_id: 'SHARED', sample_count: 99 })], { simulated: true });
@@ -176,5 +220,8 @@ describe.skipIf(!url)('PostgreSQL data path (real database)', () => {
     expect(pruned).toBe(1);
     const page = await store.queryQuarantine({ limit: 10, offset: 0 });
     expect(page.map((q) => q.quarantine_id)).toEqual(['aaaaaaaaaaaaaaaa']);
+    const recent = await store.queryQuarantine({ since: new Date(Date.now() - 60_000).toISOString(), reason: 'missing_primary_metric' });
+    expect(recent.map((q) => q.quarantine_id)).toEqual(['aaaaaaaaaaaaaaaa']);
+    expect(await store.queryQuarantine({ since: new Date(Date.now() + 60_000).toISOString() })).toEqual([]);
   });
 });

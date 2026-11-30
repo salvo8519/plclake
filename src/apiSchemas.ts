@@ -8,6 +8,14 @@ import {
 } from '@asteasolutions/zod-to-openapi';
 import { z } from 'zod';
 import { APP_VERSION } from './config/appMeta.ts';
+import {
+  QUARANTINE_DEFAULT_LIMIT,
+  QUARANTINE_MAX_LIMIT,
+  QUARANTINE_MAX_ROWS,
+  QUARANTINE_MEMORY_MAX_RECORDS,
+  QUARANTINE_PAYLOAD_MAX_CHARS,
+  QUARANTINE_RETENTION_DAYS,
+} from './config/quarantine.ts';
 import { normalizeLanguage, type SupportedLanguage } from './i18n/types.ts';
 
 extendZodWithOpenApi(z);
@@ -666,6 +674,54 @@ export const IngestBatchResponseSchema = z
   })
   .openapi('IngestBatchResponse');
 
+/** Query parameters of GET /ingest/quarantine. Unknown parameters are ignored. */
+export const IngestQuarantineQuerySchema = z.object({
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(QUARANTINE_MAX_LIMIT)
+    .optional()
+    .openapi({ description: `Records per page, 1 to ${QUARANTINE_MAX_LIMIT} (default ${QUARANTINE_DEFAULT_LIMIT}).` }),
+  offset: z.coerce.number().int().min(0).optional().openapi({ description: 'Records to skip (default 0).' }),
+  reason: z.string().trim().min(1).max(128).optional().openapi({ description: 'Quarantine reason code, for example missing_primary_metric.' }),
+  since: z
+    .string()
+    .refine((v) => !Number.isNaN(Date.parse(v)), { message: 'since must be an ISO 8601 date-time' })
+    .optional()
+    .openapi({ description: 'Only records quarantined at or after this time (ISO 8601).' }),
+});
+
+export const IngestQuarantineRecordSchema = z
+  .object({
+    quarantine_id: z.string().openapi({ description: 'SHA-256 based id of reason and payload (16 hex characters).' }),
+    quarantined_at: z.string().openapi({ description: 'Time the server rejected the event (ISO 8601, UTC).' }),
+    source: z.string().openapi({ description: 'http_ingest for events received by the ingest API.' }),
+    error_reason: z.string().openapi({ description: 'Quarantine reason code.' }),
+    raw_payload: z
+      .string()
+      .openapi({ description: `Rejected payload as received, cut to ${QUARANTINE_PAYLOAD_MAX_CHARS} characters.` }),
+    run_id: z.string().optional().openapi({ description: 'Ingest run that received the event (PostgreSQL records only).' }),
+  })
+  .openapi('IngestQuarantineRecord');
+
+export const IngestQuarantineResponseSchema = z
+  .object({
+    dataSource: z.enum(['postgres', 'memory']).openapi({
+      description: 'postgres: the stored records. memory: the latest records kept in memory when no database is configured.',
+    }),
+    filters: z.object({ reason: z.string().nullable(), since: z.string().nullable() }),
+    pagination: z.object({
+      limit: z.number().int(),
+      offset: z.number().int(),
+      hasMore: z.boolean(),
+      nextOffset: z.number().int().nullable().openapi({ description: 'Offset of the next page; null on the last page.' }),
+    }),
+    rowCount: z.number().int(),
+    records: z.array(IngestQuarantineRecordSchema),
+  })
+  .openapi('IngestQuarantineResponse');
+
 export const ConnectionTestBatchResponseSchema = z
   .object({
     result: IngestBatchResponseSchema,
@@ -1194,6 +1250,27 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
       400: { description: 'Validation error', content: { 'application/json': { schema: ApiErrorSchema } } },
       401: { description: 'Missing or invalid Edge Gateway token', content: { 'application/json': { schema: ApiErrorSchema } } },
       413: { description: 'Batch exceeds 5,000 events per call', content: { 'application/json': { schema: ApiErrorSchema } } },
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/ingest/quarantine',
+    tags: ['Ingestion & Edge Gateway'],
+    summary: 'List quarantined telemetry events (scope: read)',
+    description: `Events rejected by \`POST /api/v1/ingest/batch\` in permissive mode, newest first, with the reason code and the payload as received. With PostgreSQL configured the answer comes from the table \`ingest_quarantine\` (kept ${QUARANTINE_RETENTION_DAYS} days, at most ${QUARANTINE_MAX_ROWS.toLocaleString('en-US')} records); \`503\` when the query fails. Without a database it lists the latest ${QUARANTINE_MEMORY_MAX_RECORDS} records kept in memory by the ingest run, which are lost on restart. Filters: \`reason\`, \`since\`. Paging: \`limit\` (1 to ${QUARANTINE_MAX_LIMIT}, default ${QUARANTINE_DEFAULT_LIMIT}) and \`offset\`.`,
+    security: allAuthSecurity,
+    request: {
+      query: IngestQuarantineQuerySchema,
+    },
+    responses: {
+      200: {
+        description: 'Quarantined events',
+        content: { 'application/json': { schema: IngestQuarantineResponseSchema } },
+      },
+      400: { description: `Invalid query parameter (for example limit above ${QUARANTINE_MAX_LIMIT})`, content: { 'application/json': { schema: ApiErrorSchema } } },
+      401: { description: 'Unauthorized', content: { 'application/json': { schema: ApiErrorSchema } } },
+      503: { description: 'PostgreSQL is configured but the query failed', content: { 'application/json': { schema: ApiErrorSchema } } },
     },
   });
 

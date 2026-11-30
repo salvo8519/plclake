@@ -136,6 +136,15 @@ describe('Industrial Telemetry API Integration & Security Suite', () => {
       .send({ machineId: 'VFD-01', fields: ['machine_id', 'primary_metric_mean'] });
     expect(preview.status).toBe(200);
     expect(preview.body.sampleEnvelope.metrics.dc_bus_v).toBeTypeOf('number');
+
+    // The profile has vibration as secondary channel (the default) and no cycle time channel:
+    // the preview shows cycle time empty, not an invented value.
+    const channels = await request(app)
+      .post('/api/v1/catalog/machines/abb-acs880-drive/preview-output')
+      .set('X-API-Key', readToken)
+      .send({ machineId: 'VFD-01', fields: ['vibration_p95', 'cycle_ms_mean'] });
+    expect(channels.body.projectedFeatureWindow.vibration_p95).toBe(channels.body.sampleEnvelope.metrics.vibration_mm_s);
+    expect(channels.body.projectedFeatureWindow.cycle_ms_mean).toBeNull();
   });
 
   it('blocks SSRF probes against cloud metadata endpoints', async () => {

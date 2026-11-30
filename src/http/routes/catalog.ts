@@ -137,6 +137,8 @@ export function registerCatalogRoutes(apiRouter: Router, ctx: HttpContext): void
       },
     };
 
+    const channelPreview = (key: string): number | null =>
+      profile.primaryKey === key ? primaryVal : profile.secondaryKey === key ? secondaryVal : null;
     const fullFeatureRow: Record<string, unknown> = {
       machine_id: machineId,
       line_id: lineId,
@@ -151,8 +153,9 @@ export function registerCatalogRoutes(apiRouter: Router, ctx: HttpContext): void
       primary_metric_p95: Number((primaryVal * 1.06).toFixed(3)),
       primary_metric_max: Number((primaryVal * 1.1).toFixed(3)),
       secondary_metric_mean: secondaryVal,
-      vibration_p95: profile.primaryKey === 'vibration_mm_s' ? primaryVal : secondaryVal,
-      cycle_ms_mean: profile.primaryKey === 'cycle_ms' ? primaryVal : 950,
+      // Null when the profile has no such channel, as in the real feature rows.
+      vibration_p95: channelPreview('vibration_mm_s'),
+      cycle_ms_mean: channelPreview('cycle_ms'),
       fault_count: isFault ? 4 : 0,
       time_in_fault_sec: isFault ? 24 : 0,
       is_anomalous_window: isFault || isDegraded ? 1 : 0,

@@ -15,13 +15,16 @@ export interface RawMachineEvent {
   error_code: string | null;
   /** Temperature in degrees Celsius; null when the reading carries no temp_c. */
   temp_c: number | null;
-  vibration_mm_s: number;
-  cycle_ms: number;
+  /** Vibration in mm/s; null when the reading carries no valid vibration_mm_s. */
+  vibration_mm_s: number | null;
+  /** Cycle time in ms; null when the reading carries no valid cycle_ms. */
+  cycle_ms: number | null;
   primary_metric_name: string;
   primary_metric_value: number;
   primary_metric_unit: string;
   secondary_metric_name: string;
-  secondary_metric_value: number;
+  /** Secondary channel of the catalog type; null when the reading does not carry it. */
+  secondary_metric_value: number | null;
   secondary_metric_unit: string;
   metrics: Record<string, number>;
   payload_valid: boolean;
@@ -56,15 +59,18 @@ export interface MlFeatureRow {
   primary_metric_max: number;
   secondary_metric_name: string;
   secondary_metric_unit: string;
-  secondary_metric_mean: number;
+  /** Null when no reading of the window carried the secondary channel. */
+  secondary_metric_mean: number | null;
   /** Null when no reading of the window carried temp_c. */
   temp_mean: number | null;
   temp_max: number | null;
-  vibration_mean: number;
-  vibration_p95: number;
-  vibration_max: number;
-  cycle_ms_mean: number;
-  cycle_ms_std: number;
+  /** Null when no reading of the window carried vibration_mm_s. */
+  vibration_mean: number | null;
+  vibration_p95: number | null;
+  vibration_max: number | null;
+  /** Null when no reading of the window carried cycle_ms. */
+  cycle_ms_mean: number | null;
+  cycle_ms_std: number | null;
   error_count: number;
   fault_count: number;
   degraded_count: number;
@@ -87,6 +93,15 @@ export interface MlFeatureRow {
   availability_pct?: number | null;
   /** Sampling interval used to compute the expected samples of the window, in seconds. */
   expected_sample_interval_sec?: number | null;
+  /**
+   * Readings of the window that carry each optional channel (temp_c, the secondary channel,
+   * vibration_mm_s, cycle_ms): the means above are computed over these readings only. Absent on
+   * rows written by earlier versions; see channelSampleCount for how such rows are read.
+   */
+  temp_sample_count?: number;
+  secondary_sample_count?: number;
+  vibration_sample_count?: number;
+  cycle_sample_count?: number;
   /** True for rows produced by a simulation run. */
   is_simulated?: boolean;
 }

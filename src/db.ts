@@ -10,11 +10,15 @@ const EXACT_ROW_COUNT_THRESHOLD = 100_000;
 export const BA_KPI_DEFAULT_LIMIT = 500;
 export const BA_KPI_MAX_LIMIT = 5000;
 
-/** Stored quarantine records: kept this many days, and never more than this many rows. */
-export const QUARANTINE_RETENTION_DAYS = 30;
-export const QUARANTINE_MAX_ROWS = 100_000;
-/** Characters of a rejected payload stored with a quarantine record. */
-export const QUARANTINE_PAYLOAD_MAX_CHARS = 4096;
+import {
+  QUARANTINE_DEFAULT_LIMIT,
+  QUARANTINE_MAX_LIMIT,
+  QUARANTINE_MAX_ROWS,
+  QUARANTINE_PAYLOAD_MAX_CHARS,
+  QUARANTINE_RETENTION_DAYS,
+} from './config/quarantine.ts';
+
+export { QUARANTINE_MAX_ROWS, QUARANTINE_PAYLOAD_MAX_CHARS, QUARANTINE_RETENTION_DAYS };
 
 export interface QueryablePool {
   query<R extends QueryResultRow = QueryResultRow>(
@@ -192,14 +196,14 @@ CREATE TABLE IF NOT EXISTS ml_machine_features (
   primary_metric_max DOUBLE PRECISION NOT NULL DEFAULT 0, -- Maximum of the primary channel in the window.
   secondary_metric_name TEXT NOT NULL DEFAULT 'vibration_mm_s', -- Secondary channel of the catalog profile.
   secondary_metric_unit TEXT NOT NULL DEFAULT 'mm/s', -- Unit of the secondary channel.
-  secondary_metric_mean DOUBLE PRECISION NOT NULL DEFAULT 0, -- Mean of the secondary channel in the window (the catalog nominal value when not sent).
+  secondary_metric_mean DOUBLE PRECISION, -- Mean of the secondary channel in the window, over the readings that carry it (secondary_sample_count); null when none does.
   temp_mean DOUBLE PRECISION, -- Mean temperature in the window, degrees Celsius (metric temp_c), over the readings that carry it; null when none does.
   temp_max DOUBLE PRECISION, -- Maximum temperature in the window, degrees Celsius; null when no reading carries temp_c.
-  vibration_mean DOUBLE PRECISION NOT NULL, -- Mean of metric vibration_mm_s in the window, mm/s (0 when not sent).
-  vibration_p95 DOUBLE PRECISION NOT NULL,
-  vibration_max DOUBLE PRECISION NOT NULL, -- Maximum of vibration_mm_s in the window, mm/s.
-  cycle_ms_mean DOUBLE PRECISION NOT NULL, -- Mean of metric cycle_ms in the window, milliseconds (1000 is used for readings without it).
-  cycle_ms_std DOUBLE PRECISION NOT NULL, -- Standard deviation of cycle_ms in the window, milliseconds.
+  vibration_mean DOUBLE PRECISION, -- Mean of metric vibration_mm_s in the window, mm/s, over the readings that carry it (vibration_sample_count); null when none does.
+  vibration_p95 DOUBLE PRECISION, -- 95th percentile of vibration_mm_s in the window, mm/s; null when no reading carries it.
+  vibration_max DOUBLE PRECISION, -- Maximum of vibration_mm_s in the window, mm/s; null when no reading carries it.
+  cycle_ms_mean DOUBLE PRECISION, -- Mean of metric cycle_ms in the window, milliseconds, over the readings that carry it (cycle_sample_count); null when none does.
+  cycle_ms_std DOUBLE PRECISION, -- Standard deviation of cycle_ms in the window, milliseconds; null when no reading carries it.
   error_count INTEGER NOT NULL, -- Readings with an error code, excluding the ignored error codes of the job configuration.
   fault_count INTEGER NOT NULL, -- Readings in state FAULT, excluding those with an ignored error code.
   degraded_count INTEGER NOT NULL, -- Readings in state DEGRADED.
@@ -215,6 +219,10 @@ CREATE TABLE IF NOT EXISTS ml_machine_features (
   availability_pct DOUBLE PRECISION, -- 100 x (1 - time_in_fault_sec / monitored seconds with a known state), where the monitored seconds are the window length scaled by state_known_count / sample_count; null when no reading had a state.
   expected_sample_interval_sec DOUBLE PRECISION, -- Sampling interval used for the expected samples: sample_interval_ms sent with the readings, otherwise the median interval between the readings of the window (simulation runs: the simulated interval).
   is_simulated BOOLEAN NOT NULL DEFAULT FALSE, -- True for rows of a simulation run. The views exclude them, and they never replace a real row.
+  temp_sample_count INTEGER, -- Readings of the window that carry temp_c. Null on rows written by earlier versions.
+  secondary_sample_count INTEGER, -- Readings of the window that carry the secondary channel. Null on rows written by earlier versions, where every reading had a value (the catalog nominal value when not sent).
+  vibration_sample_count INTEGER, -- Readings of the window that carry vibration_mm_s. Null on rows written by earlier versions, where readings without it counted as 0 mm/s.
+  cycle_sample_count INTEGER, -- Readings of the window that carry cycle_ms. Null on rows written by earlier versions, where readings without it counted as 1000 ms.
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), -- Time the row was last written.
   PRIMARY KEY (dt, machine_id, window_start, window_minutes)
 );
@@ -231,6 +239,18 @@ ALTER TABLE ml_machine_features ADD COLUMN IF NOT EXISTS expected_sample_interva
 ALTER TABLE ml_machine_features ADD COLUMN IF NOT EXISTS is_simulated BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE ml_machine_features ALTER COLUMN temp_mean DROP NOT NULL;
 ALTER TABLE ml_machine_features ALTER COLUMN temp_max DROP NOT NULL;
+-- Optional channels are null when no reading of the window carries them (no invented defaults).
+ALTER TABLE ml_machine_features ALTER COLUMN secondary_metric_mean DROP NOT NULL;
+ALTER TABLE ml_machine_features ALTER COLUMN secondary_metric_mean DROP DEFAULT;
+ALTER TABLE ml_machine_features ALTER COLUMN vibration_mean DROP NOT NULL;
+ALTER TABLE ml_machine_features ALTER COLUMN vibration_p95 DROP NOT NULL;
+ALTER TABLE ml_machine_features ALTER COLUMN vibration_max DROP NOT NULL;
+ALTER TABLE ml_machine_features ALTER COLUMN cycle_ms_mean DROP NOT NULL;
+ALTER TABLE ml_machine_features ALTER COLUMN cycle_ms_std DROP NOT NULL;
+ALTER TABLE ml_machine_features ADD COLUMN IF NOT EXISTS temp_sample_count INTEGER;
+ALTER TABLE ml_machine_features ADD COLUMN IF NOT EXISTS secondary_sample_count INTEGER;
+ALTER TABLE ml_machine_features ADD COLUMN IF NOT EXISTS vibration_sample_count INTEGER;
+ALTER TABLE ml_machine_features ADD COLUMN IF NOT EXISTS cycle_sample_count INTEGER;
 
 CREATE INDEX IF NOT EXISTS idx_ml_machine_features_dt
   ON ml_machine_features (dt, machine_id);
@@ -294,6 +314,7 @@ const FEATURE_COLUMNS = [
   'state_transitions_count', 'time_in_fault_sec', 'missing_heartbeat_count',
   'is_anomalous_window', 'will_fail_next_window', 'custom_metrics_json', 'dataset_version', 'site_id',
   'state_known_count', 'availability_pct', 'expected_sample_interval_sec', 'is_simulated',
+  'temp_sample_count', 'secondary_sample_count', 'vibration_sample_count', 'cycle_sample_count',
 ] as const;
 
 const FEATURE_KEY_COLUMNS = new Set<string>(['dt', 'machine_id', 'window_start', 'window_minutes']);
@@ -339,7 +360,17 @@ function featureRowValues(row: MlFeatureRow, simulated: boolean, fallbackVersion
     row.availability_pct ?? null,
     row.expected_sample_interval_sec ?? null,
     simulated,
+    row.temp_sample_count ?? null,
+    row.secondary_sample_count ?? null,
+    row.vibration_sample_count ?? null,
+    row.cycle_sample_count ?? null,
   ];
+}
+
+type ChannelCountField = 'temp_sample_count' | 'secondary_sample_count' | 'vibration_sample_count' | 'cycle_sample_count';
+
+function countField(field: ChannelCountField, value: unknown): Partial<Pick<MlFeatureRow, ChannelCountField>> {
+  return value === null || value === undefined ? {} : { [field]: Number(value) };
 }
 
 function featureRowFromDb(r: Record<string, unknown>): MlFeatureRow {
@@ -366,14 +397,14 @@ function featureRowFromDb(r: Record<string, unknown>): MlFeatureRow {
     primary_metric_max: num(r.primary_metric_max),
     secondary_metric_name: String(r.secondary_metric_name),
     secondary_metric_unit: String(r.secondary_metric_unit),
-    secondary_metric_mean: num(r.secondary_metric_mean),
+    secondary_metric_mean: numOrNull(r.secondary_metric_mean),
     temp_mean: numOrNull(r.temp_mean),
     temp_max: numOrNull(r.temp_max),
-    vibration_mean: num(r.vibration_mean),
-    vibration_p95: num(r.vibration_p95),
-    vibration_max: num(r.vibration_max),
-    cycle_ms_mean: num(r.cycle_ms_mean),
-    cycle_ms_std: num(r.cycle_ms_std),
+    vibration_mean: numOrNull(r.vibration_mean),
+    vibration_p95: numOrNull(r.vibration_p95),
+    vibration_max: numOrNull(r.vibration_max),
+    cycle_ms_mean: numOrNull(r.cycle_ms_mean),
+    cycle_ms_std: numOrNull(r.cycle_ms_std),
     error_count: num(r.error_count),
     fault_count: num(r.fault_count),
     degraded_count: num(r.degraded_count),
@@ -388,6 +419,11 @@ function featureRowFromDb(r: Record<string, unknown>): MlFeatureRow {
     state_known_count: r.state_known_count === null || r.state_known_count === undefined ? num(r.sample_count) : num(r.state_known_count),
     availability_pct: numOrNull(r.availability_pct),
     expected_sample_interval_sec: numOrNull(r.expected_sample_interval_sec),
+    // Absent on rows written by earlier versions: see channelSampleCount in simulationRunner.ts.
+    ...countField('temp_sample_count', r.temp_sample_count),
+    ...countField('secondary_sample_count', r.secondary_sample_count),
+    ...countField('vibration_sample_count', r.vibration_sample_count),
+    ...countField('cycle_sample_count', r.cycle_sample_count),
     is_simulated: r.is_simulated === true,
   };
 }
@@ -717,8 +753,14 @@ export class DatabaseStore {
     return (byAge?.rowCount ?? 0) + (byCount?.rowCount ?? 0);
   }
 
-  /** Stored quarantine records, newest first. */
-  async queryQuarantine(filter: { limit?: number; offset?: number; reason?: string } = {}): Promise<StoredQuarantineRecord[]> {
+  /**
+   * Stored quarantine records, newest first. `since` (ISO 8601) keeps the records quarantined at
+   * or after that time; `limit` is clamped to one more than the API maximum page size (the caller
+   * asks for one extra record to tell whether another page exists).
+   */
+  async queryQuarantine(
+    filter: { limit?: number; offset?: number; reason?: string; since?: string } = {}
+  ): Promise<StoredQuarantineRecord[]> {
     if (!this.isPostgresActive()) return [];
     const params: unknown[] = [];
     const where: string[] = [];
@@ -726,7 +768,11 @@ export class DatabaseStore {
       params.push(filter.reason);
       where.push(`error_reason = $${params.length}`);
     }
-    params.push(Math.min(Math.max(1, Math.floor(Number(filter.limit)) || 100), 1000));
+    if (filter.since) {
+      params.push(filter.since);
+      where.push(`quarantined_at >= $${params.length}::timestamptz`);
+    }
+    params.push(Math.min(Math.max(1, Math.floor(Number(filter.limit)) || QUARANTINE_DEFAULT_LIMIT), QUARANTINE_MAX_LIMIT + 1));
     params.push(Math.max(0, Math.floor(Number(filter.offset)) || 0));
     const res = await this.pool!.query<{
       quarantine_id: string;

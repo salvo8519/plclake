@@ -66,14 +66,14 @@ come dataset è descritta in [Dataset](../data/datasets.md).
 | `primary_metric_max` | DOUBLE PRECISION |  | no | `0` | Massimo del canale principale nella finestra. |
 | `secondary_metric_name` | TEXT |  | no | `'vibration_mm_s'` | Canale secondario del profilo di catalogo. |
 | `secondary_metric_unit` | TEXT |  | no | `'mm/s'` | Unità di misura del canale secondario. |
-| `secondary_metric_mean` | DOUBLE PRECISION |  | no | `0` | Media del canale secondario nella finestra (il valore nominale del catalogo quando non è inviato). |
+| `secondary_metric_mean` | DOUBLE PRECISION |  | sì |  | Media del canale secondario nella finestra, sulle letture che lo contengono (secondary_sample_count); null quando nessuna lo contiene. |
 | `temp_mean` | DOUBLE PRECISION |  | sì |  | Temperatura media nella finestra, in gradi Celsius (metrica temp_c), sulle letture che la contengono; null quando nessuna la contiene. |
 | `temp_max` | DOUBLE PRECISION |  | sì |  | Temperatura massima nella finestra, in gradi Celsius; null quando nessuna lettura contiene temp_c. |
-| `vibration_mean` | DOUBLE PRECISION |  | no |  | Media della metrica vibration_mm_s nella finestra, in mm/s (0 quando non è inviata). |
-| `vibration_p95` | DOUBLE PRECISION |  | no |  |  |
-| `vibration_max` | DOUBLE PRECISION |  | no |  | Massimo di vibration_mm_s nella finestra, in mm/s. |
-| `cycle_ms_mean` | DOUBLE PRECISION |  | no |  | Media della metrica cycle_ms nella finestra, in millisecondi (per le letture che non la contengono si usa 1000). |
-| `cycle_ms_std` | DOUBLE PRECISION |  | no |  | Deviazione standard di cycle_ms nella finestra, in millisecondi. |
+| `vibration_mean` | DOUBLE PRECISION |  | sì |  | Media della metrica vibration_mm_s nella finestra, in mm/s, sulle letture che la contengono (vibration_sample_count); null quando nessuna la contiene. |
+| `vibration_p95` | DOUBLE PRECISION |  | sì |  | 95° percentile di vibration_mm_s nella finestra, in mm/s; null quando nessuna lettura lo contiene. |
+| `vibration_max` | DOUBLE PRECISION |  | sì |  | Massimo di vibration_mm_s nella finestra, in mm/s; null quando nessuna lettura lo contiene. |
+| `cycle_ms_mean` | DOUBLE PRECISION |  | sì |  | Media della metrica cycle_ms nella finestra, in millisecondi, sulle letture che la contengono (cycle_sample_count); null quando nessuna la contiene. |
+| `cycle_ms_std` | DOUBLE PRECISION |  | sì |  | Deviazione standard di cycle_ms nella finestra, in millisecondi; null quando nessuna lettura lo contiene. |
 | `error_count` | INTEGER |  | no |  | Letture con un codice di errore, esclusi i codici di errore ignorati della configurazione del job. |
 | `fault_count` | INTEGER |  | no |  | Letture nello stato FAULT, escluse quelle con un codice di errore ignorato. |
 | `degraded_count` | INTEGER |  | no |  | Letture nello stato DEGRADED. |
@@ -89,6 +89,10 @@ come dataset è descritta in [Dataset](../data/datasets.md).
 | `availability_pct` | DOUBLE PRECISION |  | sì |  | 100 x (1 - time_in_fault_sec / secondi monitorati con stato noto), dove i secondi monitorati sono la durata della finestra moltiplicata per state_known_count / sample_count; null quando nessuna lettura aveva uno stato. |
 | `expected_sample_interval_sec` | DOUBLE PRECISION |  | sì |  | Intervallo di campionamento usato per i campioni attesi: sample_interval_ms inviato con le letture, altrimenti l'intervallo mediano tra le letture della finestra (esecuzioni simulate: l'intervallo simulato). |
 | `is_simulated` | BOOLEAN |  | no | `FALSE` | True per le righe di un'esecuzione simulata. Le viste le escludono, e non sostituiscono mai una riga reale. |
+| `temp_sample_count` | INTEGER |  | sì |  | Letture della finestra che contengono temp_c. Null nelle righe scritte da versioni precedenti. |
+| `secondary_sample_count` | INTEGER |  | sì |  | Letture della finestra che contengono il canale secondario. Null nelle righe scritte da versioni precedenti, in cui ogni lettura aveva un valore (il valore nominale del catalogo quando non era inviato). |
+| `vibration_sample_count` | INTEGER |  | sì |  | Letture della finestra che contengono vibration_mm_s. Null nelle righe scritte da versioni precedenti, in cui le letture senza vibrazione contavano come 0 mm/s. |
+| `cycle_sample_count` | INTEGER |  | sì |  | Letture della finestra che contengono cycle_ms. Null nelle righe scritte da versioni precedenti, in cui le letture senza tempo ciclo contavano come 1000 ms. |
 | `updated_at` | TIMESTAMPTZ |  | no | `NOW()` | Momento dell'ultima scrittura della riga. |
 
 <!-- END GENERATED -->

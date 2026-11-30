@@ -6,6 +6,7 @@ import { SAMPLE_INTERVAL_MS_RANGE, TEMP_C_RANGE } from './apiSchemas.ts';
 import { getAllCatalogProfiles, resolveMachineSpec } from './machineCatalog.ts';
 import { logger, resolveSiteId } from './logger.ts';
 import { BoundedRecentSet } from './utils/boundedRecentSet.ts';
+import { QUARANTINE_MEMORY_MAX_RECORDS, QUARANTINE_PAYLOAD_MAX_CHARS } from './config/quarantine.ts';
 import { atomicWriteJson } from './utils/persistence.ts';
 import type { AlertEngine } from './alertEngine.ts';
 import type { DatabaseStore, StoredQuarantineRecord } from './db.ts';
@@ -70,14 +71,20 @@ interface WindowBucket {
   primarySum: number;
   primaryMax: number;
   primaryValues: number[];
+  /** Readings that carried the secondary channel. */
+  secondaryCount: number;
   secondarySum: number;
   /** Readings that carried temp_c. */
   tempCount: number;
   tempSum: number;
   tempMax: number;
+  /** Readings that carried vibration_mm_s. */
+  vibCount: number;
   vibSum: number;
   vibMax: number;
   vibValues: number[];
+  /** Readings that carried cycle_ms. */
+  cycleCount: number;
   cycleSum: number;
   cycleSqSum: number;
   customSums: Record<string, number>;
@@ -151,7 +158,6 @@ interface InternalRun {
 
 const TICK_MS = 400;
 const MAX_RECENT_LOGS = 180;
-const MAX_QUARANTINE_DISPLAY = 200;
 /** Feature rows included in a live snapshot (UI only: every window is written to PostgreSQL). */
 const MAX_FEATURE_DISPLAY = 360;
 const MAX_EVENTS_PER_TICK = 4000;
@@ -166,7 +172,6 @@ const MAX_DEDUP_KEYS = 50_000;
 /** Partition paths kept for display; older paths are forgotten (the snapshot shows the last 120). */
 const MAX_TRACKED_PARTITIONS = 2000;
 /** Bytes of a rejected payload kept in a quarantine record (the hash identifies the full payload). */
-const MAX_QUARANTINE_PAYLOAD_CHARS = 4096;
 /** Events stamped further in the future than this are rejected: clock skew beyond it is a fault. */
 const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
 /** Per-event limits applied in every validation tier. */
@@ -276,6 +281,34 @@ export function validateEventChannels(
 const round = (value: number, digits: number): number => Number(value.toFixed(digits));
 
 /**
+ * Value of an optional channel of an event (secondary channel, vibration_mm_s, cycle_ms), or null
+ * when the event does not carry it or carries a value that is not valid for the channel (not a
+ * finite number; negative vibration; cycle time not above zero). A missing channel is never
+ * replaced by a default: the aggregates of the window are computed over the readings that carry it.
+ */
+export function readOptionalChannel(values: Record<string, unknown>, key: string): number | null {
+  const raw = values[key];
+  if (raw === undefined || raw === null) return null;
+  const v = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() ? Number(raw) : Number.NaN;
+  if (!Number.isFinite(v)) return null;
+  if (key === 'vibration_mm_s' && v < 0) return null;
+  if (key === 'cycle_ms' && v <= 0) return null;
+  return v;
+}
+
+/**
+ * Readings of a feature row that carried an optional channel. Rows written by earlier versions
+ * have no per-channel count: before this version every reading carried a value for vibration,
+ * cycle time and the secondary channel (a default when the sender omitted it), and temperature
+ * means were weighted by the sample count, so such rows count as sample_count when the mean is
+ * set and as zero when it is null.
+ */
+export function channelSampleCount(row: MlFeatureRow, count: number | undefined, mean: number | null): number {
+  if (mean === null) return 0;
+  return count ?? row.sample_count;
+}
+
+/**
  * Merges the in-memory aggregate of a window (`inc`) into the row stored for the same window
  * before a restart (`base`). Counts and times add up, means are weighted by sample counts,
  * maxima take the larger value; p95 values take the larger of the two (an upper bound, since the
@@ -286,15 +319,33 @@ export function mergeFeatureRows(base: MlFeatureRow, inc: MlFeatureRow): MlFeatu
   const n2 = inc.sample_count;
   const n = n1 + n2;
   const wmean = (a: number, b: number) => (n > 0 ? (a * n1 + b * n2) / n : 0);
-  const nullMean = (a: number | null, b: number | null) => (a === null ? b : b === null ? a : wmean(a, b));
   const nullMax = (a: number | null, b: number | null) => (a === null ? b : b === null ? a : Math.max(a, b));
+  /** Mean of an optional channel weighted by the readings that carry it on each side. */
+  const channelMean = (a: number | null, c1: number, b: number | null, c2: number): number | null => {
+    if (a === null || c1 <= 0) return b === null || c2 <= 0 ? null : b;
+    if (b === null || c2 <= 0) return a;
+    return (a * c1 + b * c2) / (c1 + c2);
+  };
 
-  const cycleMean = wmean(base.cycle_ms_mean, inc.cycle_ms_mean);
-  const cycleVar =
-    n > 0
-      ? (n1 * (base.cycle_ms_std ** 2 + base.cycle_ms_mean ** 2) + n2 * (inc.cycle_ms_std ** 2 + inc.cycle_ms_mean ** 2)) / n -
-        cycleMean ** 2
-      : 0;
+  const tempN1 = channelSampleCount(base, base.temp_sample_count, base.temp_mean);
+  const tempN2 = channelSampleCount(inc, inc.temp_sample_count, inc.temp_mean);
+  const secN1 = channelSampleCount(base, base.secondary_sample_count, base.secondary_metric_mean);
+  const secN2 = channelSampleCount(inc, inc.secondary_sample_count, inc.secondary_metric_mean);
+  const vibN1 = channelSampleCount(base, base.vibration_sample_count, base.vibration_mean);
+  const vibN2 = channelSampleCount(inc, inc.vibration_sample_count, inc.vibration_mean);
+  const cycN1 = channelSampleCount(base, base.cycle_sample_count, base.cycle_ms_mean);
+  const cycN2 = channelSampleCount(inc, inc.cycle_sample_count, inc.cycle_ms_mean);
+
+  const cycleMean = channelMean(base.cycle_ms_mean, cycN1, inc.cycle_ms_mean, cycN2);
+  let cycleStd: number | null = null;
+  if (cycleMean !== null) {
+    // Pooled variance from the mean and standard deviation of each side.
+    const moment = (mean: number | null, std: number | null, count: number) =>
+      mean === null || count <= 0 ? 0 : count * ((std ?? 0) ** 2 + mean ** 2);
+    const cycleVar = (moment(base.cycle_ms_mean, base.cycle_ms_std, cycN1) + moment(inc.cycle_ms_mean, inc.cycle_ms_std, cycN2)) /
+      (cycN1 + cycN2) - cycleMean ** 2;
+    cycleStd = round(Math.sqrt(Math.max(0, cycleVar)), 2);
+  }
 
   const expected = Math.max(n1 + base.missing_heartbeat_count, n2 + inc.missing_heartbeat_count, 1);
   const known = (base.state_known_count ?? n1) + (inc.state_known_count ?? n2);
@@ -310,8 +361,10 @@ export function mergeFeatureRows(base: MlFeatureRow, inc: MlFeatureRow): MlFeatu
     custom[key] = round(a === undefined ? b : b === undefined ? a : wmean(a, b), 3);
   }
 
-  const tempMean = nullMean(base.temp_mean, inc.temp_mean);
+  const tempMean = channelMean(base.temp_mean, tempN1, inc.temp_mean, tempN2);
   const tempMax = nullMax(base.temp_max, inc.temp_max);
+  const secondaryMean = channelMean(base.secondary_metric_mean, secN1, inc.secondary_metric_mean, secN2);
+  const vibMean = channelMean(base.vibration_mean, vibN1, inc.vibration_mean, vibN2);
   return {
     ...inc,
     sample_count: n,
@@ -320,14 +373,14 @@ export function mergeFeatureRows(base: MlFeatureRow, inc: MlFeatureRow): MlFeatu
     primary_metric_mean: round(wmean(base.primary_metric_mean, inc.primary_metric_mean), 3),
     primary_metric_p95: Math.max(base.primary_metric_p95, inc.primary_metric_p95),
     primary_metric_max: Math.max(base.primary_metric_max, inc.primary_metric_max),
-    secondary_metric_mean: round(wmean(base.secondary_metric_mean, inc.secondary_metric_mean), 3),
+    secondary_metric_mean: secondaryMean === null ? null : round(secondaryMean, 3),
     temp_mean: tempMean === null ? null : round(tempMean, 3),
     temp_max: tempMax,
-    vibration_mean: round(wmean(base.vibration_mean, inc.vibration_mean), 3),
-    vibration_p95: Math.max(base.vibration_p95, inc.vibration_p95),
-    vibration_max: Math.max(base.vibration_max, inc.vibration_max),
-    cycle_ms_mean: round(cycleMean, 2),
-    cycle_ms_std: round(Math.sqrt(Math.max(0, cycleVar)), 2),
+    vibration_mean: vibMean === null ? null : round(vibMean, 3),
+    vibration_p95: nullMax(base.vibration_p95, inc.vibration_p95),
+    vibration_max: nullMax(base.vibration_max, inc.vibration_max),
+    cycle_ms_mean: cycleMean === null ? null : round(cycleMean, 2),
+    cycle_ms_std: cycleStd,
     error_count: base.error_count + inc.error_count,
     fault_count: base.fault_count + inc.fault_count,
     degraded_count: base.degraded_count + inc.degraded_count,
@@ -338,6 +391,10 @@ export function mergeFeatureRows(base: MlFeatureRow, inc: MlFeatureRow): MlFeatu
     state_known_count: known,
     availability_pct: availabilityPct(windowSec, n, known, timeInFault),
     expected_sample_interval_sec: inc.expected_sample_interval_sec ?? base.expected_sample_interval_sec ?? null,
+    temp_sample_count: tempN1 + tempN2,
+    secondary_sample_count: secN1 + secN2,
+    vibration_sample_count: vibN1 + vibN2,
+    cycle_sample_count: cycN1 + cycN2,
     ...(Object.keys(custom).length > 0 ? { custom_metrics_avg: custom } : {}),
   };
 }
@@ -854,9 +911,10 @@ export class SimulationRunManager {
       }
       const primaryVal = channels.primary;
       const temp = channels.temp;
-      const secondaryVal = Number(values[spec.secondaryKey] ?? spec.secondaryNominal);
-      const vibVal = Number(values.vibration_mm_s ?? 0);
-      const cycleVal = Number(values.cycle_ms ?? 1000);
+      // Optional channels stay null when the event does not carry them: no default is invented.
+      const secondaryVal = readOptionalChannel(values, spec.secondaryKey);
+      const vibVal = readOptionalChannel(values, 'vibration_mm_s');
+      const cycleVal = readOptionalChannel(values, 'cycle_ms');
 
       const normalizedIso = new Date(tsMs).toISOString();
       const eventId =
@@ -878,11 +936,14 @@ export class SimulationRunManager {
       const mergedMetrics: Record<string, number> = {
         ...(temp !== null ? { temp_c: round(temp, 2) } : {}),
         [spec.primaryKey]: round(primaryVal, 3),
-        [spec.secondaryKey]: Number.isFinite(secondaryVal) ? round(secondaryVal, 3) : spec.secondaryNominal,
+        ...(secondaryVal !== null ? { [spec.secondaryKey]: round(secondaryVal, 3) } : {}),
       };
       if (metricsObj) {
         for (const [k, v] of Object.entries(metricsObj)) {
-          if (k !== 'temp_c' && k !== spec.primaryKey && k !== spec.secondaryKey && Number.isFinite(Number(v))) {
+          if (k === 'temp_c' || k === spec.primaryKey || k === spec.secondaryKey) continue;
+          // Vibration and cycle time are kept only when valid for the channel (see readOptionalChannel).
+          if ((k === 'vibration_mm_s' || k === 'cycle_ms') && readOptionalChannel(metricsObj, k) === null) continue;
+          if (Number.isFinite(Number(v))) {
             mergedMetrics[k] = round(Number(v), 4);
           }
         }
@@ -898,13 +959,13 @@ export class SimulationRunManager {
         state,
         error_code: typeof obj.error_code === 'string' && obj.error_code ? obj.error_code : null,
         temp_c: temp !== null ? round(temp, 2) : null,
-        vibration_mm_s: Number.isFinite(vibVal) && vibVal >= 0 ? round(vibVal, 3) : 0,
-        cycle_ms: Number.isFinite(cycleVal) && cycleVal > 0 ? Math.round(cycleVal) : 1000,
+        vibration_mm_s: vibVal !== null ? round(vibVal, 3) : null,
+        cycle_ms: cycleVal !== null ? Math.round(cycleVal) : null,
         primary_metric_name: spec.primaryKey,
         primary_metric_value: round(primaryVal, 3),
         primary_metric_unit: spec.primaryUnit,
         secondary_metric_name: spec.secondaryKey,
-        secondary_metric_value: Number.isFinite(secondaryVal) ? round(secondaryVal, 3) : spec.secondaryNominal,
+        secondary_metric_value: secondaryVal !== null ? round(secondaryVal, 3) : null,
         secondary_metric_unit: spec.secondaryUnit,
         metrics: mergedMetrics,
         payload_valid: true,
@@ -1132,13 +1193,13 @@ export class SimulationRunManager {
         source,
         error_reason: reason,
         raw_payload:
-          payload.length > MAX_QUARANTINE_PAYLOAD_CHARS
-            ? `${payload.slice(0, MAX_QUARANTINE_PAYLOAD_CHARS)}... [truncated, ${payload.length} chars]`
+          payload.length > QUARANTINE_PAYLOAD_MAX_CHARS
+            ? `${payload.slice(0, QUARANTINE_PAYLOAD_MAX_CHARS)}... [truncated, ${payload.length} chars]`
             : payload,
       };
       run.quarantineRecords.unshift(record);
-      if (run.quarantineRecords.length > MAX_QUARANTINE_DISPLAY) {
-        run.quarantineRecords.length = MAX_QUARANTINE_DISPLAY;
+      if (run.quarantineRecords.length > QUARANTINE_MEMORY_MAX_RECORDS) {
+        run.quarantineRecords.length = QUARANTINE_MEMORY_MAX_RECORDS;
       }
       // Only events received from outside are stored; generated malformed records are not.
       if (run.kind === 'ingest' && this.dbStore?.isPostgresActive()) {
@@ -1365,13 +1426,16 @@ export class SimulationRunManager {
         primarySum: 0,
         primaryMax: -Infinity,
         primaryValues: [],
+        secondaryCount: 0,
         secondarySum: 0,
         tempCount: 0,
         tempSum: 0,
         tempMax: -Infinity,
+        vibCount: 0,
         vibSum: 0,
-        vibMax: 0,
+        vibMax: -Infinity,
         vibValues: [],
+        cycleCount: 0,
         cycleSum: 0,
         cycleSqSum: 0,
         customSums: {},
@@ -1425,20 +1489,30 @@ export class SimulationRunManager {
     if (bucket.primaryValues.length < 2500) {
       bucket.primaryValues.push(evt.primary_metric_value);
     }
-    bucket.secondarySum += evt.secondary_metric_value;
+    if (evt.secondary_metric_value !== null) {
+      bucket.secondaryCount += 1;
+      bucket.secondarySum += evt.secondary_metric_value;
+    }
 
     if (evt.temp_c !== null) {
       bucket.tempCount += 1;
       bucket.tempSum += evt.temp_c;
       if (evt.temp_c > bucket.tempMax) bucket.tempMax = evt.temp_c;
     }
-    bucket.vibSum += evt.vibration_mm_s;
-    if (evt.vibration_mm_s > bucket.vibMax) bucket.vibMax = evt.vibration_mm_s;
-    if (bucket.vibValues.length < 2500) {
-      bucket.vibValues.push(evt.vibration_mm_s);
+    // Optional channels: aggregated only over the readings that carry them.
+    if (evt.vibration_mm_s !== null) {
+      bucket.vibCount += 1;
+      bucket.vibSum += evt.vibration_mm_s;
+      if (evt.vibration_mm_s > bucket.vibMax) bucket.vibMax = evt.vibration_mm_s;
+      if (bucket.vibValues.length < 2500) {
+        bucket.vibValues.push(evt.vibration_mm_s);
+      }
     }
-    bucket.cycleSum += evt.cycle_ms;
-    bucket.cycleSqSum += evt.cycle_ms * evt.cycle_ms;
+    if (evt.cycle_ms !== null) {
+      bucket.cycleCount += 1;
+      bucket.cycleSum += evt.cycle_ms;
+      bucket.cycleSqSum += evt.cycle_ms * evt.cycle_ms;
+    }
     for (const [mKey, mVal] of Object.entries(evt.metrics)) {
       if (
         mKey !== 'temp_c' &&
@@ -1495,19 +1569,24 @@ export class SimulationRunManager {
     const p95PIdx = Math.min(sortedPrimary.length - 1, Math.floor(0.95 * (sortedPrimary.length - 1)));
     const primaryP95 = round(sortedPrimary[p95PIdx] ?? 0, 3);
     const primaryMax = round(bucket.primaryMax, 3);
-    const secondaryMean = round(bucket.secondarySum / n, 3);
+    const secondaryMean = bucket.secondaryCount > 0 ? round(bucket.secondarySum / bucket.secondaryCount, 3) : null;
 
     const tempMean = bucket.tempCount > 0 ? round(bucket.tempSum / bucket.tempCount, 3) : null;
     const tempMax = bucket.tempCount > 0 ? round(bucket.tempMax, 3) : null;
-    const vibMean = round(bucket.vibSum / n, 3);
+    const vibN = bucket.vibCount;
+    const vibMean = vibN > 0 ? round(bucket.vibSum / vibN, 3) : null;
     const sortedVibs = [...bucket.vibValues].sort((a, b) => a - b);
     const p95Idx = Math.min(sortedVibs.length - 1, Math.floor(0.95 * (sortedVibs.length - 1)));
-    const vibP95 = round(sortedVibs[p95Idx] ?? 0, 3);
-    const vibMax = round(bucket.vibMax, 3);
+    const vibP95 = vibN > 0 ? round(sortedVibs[p95Idx] ?? 0, 3) : null;
+    const vibMax = vibN > 0 ? round(bucket.vibMax, 3) : null;
 
-    const cycleMean = round(bucket.cycleSum / n, 2);
-    const cycleVar = n > 1 ? Math.max(0, bucket.cycleSqSum / n - cycleMean * cycleMean) : 0;
-    const cycleStd = round(Math.sqrt(cycleVar), 2);
+    const cycleN = bucket.cycleCount;
+    const cycleMeanRaw = cycleN > 0 ? bucket.cycleSum / cycleN : null;
+    const cycleMean = cycleMeanRaw !== null ? round(cycleMeanRaw, 2) : null;
+    const cycleStd =
+      cycleMeanRaw !== null
+        ? round(Math.sqrt(cycleN > 1 ? Math.max(0, bucket.cycleSqSum / cycleN - cycleMeanRaw * cycleMeanRaw) : 0), 2)
+        : null;
 
     // Transitions between readings with a known state only.
     let transitions = 0;
@@ -1543,7 +1622,7 @@ export class SimulationRunManager {
       bucket.degradedCount >= 2 ||
       (tempMax !== null && tempMax > tempLimit) ||
       primaryMax > spec.primaryFaultThreshold ||
-      (spec.domain === 'manufacturing' && vibP95 > vibCutoff)
+      (spec.domain === 'manufacturing' && vibP95 !== null && vibP95 > vibCutoff)
         ? 1
         : 0;
 
@@ -1592,6 +1671,10 @@ export class SimulationRunManager {
       state_known_count: bucket.stateKnownCount,
       availability_pct: availabilityPct(windowSec, n, bucket.stateKnownCount, timeInFaultSec),
       expected_sample_interval_sec: intervalSec !== null ? round(intervalSec, 3) : null,
+      temp_sample_count: bucket.tempCount,
+      secondary_sample_count: bucket.secondaryCount,
+      vibration_sample_count: vibN,
+      cycle_sample_count: cycleN,
       is_simulated: run.kind === 'simulation',
     };
   }
@@ -1745,6 +1828,15 @@ export class SimulationRunManager {
   getIngestSnapshot(): LiveRunSnapshot | null {
     const ingest = this.ingestRunId ? this.runs.get(this.ingestRunId) : undefined;
     return ingest ? this.buildSnapshot(ingest) : null;
+  }
+
+  /**
+   * Quarantine records of the ingest run kept in memory (newest first, at most the latest
+   * QUARANTINE_MEMORY_MAX_RECORDS), used when no database is configured.
+   */
+  getIngestQuarantineRecords(): QuarantineRecord[] {
+    const ingest = this.ingestRunId ? this.runs.get(this.ingestRunId) : undefined;
+    return ingest ? [...ingest.quarantineRecords] : [];
   }
 
   getRun(runId: string): InternalRun | undefined {

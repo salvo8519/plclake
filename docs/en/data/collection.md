@@ -32,6 +32,13 @@ names with an optional scale factor. The channel names and units come from the
     `missing_primary_metric`. Bind one tag of each connection to it. `temp_c` is optional: bind
     it when the machine has a temperature (degrees Celsius, between -50 and 250).
 
+The other channels are optional and are never filled in by the server. When an event does not
+carry `temp_c`, the secondary channel of the catalog type, `vibration_mm_s` or `cycle_ms`, the
+aggregates of that channel in the window (for example `temp_mean`, `secondary_metric_mean`,
+`vibration_p95`, `cycle_ms_mean`) are computed over the events that carry it, and stay empty
+(null) when none does; the console shows them as `--`. A negative `vibration_mm_s` or a
+`cycle_ms` not above zero counts as missing.
+
 ### How often
 
 - Each connection is polled on its own interval, chosen in Plant Connections: 1, 2, 5, 10 or 30
@@ -77,6 +84,18 @@ tells the sender how many events were quarantined, and the edge gateway writes t
 log. With PostgreSQL, quarantined events received by the ingest API are also stored in the table
 `ingest_quarantine` (reason, time, the first 4,096 characters of the payload and its hash) for
 30 days, at most 100,000 records; without PostgreSQL they are kept in memory only.
+
+To read the quarantine from a script, call `GET /api/v1/ingest/quarantine` with a token that has
+the `read` scope. It returns the records newest first and accepts `limit` (1 to 1000, 100 by
+default), `offset`, `reason` (one of the reasons above) and `since` (an ISO 8601 time). With
+PostgreSQL the answer comes from `ingest_quarantine`; without it, from the last 200 records kept
+in memory, which a restart clears. The full description is in the
+[API reference](../reference/api.md).
+
+```bash
+curl -sS "$PLCLAKE_URL/api/v1/ingest/quarantine?reason=missing_primary_metric&limit=20" \
+  -H "X-API-Key: $PLCLAKE_READ_KEY"
+```
 
 `timestamp_in_future` usually means a wrong clock on the PLC or the gateway: synchronise both
 with NTP. The gateway already replaces a device timestamp more than 60 seconds ahead of its own

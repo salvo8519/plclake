@@ -81,6 +81,7 @@
     "DELETE /api/v1/catalog/machines/{typeId}": "Delete custom PLC profile or reset built-in preset (scope: admin)",
     "POST /api/v1/catalog/machines/{typeId}/preview-output": "Preview the telemetry envelope, feature window, and BA KPI output of a PLC profile (scope: read)",
     "POST /api/v1/ingest/batch": "Ingest normalized Common Telemetry Envelope batches",
+    "GET /api/v1/ingest/quarantine": "List quarantined telemetry events (scope: read)",
     "GET /api/v1/edge/config": "Edge gateway configuration sync (connections and settings)",
     "GET /api/v1/connections": "List configured PLC & industrial meter endpoints (scope: read)",
     "POST /api/v1/connections": "Create or update a PLC/Meter endpoint (scope: admin)",
