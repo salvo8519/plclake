@@ -20,6 +20,8 @@ interface FailureRecord {
 
 export class LoginThrottle {
   private readonly failures = new Map<string, FailureRecord>();
+  /** Accounts with a password check in progress (see begin()). */
+  private readonly inFlight = new Set<string>();
   private readonly freeAttempts: number;
   private readonly maxDelaySec: number;
   private readonly maxTrackedAccounts: number;
@@ -48,6 +50,26 @@ export class LoginThrottle {
     const delaySec = Math.min(2 ** (record.failures - this.freeAttempts), this.maxDelaySec);
     const readyAtMs = record.lastFailureMs + delaySec * 1000;
     return readyAtMs > nowMs ? Math.ceil((readyAtMs - nowMs) / 1000) : 0;
+  }
+
+  /**
+   * Starts a password check for the account: returns 0 when it may proceed (the caller must then
+   * call finish()), otherwise the seconds to wait. Only one check per account runs at a time.
+   * Password hashing is asynchronous, so without this a burst of parallel guesses would all pass
+   * retryAfterSec() before the first failure is recorded and escape the throttle.
+   */
+  begin(email: string, nowMs = Date.now()): number {
+    const key = this.key(email);
+    if (this.inFlight.has(key)) return 1;
+    const wait = this.retryAfterSec(email, nowMs);
+    if (wait > 0) return wait;
+    this.inFlight.add(key);
+    return 0;
+  }
+
+  /** Ends the check started by begin(). */
+  finish(email: string): void {
+    this.inFlight.delete(this.key(email));
   }
 
   recordFailure(email: string, nowMs = Date.now()): void {

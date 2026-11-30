@@ -1,6 +1,6 @@
 ---
 source: guides/edge-gateway.md
-source_hash: ea54adea9091
+source_hash: 8bf0cd598d11
 ---
 # Edge gateway
 
@@ -318,7 +318,7 @@ fornisce.
 
 | Protocollo | Istante usato |
 | --- | --- |
-| OPC UA | Il source timestamp più recente dei nodi mappati (il server timestamp quando manca quello della sorgente) |
+| OPC UA | L'ora del polling. Il server conserva il source timestamp dell'ultima variazione, quindi un valore stabile ripeterebbe un orario vecchio |
 | MQTT | Il campo `timestamp` del messaggio, altrimenti l'istante di arrivo del messaggio |
 | Contatore HTTP | Il campo `timestamp` della risposta, altrimenti l'istante della lettura |
 | Modbus TCP | L'istante della lettura |

@@ -722,7 +722,8 @@ def test_e10_real_opcua_server_pin_match_and_mismatch() -> None:
                     "127.0.0.1", port, "/", "x509-cert", [binding], timeout_sec=3.0
                 )
             assert readings[binding.source_tag] == 42.5
-            assert isinstance(readings[SOURCE_TIMESTAMP_KEY], datetime)
+            # A steady OPC UA value keeps the timestamp of its last change: the poll time is used.
+            assert SOURCE_TIMESTAMP_KEY not in readings
 
             env["EDGE_OPCUA_SERVER_CERT_PATH"] = str(other_cert)
             with mock.patch.dict(os.environ, env):

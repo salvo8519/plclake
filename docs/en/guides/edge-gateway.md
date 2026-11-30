@@ -303,7 +303,7 @@ Each envelope carries the time the values were measured when the device provides
 
 | Protocol | Time used |
 | --- | --- |
-| OPC UA | The newest source timestamp of the bound nodes (server timestamp when the source one is missing) |
+| OPC UA | The poll time. A server keeps the source timestamp of the last value change, so a steady value would repeat an old time |
 | MQTT | The `timestamp` field of the message, otherwise the arrival time of the message |
 | HTTP meter | The `timestamp` field of the response, otherwise the poll time |
 | Modbus TCP | The poll time |

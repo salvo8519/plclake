@@ -249,6 +249,18 @@ export function shouldVerifySmtpCertificate(env: NodeJS.ProcessEnv): boolean {
   return env.SMTP_TLS_REJECT_UNAUTHORIZED !== 'false';
 }
 
+/** Scheme and host of a webhook URL, with the rest replaced by an ellipsis ('' stays ''). */
+export function maskWebhookUrl(url: string): string {
+  if (!url) return url;
+  try {
+    const parsed = new URL(url);
+    const hasMore = parsed.pathname.length > 1 || parsed.search.length > 0 || parsed.hash.length > 0;
+    return `${parsed.protocol}//${parsed.host}${hasMore ? '/...' : ''}`;
+  } catch {
+    return '...';
+  }
+}
+
 export class AlertEngine {
   private rootDir: string;
   private stateFile: string;
@@ -385,7 +397,11 @@ export class AlertEngine {
     }
   }
 
-  getPublicState(): AlertsStateResponse {
+  /**
+   * Channel settings without secrets. The webhook URL is reduced to scheme and host unless
+   * `revealWebhookUrl` is set, because its path and query often carry the receiver's token.
+   */
+  getPublicState(options: { revealWebhookUrl?: boolean } = { revealWebhookUrl: true }): AlertsStateResponse {
     const smtp: SmtpChannelConfig = {
       enabled: this.state.smtp.enabled,
       host: this.state.smtp.host,
@@ -399,7 +415,7 @@ export class AlertEngine {
     };
     const webhook: WebhookChannelConfig = {
       enabled: this.state.webhook.enabled,
-      url: this.state.webhook.url,
+      url: options.revealWebhookUrl ? this.state.webhook.url : maskWebhookUrl(this.state.webhook.url),
       signingSecretSet: Boolean(this.state.webhook.signingSecret),
       timeoutMs: this.state.webhook.timeoutMs,
     };

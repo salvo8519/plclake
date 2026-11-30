@@ -36,8 +36,8 @@ from typing import Any
 from edge_gateway import safe_http
 from edge_gateway.logs import log_event
 
-# Reserved readings key: when a driver knows when the values were measured (OPC UA
-# SourceTimestamp, a payload "timestamp" field, MQTT arrival time) it stores an aware UTC
+# Reserved readings key: when a driver knows when the values were measured (a payload
+# "timestamp" field, MQTT arrival time) it stores an aware UTC
 # datetime here, and the collector stamps the event with it instead of the poll time.
 SOURCE_TIMESTAMP_KEY = "@source_timestamp"
 
@@ -446,19 +446,14 @@ def poll_opcua(
                 ) from exc
             raise
         readings: dict[str, Any] = {}
-        newest: datetime | None = None
+        # No source timestamp: an OPC UA server keeps the SourceTimestamp (and often the
+        # ServerTimestamp) of the last value change, so a value that holds steady would stamp
+        # every poll with the same old time. A polled read is valid at the moment of the poll,
+        # and the collector uses the gateway time, as for Modbus.
         for binding in tag_bindings:
             data_value = client.get_node(binding.source_tag).get_data_value()
             variant = getattr(data_value, "Value", None)
             readings[binding.source_tag] = getattr(variant, "Value", None)
-            measured = parse_source_timestamp(
-                getattr(data_value, "SourceTimestamp", None)
-                or getattr(data_value, "ServerTimestamp", None)
-            )
-            if measured is not None and (newest is None or measured > newest):
-                newest = measured
-        if newest is not None:
-            readings[SOURCE_TIMESTAMP_KEY] = newest
         return readings
     finally:
         with contextlib.suppress(Exception):
