@@ -23,6 +23,7 @@ export interface HttpContext {
   jobConfig: JobConfigStore;
   resolveActor: AuthGuards['resolveActor'];
   requireScope: AuthGuards['requireScope'];
+  requireFeature: AuthGuards['requireFeature'];
   probeRateLimit: RequestHandler;
   keyRotateRateLimit: RequestHandler;
   ingestRateLimit: RequestHandler;

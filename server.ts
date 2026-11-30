@@ -100,7 +100,7 @@ export async function createApp(options: CreateAppOptions = {}) {
   const runCreateRateLimit = createRateLimiter({ windowMs: 60_000, maxRequests: 30, keyPrefix: 'run-create' });
   const loginRateLimit = createRateLimiter({ windowMs: 60_000, maxRequests: 20, keyPrefix: 'login' });
 
-  const { resolveActor, requireScope } = createAuthGuards({ authAuditManager, connectionManager });
+  const { resolveActor, requireScope, requireFeature } = createAuthGuards({ authAuditManager, connectionManager });
 
   const ctx: HttpContext = {
     dbStore,
@@ -112,6 +112,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     jobConfig,
     resolveActor,
     requireScope,
+    requireFeature,
     probeRateLimit,
     keyRotateRateLimit,
     ingestRateLimit,

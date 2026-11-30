@@ -515,9 +515,14 @@ export default function App() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: boot runs once on mount; re-running it on language change would reload the workspace.
   useEffect(() => {
     const boot = async () => {
+      let simulationAvailable = true;
       try {
         const policyResp = await apiFetch('/api/v1/auth/policy');
-        if (policyResp.ok) setSecurityPolicy((await policyResp.json()) as PublicSecurityPolicy);
+        if (policyResp.ok) {
+          const policy = (await policyResp.json()) as PublicSecurityPolicy;
+          setSecurityPolicy(policy);
+          simulationAvailable = !policy.disabledFeatures?.includes('simulation');
+        }
       } catch {
         // Keep the built-in defaults: the server enforces its own policy anyway.
       }
@@ -526,7 +531,7 @@ export default function App() {
       if (auth?.authEnforced && !auth.user) {
         return;
       }
-      await loadWorkspaceData(Boolean(auth?.permissions.canControlSimulation ?? true));
+      await loadWorkspaceData(simulationAvailable && Boolean(auth?.permissions.canControlSimulation ?? true));
     };
     void boot();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -577,6 +582,11 @@ export default function App() {
       setShowLoginModal(true);
     }
   };
+
+  // A plant can switch the simulation off (PLCLAKE_DISABLED_FEATURES): the controls then behave as
+  // for a role without the permission.
+  const canRunSimulation =
+    permissions.canControlSimulation && !securityPolicy.disabledFeatures.includes('simulation');
 
   useIdleTimeout(securityPolicy.sessionIdleMinutes, Boolean(currentUser) && currentUser?.authSource === 'session', () => {
     setSignedOutForIdle(true);
@@ -984,7 +994,7 @@ export default function App() {
                 jobConfig={jobConfig}
                 plcCatalog={plcCatalog}
                 isSimulating={isSimulating}
-                canControlSimulation={permissions.canControlSimulation}
+                canControlSimulation={canRunSimulation}
                 initialSelectedPlcType={selectedCatalogPlc}
                 onStartLiveRun={(cfg) => startLiveRun(cfg)}
                 onControlLiveRun={controlLiveRun}
@@ -1009,7 +1019,7 @@ export default function App() {
                 onUseInSimulation={(typeId) => {
                   setSelectedCatalogPlc(typeId);
                   setActiveView('workbench');
-                  if (permissions.canControlSimulation) {
+                  if (canRunSimulation) {
                     void startLiveRun({
                       durationMinutes: 15,
                       eventsPerSec: 10,

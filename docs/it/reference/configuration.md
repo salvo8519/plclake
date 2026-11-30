@@ -130,6 +130,7 @@ Ogni impianto può allineare queste regole alla propria politica di sicurezza. U
 | `AUTH_PASSWORD_MIN_LENGTH` | `12` (commentata) | Lunghezza minima delle password degli utenti, compresa AUTH_ADMIN_PASSWORD, da 12 a 128 (predefinito 12). |
 | `AUTH_LOGIN_FREE_ATTEMPTS` | `5` (commentata) | Accessi falliti su un account dopo i quali ogni tentativo successivo deve attendere, da 1 a 50 (predefinito 5). |
 | `AUTH_LOGIN_MAX_DELAY_SEC` | `900` (commentata) | Attesa massima tra due tentativi di accesso su un account, in secondi, da 1 a 86400 (predefinito 900); l'attesa raddoppia a ogni errore fino a questo valore. |
+| `PLCLAKE_DISABLED_FEATURES` | `simulation,mail-inbox` (commentata) | Funzioni facoltative da spegnere, separate da virgole: simulation (simulazione dal vivo del banco di lavoro), mail-inbox (lettura della casella di prova Mailpit; i controlli SMTP restano); un nome sconosciuto ferma il server (predefinito: nessuna). |
 
 **Osservabilità e log**
 

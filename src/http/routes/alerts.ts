@@ -1,10 +1,12 @@
 import type { Router } from 'express';
-import { getRequestContext, logInternalError } from '../requestInput.ts';
+import { OPTIONAL_FEATURES } from '../../config/features.ts';
 import type { HttpContext } from '../context.ts';
+import { getRequestContext, logInternalError } from '../requestInput.ts';
 
 /** Notifications and alerting: channels, rules, alert events, SMTP diagnostics and the Mailpit inbox. */
 export function registerAlertRoutes(apiRouter: Router, ctx: HttpContext): void {
-  const { alertEngine, resolveActor, requireScope, probeRateLimit } = ctx;
+  const { alertEngine, resolveActor, requireScope, requireFeature, probeRateLimit } = ctx;
+  const mailInboxEnabled = requireFeature(OPTIONAL_FEATURES.mailInbox);
 
   apiRouter.get('/alerts', requireScope('read'), (_req, res) => {
     res.json(alertEngine.getPublicState());
@@ -131,13 +133,13 @@ export function registerAlertRoutes(apiRouter: Router, ctx: HttpContext): void {
     }
   });
 
-  apiRouter.get('/alerts/mailpit/status', requireScope('admin', 'canManageAlerts'), async (req, res) => {
+  apiRouter.get('/alerts/mailpit/status', mailInboxEnabled, requireScope('admin', 'canManageAlerts'), async (req, res) => {
     const apiBaseUrl = typeof req.query.apiBaseUrl === 'string' ? req.query.apiBaseUrl : undefined;
     const result = await alertEngine.fetchMailpitStatus(apiBaseUrl);
     res.status(result.connected ? 200 : 502).json(result);
   });
 
-  apiRouter.get('/alerts/mailpit/messages', requireScope('admin', 'canManageAlerts'), async (req, res) => {
+  apiRouter.get('/alerts/mailpit/messages', mailInboxEnabled, requireScope('admin', 'canManageAlerts'), async (req, res) => {
     const limit = req.query.limit ? Number(req.query.limit) : 25;
     const query = typeof req.query.query === 'string' ? req.query.query : undefined;
     const apiBaseUrl = typeof req.query.apiBaseUrl === 'string' ? req.query.apiBaseUrl : undefined;
@@ -145,13 +147,13 @@ export function registerAlertRoutes(apiRouter: Router, ctx: HttpContext): void {
     res.status(result.reachable ? 200 : 502).json(result);
   });
 
-  apiRouter.get('/alerts/mailpit/messages/:id', requireScope('admin', 'canManageAlerts'), async (req, res) => {
+  apiRouter.get('/alerts/mailpit/messages/:id', mailInboxEnabled, requireScope('admin', 'canManageAlerts'), async (req, res) => {
     const apiBaseUrl = typeof req.query.apiBaseUrl === 'string' ? req.query.apiBaseUrl : undefined;
     const result = await alertEngine.fetchMailpitMessageDetail(req.params.id, apiBaseUrl);
     res.status(result.reachable ? 200 : 502).json(result);
   });
 
-  apiRouter.delete('/alerts/mailpit/messages', requireScope('admin', 'canManageAlerts'), async (req, res) => {
+  apiRouter.delete('/alerts/mailpit/messages', mailInboxEnabled, requireScope('admin', 'canManageAlerts'), async (req, res) => {
     const apiBaseUrl = typeof req.query.apiBaseUrl === 'string' ? req.query.apiBaseUrl : undefined;
     const result = await alertEngine.clearMailpitInbox(apiBaseUrl);
     res.status(result.cleared ? 200 : 502).json(result);

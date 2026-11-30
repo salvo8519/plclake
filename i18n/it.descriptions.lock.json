@@ -133,6 +133,7 @@
   "env.server.PLANT_SITE_ID": "f06c472974c3",
   "env.server.PLCLAKE_APP_BIND_ADDR": "728221db7dd6",
   "env.server.PLCLAKE_BIND_ADDR": "a8e93f1163f5",
+  "env.server.PLCLAKE_DISABLED_FEATURES": "a3c5662810cd",
   "env.server.PORT": "7e3f5d5115d8",
   "env.server.POSTGRES_PASSWORD": "27c98667e182",
   "env.server.SCALAR_CDN_URL": "28d59d58d228",

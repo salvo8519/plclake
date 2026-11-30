@@ -1,3 +1,4 @@
+import { type OptionalFeature, resolveDisabledFeatures } from './features.ts';
 import { MIN_USER_PASSWORD_LENGTH } from './passwordPolicy.ts';
 
 /**
@@ -18,6 +19,8 @@ export interface SecurityPolicy {
   loginMaxDelaySec: number;
   /** Text shown on the sign-in page (system use notification); empty = none. */
   loginNotice: string;
+  /** Optional functions switched off with PLCLAKE_DISABLED_FEATURES (least functionality). */
+  disabledFeatures: readonly OptionalFeature[];
 }
 
 /** The part of the policy the sign-in page needs before anyone is authenticated. */
@@ -25,11 +28,12 @@ export interface PublicSecurityPolicy {
   loginNotice: string;
   sessionIdleMinutes: number;
   passwordMinLength: number;
+  disabledFeatures: readonly OptionalFeature[];
 }
 
 interface IntegerSetting {
   env: string;
-  key: Exclude<keyof SecurityPolicy, 'loginNotice'>;
+  key: Exclude<keyof SecurityPolicy, 'loginNotice' | 'disabledFeatures'>;
   defaultValue: number;
   min: number;
   max: number;
@@ -52,8 +56,12 @@ const INTEGER_SETTINGS: readonly IntegerSetting[] = [
 export const MAX_LOGIN_NOTICE_LENGTH = 2000;
 
 export const DEFAULT_SECURITY_POLICY: SecurityPolicy = Object.freeze({
-  ...(Object.fromEntries(INTEGER_SETTINGS.map((s) => [s.key, s.defaultValue])) as Omit<SecurityPolicy, 'loginNotice'>),
+  ...(Object.fromEntries(INTEGER_SETTINGS.map((s) => [s.key, s.defaultValue])) as Omit<
+    SecurityPolicy,
+    'loginNotice' | 'disabledFeatures'
+  >),
   loginNotice: '',
+  disabledFeatures: [],
 });
 
 /** Reads the policy from the environment and lists every invalid value. */
@@ -80,6 +88,9 @@ export function resolveSecurityPolicy(env: NodeJS.ProcessEnv = process.env): {
   } else {
     policy.loginNotice = notice;
   }
+  const features = resolveDisabledFeatures(env.PLCLAKE_DISABLED_FEATURES);
+  errors.push(...features.errors);
+  policy.disabledFeatures = features.disabled;
   return { policy, errors };
 }
 
@@ -88,5 +99,6 @@ export function toPublicSecurityPolicy(policy: SecurityPolicy): PublicSecurityPo
     loginNotice: policy.loginNotice,
     sessionIdleMinutes: policy.sessionIdleMinutes,
     passwordMinLength: policy.passwordMinLength,
+    disabledFeatures: [...policy.disabledFeatures],
   };
 }

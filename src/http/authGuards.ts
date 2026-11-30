@@ -1,6 +1,7 @@
 import type express from 'express';
 import type { Request, Response } from 'express';
 import { roleToApiScope, type AuthAuditManager } from '../authAudit.ts';
+import type { OptionalFeature } from '../config/features.ts';
 import type { RoleCapabilityKey } from '../config/rolePolicy.ts';
 import type { AppViewId, UserRole } from '../types/pipeline.ts';
 import type { ConnectionManager } from '../connectionManager.ts';
@@ -245,7 +246,26 @@ export function createAuthGuards({ authAuditManager, connectionManager }: AuthGu
     }, describeRequirement(accepted, required));
   };
 
-  return { resolveActor, requireScope };
+  /**
+   * Refuses a function the plant switched off with PLCLAKE_DISABLED_FEATURES, before any other
+   * check, so a disabled function answers the same to every caller.
+   */
+  const requireFeature = (feature: OptionalFeature) =>
+    withName((req: Request, res: Response, next: express.NextFunction) => {
+      if (!authAuditManager.getSecurityPolicy().disabledFeatures.includes(feature)) {
+        next();
+        return;
+      }
+      const { requestId, tier } = getRequestContext(req, res);
+      res.status(403).json({
+        error: `The '${feature}' function is disabled on this installation (PLCLAKE_DISABLED_FEATURES).`,
+        code: 'feature_disabled',
+        tier,
+        requestId,
+      });
+    }, `feature(${feature})`);
+
+  return { resolveActor, requireScope, requireFeature };
 }
 
 export type AuthGuards = ReturnType<typeof createAuthGuards>;

@@ -40,6 +40,14 @@ describe('resolveSecurityPolicy', () => {
     });
   });
 
+  it('rejects an unknown function name in PLCLAKE_DISABLED_FEATURES', () => {
+    const ok = resolveSecurityPolicy({ PLCLAKE_DISABLED_FEATURES: ' Simulation , mail-inbox ' });
+    expect(ok.errors).toEqual([]);
+    expect(ok.policy.disabledFeatures).toEqual(['simulation', 'mail-inbox']);
+    const typo = resolveSecurityPolicy({ PLCLAKE_DISABLED_FEATURES: 'simulaton' });
+    expect(typo.errors[0]).toMatch(/unknown names: simulaton/);
+  });
+
   it('lists every value out of range instead of using a default', () => {
     const { errors } = resolveSecurityPolicy({
       AUTH_PASSWORD_MIN_LENGTH: '8',
@@ -90,7 +98,12 @@ describe('Sign-in and session controls', () => {
   it('publishes the sign-in notice and the password length without authentication', async () => {
     const res = await request(app).get('/api/v1/auth/policy');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ loginNotice: 'Authorized personnel only.', sessionIdleMinutes: 30, passwordMinLength: 14 });
+    expect(res.body).toEqual({
+      loginNotice: 'Authorized personnel only.',
+      sessionIdleMinutes: 30,
+      passwordMinLength: 14,
+      disabledFeatures: [],
+    });
   });
 
   it('refuses to start with a security policy out of range', async () => {
@@ -182,5 +195,48 @@ describe('Sign-in and session controls', () => {
       .post(`/api/v1/users/${target?.id}/sessions/end`)
       .set(bearer((await login('operator@plant.local', 'OperatorPlant2026!')).body.token));
     expect(operatorCannot.status).toBe(403);
+  });
+});
+
+describe('Functions switched off by the plant (CR 7.7)', () => {
+  let tmpDir: string;
+  let app: Awaited<ReturnType<typeof createApp>>['app'];
+  let drainPendingWrites: () => Promise<void>;
+  let adminToken: string;
+  const saved = process.env.PLCLAKE_DISABLED_FEATURES;
+
+  beforeAll(async () => {
+    process.env.PLCLAKE_DISABLED_FEATURES = 'simulation,mail-inbox';
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'plclake-features-'));
+    const created = await createApp({ rootDir: tmpDir, mountFrontend: false });
+    app = created.app;
+    drainPendingWrites = created.drainPendingWrites;
+    adminToken = (
+      await request(app).post('/api/v1/auth/login').send({ email: 'admin@plant.local', password: 'AdminPlant2026!' })
+    ).body.token;
+  });
+
+  afterAll(async () => {
+    await drainPendingWrites();
+    await fs.rm(tmpDir, { recursive: true, force: true });
+    if (saved === undefined) delete process.env.PLCLAKE_DISABLED_FEATURES;
+    else process.env.PLCLAKE_DISABLED_FEATURES = saved;
+  });
+
+  it('refuses the simulation and the test mailbox, even to an administrator', async () => {
+    const auth = { Authorization: `Bearer ${adminToken}` };
+    const run = await request(app).post('/api/v1/pipeline/runs').set(auth).send({});
+    expect(run.status).toBe(403);
+    expect(run.body.code).toBe('feature_disabled');
+    const inbox = await request(app).get('/api/v1/alerts/mailpit/status').set(auth);
+    expect(inbox.status).toBe(403);
+    expect(inbox.body.code).toBe('feature_disabled');
+    const policy = await request(app).get('/api/v1/auth/policy');
+    expect(policy.body.disabledFeatures).toEqual(['simulation', 'mail-inbox']);
+  });
+
+  it('keeps the other functions working', async () => {
+    const catalog = await request(app).get('/api/v1/catalog/machines').set({ Authorization: `Bearer ${adminToken}` });
+    expect(catalog.status).toBe(200);
   });
 });

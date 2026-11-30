@@ -4,9 +4,10 @@ import {
   PipelineRunCreatePermissiveSchema,
   PipelineRunCreateStrictSchema,
 } from '../../apiSchemas.ts';
+import { OPTIONAL_FEATURES } from '../../config/features.ts';
 import type { JobConfig, LiveRunSnapshot, MachineProfileMode } from '../../types/pipeline.ts';
-import { getRequestContext, logInternalError } from '../requestInput.ts';
 import type { HttpContext } from '../context.ts';
+import { getRequestContext, logInternalError } from '../requestInput.ts';
 
 /** Pipeline runs: create, inspect, stream (SSE), pause, resume and stop live simulation or ingestion runs. */
 /** Live SSE streams open at once across all clients; each one receives a snapshot every tick. */
@@ -14,14 +15,15 @@ const MAX_OPEN_STREAMS = 50;
 let openStreams = 0;
 
 export function registerPipelineRoutes(apiRouter: Router, ctx: HttpContext): void {
-  const { runManager, jobConfig, requireScope, runCreateRateLimit } = ctx;
+  const { runManager, jobConfig, requireScope, requireFeature, runCreateRateLimit } = ctx;
+  const simulationEnabled = requireFeature(OPTIONAL_FEATURES.simulation);
 
   apiRouter.get('/pipeline/runs/latest', requireScope('read'), (_req, res) => {
     const snap = runManager.getLatestSnapshot();
     res.json({ run: snap });
   });
 
-  apiRouter.post('/pipeline/runs', runCreateRateLimit, requireScope('admin', 'canControlSimulation'), (req, res) => {
+  apiRouter.post('/pipeline/runs', runCreateRateLimit, simulationEnabled, requireScope('admin', 'canControlSimulation'), (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     try {
       const schema = tier === 'strict' ? PipelineRunCreateStrictSchema : PipelineRunCreatePermissiveSchema;
@@ -180,7 +182,7 @@ export function registerPipelineRoutes(apiRouter: Router, ctx: HttpContext): voi
     sendEvent(runManager.buildSnapshot(run));
   });
 
-  apiRouter.post('/pipeline/runs/:id/pause', requireScope('admin', 'canControlSimulation'), (req, res) => {
+  apiRouter.post('/pipeline/runs/:id/pause', simulationEnabled, requireScope('admin', 'canControlSimulation'), (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     const snap = runManager.pauseRun(req.params.id);
     if (!snap) {
@@ -190,7 +192,7 @@ export function registerPipelineRoutes(apiRouter: Router, ctx: HttpContext): voi
     res.json(snap);
   });
 
-  apiRouter.post('/pipeline/runs/:id/resume', requireScope('admin', 'canControlSimulation'), (req, res) => {
+  apiRouter.post('/pipeline/runs/:id/resume', simulationEnabled, requireScope('admin', 'canControlSimulation'), (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     const snap = runManager.resumeRun(req.params.id);
     if (!snap) {
@@ -200,7 +202,7 @@ export function registerPipelineRoutes(apiRouter: Router, ctx: HttpContext): voi
     res.json(snap);
   });
 
-  apiRouter.post('/pipeline/runs/:id/stop', requireScope('admin', 'canControlSimulation'), (req, res) => {
+  apiRouter.post('/pipeline/runs/:id/stop', simulationEnabled, requireScope('admin', 'canControlSimulation'), (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     const snap = runManager.stopRun(req.params.id);
     if (!snap) {

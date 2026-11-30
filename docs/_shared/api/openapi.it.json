@@ -5977,12 +5977,23 @@
                     },
                     "passwordMinLength": {
                       "type": "integer"
+                    },
+                    "disabledFeatures": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "simulation",
+                          "mail-inbox"
+                        ]
+                      }
                     }
                   },
                   "required": [
                     "loginNotice",
                     "sessionIdleMinutes",
-                    "passwordMinLength"
+                    "passwordMinLength",
+                    "disabledFeatures"
                   ]
                 }
               }

@@ -1909,6 +1909,7 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
               loginNotice: z.string(),
               sessionIdleMinutes: z.number().int(),
               passwordMinLength: z.number().int(),
+              disabledFeatures: z.array(z.enum(['simulation', 'mail-inbox'])),
             }),
           },
         },

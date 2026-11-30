@@ -125,6 +125,7 @@ Each plant can align these rules with its own security policy. A value outside i
 | `AUTH_PASSWORD_MIN_LENGTH` | `12` (commented out) | Minimum length of user passwords, including AUTH_ADMIN_PASSWORD, from 12 to 128 (default 12). |
 | `AUTH_LOGIN_FREE_ATTEMPTS` | `5` (commented out) | Failed sign-ins on one account before each further attempt must wait, from 1 to 50 (default 5). |
 | `AUTH_LOGIN_MAX_DELAY_SEC` | `900` (commented out) | Longest wait between sign-in attempts on one account, in seconds, from 1 to 86400 (default 900); the wait doubles at each failure up to this value. |
+| `PLCLAKE_DISABLED_FEATURES` | `simulation,mail-inbox` (commented out) | Optional functions to switch off, comma-separated: simulation (live simulation of the workbench), mail-inbox (reading the Mailpit test mailbox; SMTP checks stay); an unknown name stops the server (default: none). |
 
 **Observability and logging**
 
