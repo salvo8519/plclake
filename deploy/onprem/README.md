@@ -86,10 +86,12 @@ The app runs as one container: an upgrade restarts it (downtime of one restart p
 ```bash
 ./backup.sh                                  # section 4.1
 # Update PLCLAKE_IMAGE in .env (e.g. 1.1.0 -> 1.2.0), then:
-docker compose pull plclake
-docker compose up -d plclake
+docker compose pull
+docker compose up -d
 curl -fsS http://localhost/api/v1/version
 ```
+
+Update the whole stack, not only the app: Compose recreates just the services whose image or settings changed, and a release can change `pg-backup`, `pgbouncer` or the proxy too.
 
 Rollback: revert `PLCLAKE_IMAGE` and run `docker compose up -d plclake`. If the new version changed the schema, restore the pre-upgrade backup (section 4.2).
 

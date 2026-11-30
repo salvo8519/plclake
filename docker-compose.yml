@@ -86,7 +86,9 @@ services:
       # Production mode always enforces API authentication (see src/config/runtimeEnv.ts).
       API_ENFORCE_AUTH: "true"
       AUTH_ADMIN_EMAIL: ${AUTH_ADMIN_EMAIL:-admin@plant.local}
-      AUTH_ADMIN_PASSWORD: ${AUTH_ADMIN_PASSWORD:?Set AUTH_ADMIN_PASSWORD (min 12 chars) in .env}
+      # Creates the first administrator on an empty installation (the server refuses to start
+      # without it then); it can be removed from .env after the first sign-in.
+      AUTH_ADMIN_PASSWORD: ${AUTH_ADMIN_PASSWORD:-}
       SECRETS_ENCRYPTION_KEY: ${SECRETS_ENCRYPTION_KEY:?Set 64-hex SECRETS_ENCRYPTION_KEY in .env (openssl rand -hex 32)}
       # Legacy env tokens (managed API keys from the console are preferred).
       API_ADMIN_TOKEN: ${API_ADMIN_TOKEN:-}
@@ -130,6 +132,7 @@ services:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/readyz"]
       interval: 10s
       timeout: 5s
+      start_period: 90s
       retries: 6
 
   prometheus:

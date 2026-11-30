@@ -4,6 +4,7 @@
 #   state.tgz      app state volume (/app/.state)
 #   caddy-data.tgz Caddy data volume (TLS certificates, ACME account, internal CA)
 #   env            copy of .env (holds SECRETS_ENCRYPTION_KEY and every password)
+#   secrets/       copy of ./secrets (metrics_token for the observability profile), if present
 #   SHA256SUMS
 #
 # Usage: ./backup.sh [destination-dir]      (default: ./backups, created with mode 0700)
@@ -56,9 +57,15 @@ else
   echo "  container $PROXY not found, skipped"
 fi
 
-echo "[4/4] .env"
+echo "[4/4] .env and secrets"
 if [ -f .env ]; then cp .env "$DEST/env"; else echo "  WARNING: no .env next to the compose file" >&2; fi
+# The token Prometheus sends to /metrics (observability profile): without it a restored host
+# scrapes nothing until a new token is created.
+if find secrets -maxdepth 1 -type f ! -name '.gitignore' 2>/dev/null | grep -q .; then
+  mkdir "$DEST/secrets"
+  find secrets -maxdepth 1 -type f ! -name '.gitignore' -exec cp {} "$DEST/secrets/" \;
+fi
 
-(cd "$DEST" && sha256sum -- * > SHA256SUMS)
+(cd "$DEST" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
 echo "Backup complete: $DEST"
 echo "Copy it off this host; store SECRETS_ENCRYPTION_KEY offline, separately from the dumps."
