@@ -45,8 +45,8 @@ How channels end up in the data:
 
 | Channel in the event | Feature row column |
 | --- | --- |
-| `temp_c` | `temp_mean`, `temp_max` (required in every event) |
-| Primary channel of the profile | `primary_metric_mean`, `primary_metric_p95`, `primary_metric_max` |
+| `temp_c` | `temp_mean`, `temp_max` (optional; null in windows without it) |
+| Primary channel of the profile | `primary_metric_mean`, `primary_metric_p95`, `primary_metric_max` (required in every event) |
 | Secondary channel of the profile | `secondary_metric_mean` |
 | `vibration_mm_s`, `cycle_ms` | `vibration_*`, `cycle_ms_*` (also when they are not the primary channel) |
 | Any other channel | Mean per window in `custom_metrics_json` |
@@ -101,6 +101,6 @@ connecting the machines.
 
 !!! note "Status"
     The business formula is applied in the live KPIs of the console and of
-    `/api/v1/ba/kpi` when they are computed from the live run. The PostgreSQL views compute
+    `/api/v1/ba/kpi` when they are computed from the data in memory (no database, or `source=live`). The PostgreSQL views compute
     energy for the `power-generation` domain and gas volume for `gas-metering` machines whose
     primary channel is `flow_nm3_h`, whatever the formula of the profile.

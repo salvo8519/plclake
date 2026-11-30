@@ -25,8 +25,11 @@ Administrators manage accounts in **Users**:
 - disabling an account ends its sessions and revokes its personal API tokens;
 - the last active administrator cannot be demoted or disabled.
 
-The product has no password-reset procedure. If the only administrator forgets the password,
-nobody can manage the installation: keep at least two administrator accounts.
+An administrator resets a user's password in **Users**. When no administrator can sign in, the
+password is reset from the server with the `admin-reset-password` command, which needs shell
+access to the host or the container: see
+[Reset a password from the server](operations.md#reset-a-password-from-the-server). Keeping two
+administrator accounts avoids the need for it.
 
 A console session lasts 12 hours.
 
@@ -45,8 +48,19 @@ require one of four permissions of the role matrix:
 The server checks the permission for sessions, for users signed in through the proxy and for
 personal API tokens, using the current role of the account. Administrators can change the
 permissions and the visible console views of the `operator` and `viewer` roles in **Roles &
-Permissions**; the `admin` role always has every permission. Creating and changing users,
-issuing tokens and editing the matrix are reserved to accounts with the `admin` role.
+Permissions**; the `admin` role always has every permission.
+
+`canManageUsers` belongs to the `admin` role only. Managing users includes issuing API keys and
+editing the matrix, so a role holding it could make itself administrator: the matrix refuses to
+grant it to `operator` or `viewer` (the console shows that box disabled, the API answers 400).
+A matrix saved by an earlier version with this grant loses it when the server starts, and the
+log records `auth.role_matrix_sanitized`.
+
+The **Audit Log** view decides who reads the audit log, which contains user e-mails and client
+addresses: a person needs a role with that view, through the console or the API, and a personal
+API token needs an owner whose role has it. The `read` and `edge` machine keys cannot read it.
+By default the operator and viewer roles have the view; remove it in **Roles & Permissions** from
+roles that must not see this data.
 
 The default matrix and the scope and permission of every operation are generated from the code
 in [Credentials and scopes](../reference/credentials-and-scopes.md).
@@ -88,8 +102,9 @@ encrypted hash.
 
 The machine keys are rotated in [Plant connections](plant-connections.md#machine-keys). Each
 scope has one machine key at a time, and rotating replaces it immediately. They are governed by
-their scope only, without role permissions. Environment keys behave the same way and are read
-at start from the environment.
+their scope only, without role permissions, with one exception: only the `admin` machine key
+reads the audit log. Environment keys behave the same way and are read at start from the
+environment.
 
 ### Which credential for which client
 
@@ -97,7 +112,7 @@ at start from the environment.
 | --- | --- |
 | Edge gateway | A personal API token with the `edge` scope per gateway, or the `gw_live_` machine key |
 | Grafana, Power BI, scripts that read | A token with the `read` scope |
-| Prometheus scraping `/metrics` | `API_READ_TOKEN`, the `bi_live_` key or a personal token with the `read` scope |
+| Prometheus scraping `/metrics` | `API_READ_TOKEN`, the `bi_live_` key or a personal token with the `read` scope; any valid credential is accepted, see [Observability](../reference/observability.md#metrics-endpoint) |
 | Automation that changes configuration | A personal token with the `admin` scope owned by an administrator |
 | Trying the API in the reference page | A sandbox key |
 

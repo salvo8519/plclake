@@ -1,6 +1,6 @@
 ---
 source: reference/observability.md
-source_hash: 1d985ad03319
+source_hash: 60d73bd21bc4
 ---
 # Osservabilità
 
@@ -34,12 +34,20 @@ operazioni non mostra uno scope:
 | `true` | Credenziale richiesta | Credenziale richiesta |
 | `false` | Aperto | Aperto |
 
-Quando è richiesta, lo scraper invia una di queste credenziali (come `Authorization: Bearer`,
-l'impostazione abituale di Prometheus, oppure come `X-API-Key`), altrimenti riceve 401:
+Quando è richiesta, l'endpoint accetta le stesse credenziali delle operazioni API con scope
+`read` o `edge`, inviate come `Authorization: Bearer` (l'impostazione abituale di Prometheus)
+oppure come `X-API-Key`:
 
 - una chiave macchina o una chiave d'ambiente di qualsiasi scope (`edge`, `read` o `admin`);
-- una sessione della console;
-- un token API personale con scope `read` o `admin`.
+- una sessione della console di qualsiasi ruolo, o un utente autenticato tramite il proxy di
+  identità;
+- un token API personale con scope `read`, `edge` o `admin`. Come sull'API, il token non ha più
+  di quanto abbia il ruolo attuale del proprietario: un token con il solo scope `admin` smette di
+  funzionare su `/metrics` quando il proprietario perde il ruolo `admin` o `operator`.
+
+Una credenziale mancante, sconosciuta, scaduta o revocata riceve 401; un token valido senza uno
+scope utilizzabile riceve 403. Con `METRICS_AUTH_REQUIRED=true` la credenziale è richiesta anche
+dove l'autenticazione dell'API è disattivata (fuori produzione).
 
 In produzione imposta `METRICS_AUTH_REQUIRED=false` solo quando l'endpoint è raggiungibile
 soltanto dallo scraper.

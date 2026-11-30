@@ -30,12 +30,19 @@ for them:
 | `true` | Credential required | Credential required |
 | `false` | Open | Open |
 
-When required, the scraper sends one of these credentials (as `Authorization: Bearer`, the usual
-Prometheus setting, or as `X-API-Key`), otherwise it gets 401:
+When required, the endpoint accepts the same credentials as the API operations with the `read`
+or `edge` scope, sent as `Authorization: Bearer` (the usual Prometheus setting) or as
+`X-API-Key`:
 
 - a machine key or environment key of any scope (`edge`, `read` or `admin`);
-- a console session;
-- a personal API token with the `read` or `admin` scope.
+- a console session of any role, or a user signed in through the identity proxy;
+- a personal API token with the `read`, `edge` or `admin` scope. As on the API, the token holds
+  no more than its owner's current role: a token whose only scope is `admin` stops working on
+  `/metrics` when its owner loses the `admin` or `operator` role.
+
+A missing, unknown, expired or revoked credential gets 401; a valid token without a usable scope
+gets 403. With `METRICS_AUTH_REQUIRED=true` the credential is required even where API
+authentication is off (outside production).
 
 Set `METRICS_AUTH_REQUIRED=false` in production only when nothing but the scraper can reach the
 endpoint.

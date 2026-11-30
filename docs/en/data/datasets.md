@@ -45,7 +45,9 @@ Parquet files and the raw readings:
 - its edge gateway writes every reading to local JSONL files (it does not push to the PLCLake
   server);
 - the dataset builder reads them incrementally every 30 seconds, quarantines invalid lines,
-  computes the same windows (5 minutes, label horizon 1) and writes Parquet partitions;
+  computes the same windows (5 minutes, label horizon 1) and writes Parquet partitions.
+  Readings without a machine state (no `state` tag binding on the connection) are kept with an
+  empty state: they do not count as faults, degraded readings or state transitions;
 - it uploads the partitions to an S3-compatible bucket (Garage, `machine-ml-cold`) and writes the
   rows to its own PostgreSQL database (`machine_logs`).
 
@@ -60,6 +62,9 @@ Set with `BUILDER_PARTITION_LAYOUT` in the `.env` of the kit:
 | Layout | Path of a file | Notes |
 | --- | --- | --- |
 | `domain/dt` (default) | `domain=<domain>/dt=<YYYY-MM-DD>/part-compacted-00000.parquet` | The kit compacts the batches of a partition into one file per cycle |
+
+In both layouts the partition values (`domain`, `dt`, `machine_id`) are only in the folder
+names, not inside the files: readers rebuild them from the path.
 | `dt/machine_id` | `dt=<YYYY-MM-DD>/machine_id=<id>/part-00000.parquet` | One file per machine and day, merged on each cycle |
 
 Files are written with ZSTD compression (`BUILDER_PARQUET_COMPRESSION`: `zstd`, `snappy` or
@@ -81,7 +86,8 @@ docker cp plant-dataset-builder:/var/log/machines/ml_dataset ./ml_dataset
 
 ## Load the data
 
-DuckDB reads both layouts and turns the partition folders back into columns:
+DuckDB and pandas read both layouts and turn the partition folders back into columns. With
+DuckDB:
 
 ```python
 import duckdb
@@ -93,17 +99,21 @@ features = duckdb.sql("""
 """).df()
 ```
 
-With pandas alone (pyarrow engine), read the `dt/machine_id` layout or a single CSV export:
+With pandas (pyarrow engine), the dataset folder or a CSV export:
 
 ```python
 import pandas as pd
 
-features = pd.read_parquet("ml_dataset")          # dt/machine_id layout
+features = pd.read_parquet("ml_dataset")          # either layout
 features = pd.read_csv("features.csv", parse_dates=["window_start"])
 ```
 
-For the compacted `domain/dt` layout use DuckDB: the compacted files also contain the `domain`
-and `dt` columns, which pandas refuses to merge with the partition folders of the same name.
+Partition columns come back as categories; convert them if you need plain text, for example
+`features["dt"] = features["dt"].astype(str)`.
+
+Compacted files written by earlier releases also contain the `domain` and `dt` columns, which
+pandas refuses to merge with the folders of the same name. The builder rewrites such a file at
+its next compaction cycle; until then read the folder with DuckDB.
 
 Split training and test sets by time (for example by `dt`), not at random: consecutive windows
 of the same machine are strongly correlated.

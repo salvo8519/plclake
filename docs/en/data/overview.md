@@ -73,15 +73,22 @@ flowchart LR
 
 ## Limits to know before you start
 
-- **Machine state from the edge gateway.** The edge gateway sends every reading with state
-  `RUNNING` and no error code: it reads numeric tags, not machine states. Fault counts, time in
-  fault and availability are therefore meaningful only for senders that set `state` and
-  `error_code` themselves (a custom integration posting to the ingest API, or the demo
-  simulator). With edge gateway data, availability stays at 100 percent.
-- **One live run.** Edge data is aggregated into the most recent run of the server. Starting a
-  simulation from the **Live Simulation** view creates a new run, and from then on real and
-  simulated readings share the same windows and the same table. Do not start simulations on a
-  server that receives plant data.
+- **Machine state.** The state is optional. The edge gateway sends it only for connections with
+  a tag bound to the target `state` (through a value map); otherwise the state is unknown.
+  Readings with an unknown state are aggregated but never count as running or available:
+  availability is computed over the readings with a known state, and is null (not 100 percent)
+  for windows and days without any (see
+  [the telemetry envelope](../concepts/telemetry-envelope.md#unknown-state)).
+- **Plant data and simulations are kept apart.** Plant data is aggregated by one long-lived
+  ingest run; a simulation started from the **Live Simulation** view is a separate run and does
+  not touch it. Simulated windows are written to `ml_machine_features` with
+  `is_simulated = true` and never replace a plant window; the views and `GET /api/v1/ba/kpi`
+  leave them out. The console shows the simulation while it runs, the plant data otherwise.
+- **Job Configuration changes.** A change of window length, prediction horizon, thresholds,
+  ignored error codes, deduplication key or dataset version reaches the plant data without a
+  restart, at the next window boundary common to the old and the new window length (at most
+  15 minutes later, measured on the reading timestamps, after the first batch received with the
+  new settings). Readings before that boundary keep the settings of their window.
 - **One site per server.** Every feature row carries the `site_id` of the server
   (`PLANT_SITE_ID`, `plant-01` by default); a `site_id` sent in the events is not kept.
 - **Days are UTC days.** `dt` and the daily views use the UTC date of the window. See

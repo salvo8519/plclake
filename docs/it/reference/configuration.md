@@ -80,6 +80,7 @@ effetto dopo un riavvio.
 | --- | --- | --- |
 | `CORS_ORIGIN` |  | Allowlist CORS facoltativa, separata da virgole (vuota = solo stessa origine) |
 | `ALLOW_LOOPBACK_PROBE` | `false` | Impostare a true solo per sondare un simulatore PLC locale su 127.0.0.1 / localhost |
+| `SEED_DEMO_CONNECTIONS` | `false` | Solo per dimostrazioni: true aggiunge tre connessioni di impianto di esempio (con indirizzi inesistenti) a un archivio delle connessioni nuovo. Ignorata in produzione e quando le connessioni sono già state salvate. |
 
 **Credenziali di campo dell'edge collector**
 
@@ -130,7 +131,7 @@ effetto dopo un riavvio.
 | --- | --- | --- |
 | `PLANT_SITE_ID` | `plant-01` |  |
 | `LOG_LEVEL` | `info` |  |
-| `METRICS_AUTH_REQUIRED` | (commentata) | Con NODE_ENV=production /metrics richiede una credenziale (qualsiasi chiave read, edge o admin, inviata come Bearer); impostare METRICS_AUTH_REQUIRED=false solo se l'endpoint è raggiungibile soltanto dallo scraper. |
+| `METRICS_AUTH_REQUIRED` | (commentata) | /metrics richiede una credenziale quando vale true, oppure quando non è impostata e NODE_ENV=production: qualsiasi credenziale valida read, edge o admin (chiave macchina o d'ambiente, sessione della console, token API personale nei limiti del ruolo del proprietario), inviata come Authorization: Bearer o X-API-Key. Impostare false solo se l'endpoint è raggiungibile soltanto dallo scraper. |
 
 **Reti di impianto offline**
 
@@ -232,12 +233,12 @@ scrive un proprio `deploy/on-premise/.env` (nella stessa cartella) con segreti g
 | --- | --- | --- |
 | `EDGE_CONFIG_URL` |  | Nello stack on-premise queste variabili vanno in deploy/on-premise/.env; i file indicati più sotto stanno in deploy/on-premise/certs/ (montata in sola lettura su /etc/edge-gateway/certs). |
 | `EDGE_GATEWAY_TOKEN` |  |  |
-| `EDGE_CONFIG_SYNC_SEC` | `30` (commentata) | Secondi tra due sincronizzazioni della configurazione da EDGE_CONFIG_URL (predefinito 30). |
-| `EDGE_INGEST_URL` | (commentata) | URL dell'endpoint di acquisizione a cui il collector invia i batch. |
+| `EDGE_CONFIG_SYNC_SEC` | `30` (commentata) | Secondi tra due sincronizzazioni della configurazione da EDGE_CONFIG_URL (predefinito 30). Se impostata, il valore resta fisso: un intervallo inviato dalla console viene ignorato (segnalato come avviso delle impostazioni). |
+| `EDGE_INGEST_URL` | (commentata) | URL dell'endpoint di acquisizione a cui il collector invia i batch. Se impostata, il valore resta fisso: un URL di acquisizione cambiato nella console viene ignorato (segnalato come avviso delle impostazioni). |
 | `EDGE_SPOOL_DB` | `/var/spool/edge-gateway/spool.db` (commentata) | Percorso dello spool SQLite locale (buffer store-and-forward). |
 | `EDGE_SPOOL_MAX_MB` | `1024` (commentata) | Dimensione massima dello spool locale in MB (predefinito 1024). |
 | `EDGE_MAX_FLUSH_SEC` | `2` | Secondi massimi dedicati a svuotare lo spool locale in ogni ciclo di raccolta (predefinito 2). |
-| `EDGE_OPCUA_USERNAME` |  | OPC UA con auth_mode "username" |
+| `EDGE_OPCUA_USERNAME` |  | Le credenziali dei dispositivi qui sotto valgono per tutte le connessioni del gateway. Per dare a una connessione un valore proprio, imposta la stessa variabile con __<ID_CONNESSIONE> in coda (maiuscolo, altri caratteri come _), per esempio EDGE_OPCUA_USERNAME__CONN_PLC_LINE01 (stack on-premise: in deploy/on-premise/edge-credentials.env, letto dal servizio edge-gateway). OPC UA con auth_mode "username-password" |
 | `EDGE_OPCUA_PASSWORD` |  |  |
 | `EDGE_OPCUA_CERT_PATH` |  | OPC UA con auth_mode "x509-cert": entrambe obbligatorie, senza di esse la connessione fallisce in modo sicuro; ad esempio /etc/edge-gateway/certs/opcua-client.pem e /etc/edge-gateway/certs/opcua-client.key |
 | `EDGE_OPCUA_KEY_PATH` |  |  |

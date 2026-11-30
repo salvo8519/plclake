@@ -963,15 +963,19 @@
             "description": "Industrial domain of the machine."
           },
           "state": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "IDLE",
               "RUNNING",
               "DEGRADED",
               "FAULT",
-              "MAINTENANCE"
+              "MAINTENANCE",
+              null
             ],
-            "description": "State of the machine at the time of the reading."
+            "description": "State of the machine at the time of the reading. Absent or null means unknown: the reading is aggregated, but not counted in availability, faults or time in fault."
           },
           "level": {
             "type": "string",
@@ -999,13 +1003,28 @@
                 "maximum": 250
               }
             },
-            "required": [
-              "temp_c"
-            ],
             "additionalProperties": {
               "type": "number"
             },
-            "description": "Numeric readings by channel name; temp_c (degrees Celsius) is required. At most 64 metrics, keys up to 64 characters."
+            "description": "Numeric readings by channel name. The primary channel of the catalog type of machine_type is required; temp_c (degrees Celsius, -50 to 250) is optional. At most 64 metrics, keys up to 64 characters."
+          },
+          "sample_interval_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 86400000,
+            "description": "Sampling interval of the source in milliseconds (the poll interval of the connection). Used to compute the expected samples of each window; without it the median interval between the readings of the window is used."
+          },
+          "source_protocol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32,
+            "description": "Protocol the reading was collected with (set by the edge gateway). Not stored."
+          },
+          "source_host": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Address and port of the device the reading came from (set by the edge gateway). Not stored."
           }
         },
         "required": [
@@ -1013,7 +1032,6 @@
           "machine_id",
           "line_id",
           "machine_type",
-          "state",
           "metrics"
         ],
         "additionalProperties": false
@@ -1136,6 +1154,12 @@
                       },
                       "unit": {
                         "type": "string"
+                      },
+                      "value_map": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        }
                       }
                     },
                     "required": [
@@ -1168,7 +1192,6 @@
         "required": [
           "config_hash",
           "updated_at",
-          "sync_interval_sec",
           "site_name",
           "deployment_topology",
           "ingest_api_url",
@@ -1397,6 +1420,14 @@
           "unit": {
             "type": "string",
             "maxLength": 16
+          },
+          "valueMap": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "description": "Optional mapping of raw values to labels; keys are exact values or ranges such as \"10..19\"."
           }
         },
         "required": [
@@ -2908,6 +2939,18 @@
                   "null"
                 ]
               },
+              "lineId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "machineId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "fromDate": {
                 "type": [
                   "string",
@@ -2928,12 +2971,45 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "includeSimulated": {
+                "type": "boolean"
               }
             },
             "required": [
               "machineType",
               "domain",
-              "fields"
+              "lineId",
+              "machineId",
+              "fields",
+              "includeSimulated"
+            ]
+          },
+          "pagination": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer"
+              },
+              "offset": {
+                "type": "integer"
+              },
+              "hasMore": {
+                "type": "boolean"
+              },
+              "nextOffset": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "Offset of the next page; null on the last page."
+              }
+            },
+            "required": [
+              "limit",
+              "offset",
+              "hasMore",
+              "nextOffset"
             ]
           },
           "rowCount": {
@@ -2958,6 +3034,7 @@
           "generatedAt",
           "datasetVersion",
           "filters",
+          "pagination",
           "rowCount",
           "rows"
         ]
@@ -2998,7 +3075,15 @@
             "type": "number"
           },
           "availability_oee_pct": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Availability over the readings with a known machine state; null when no reading of the day had a state."
+          },
+          "state_known_samples": {
+            "type": "integer",
+            "description": "Readings of the day with a known machine state."
           },
           "anomalous_windows": {
             "type": "integer"
@@ -3017,6 +3102,10 @@
           },
           "estimated_gas_volume_nm3": {
             "type": "number"
+          },
+          "is_simulated": {
+            "type": "boolean",
+            "description": "Present only with includeSimulated=true."
           }
         },
         "required": [
@@ -3030,6 +3119,7 @@
           "monitored_hours",
           "downtime_fault_hours",
           "availability_oee_pct",
+          "state_known_samples",
           "anomalous_windows",
           "primary_metric_name",
           "primary_metric_unit",
@@ -4597,7 +4687,7 @@
           "Business Analytics (Grafana & Power BI)"
         ],
         "summary": "Query daily OEE, energy (kWh) & gas volume (Nm3) KPIs (scope: read)",
-        "description": "Power BI Web Connector & Grafana JSON/CSV feed. Supports `?machineType=<typeId>`, `?domain=<domain>`, `?fields=col1,col2,...`, and `?format=csv` (RFC 4180 formula-safe CSV) for Excel/Power BI direct import.",
+        "description": "Power BI Web Connector & Grafana JSON/CSV feed: one row per machine and UTC day, real (not simulated) data only unless `includeSimulated=true`. Filters: `machineType`, `domain`, `lineId`, `machineId`, `fromDate`, `toDate`. Paging: `limit` (1 to 5000, default 500) and `offset`; the JSON answer reports `pagination.hasMore` and `nextOffset`. With PostgreSQL configured the answer always comes from PostgreSQL (`source=auto`): empty when it has no rows, `503` when the query fails. `?fields=col1,col2,...` projects columns and `?format=csv` returns RFC 4180 formula-safe CSV for Excel/Power BI direct import.",
         "security": [
           {
             "GatewayBearerAuth": []
@@ -4612,9 +4702,12 @@
         "parameters": [
           {
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 48,
+              "description": "Catalog type id."
             },
             "required": false,
+            "description": "Catalog type id.",
             "name": "machineType",
             "in": "query"
           },
@@ -4633,17 +4726,43 @@
           },
           {
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 64,
+              "description": "Production line."
             },
             "required": false,
+            "description": "Production line.",
+            "name": "lineId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "Machine identifier."
+            },
+            "required": false,
+            "description": "Machine identifier.",
+            "name": "machineId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "First UTC day, YYYY-MM-DD."
+            },
+            "required": false,
+            "description": "First UTC day, YYYY-MM-DD.",
             "name": "fromDate",
             "in": "query"
           },
           {
             "schema": {
-              "type": "string"
+              "type": "string",
+              "description": "Last UTC day, YYYY-MM-DD."
             },
             "required": false,
+            "description": "Last UTC day, YYYY-MM-DD.",
             "name": "toDate",
             "in": "query"
           },
@@ -4654,17 +4773,61 @@
                 "auto",
                 "postgres",
                 "live"
-              ]
+              ],
+              "description": "auto (default): PostgreSQL when it is configured, otherwise the in-memory ingest data. postgres: PostgreSQL only. live: the in-memory ingest data."
             },
             "required": false,
+            "description": "auto (default): PostgreSQL when it is configured, otherwise the in-memory ingest data. postgres: PostgreSQL only. live: the in-memory ingest data.",
             "name": "source",
             "in": "query"
           },
           {
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "description": "true adds the rows of simulation runs, marked is_simulated. Default false."
             },
             "required": false,
+            "description": "true adds the rows of simulation runs, marked is_simulated. Default false.",
+            "name": "includeSimulated",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5000,
+              "description": "Rows per page, 1 to 5000 (default 500)."
+            },
+            "required": false,
+            "description": "Rows per page, 1 to 5000 (default 500).",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "description": "Rows to skip (default 0)."
+            },
+            "required": false,
+            "description": "Rows to skip (default 0).",
+            "name": "offset",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Comma-separated columns to return."
+            },
+            "required": false,
+            "description": "Comma-separated columns to return.",
             "name": "fields",
             "in": "query"
           },
@@ -4697,8 +4860,28 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid query parameter (for example limit above 5000)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PostgreSQL is configured but the KPI query failed",
             "content": {
               "application/json": {
                 "schema": {

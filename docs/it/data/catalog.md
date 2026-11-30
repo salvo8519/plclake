@@ -1,6 +1,6 @@
 ---
 source: data/catalog.md
-source_hash: 29d25a4f7828
+source_hash: f26ebd13cbae
 ---
 # Catalogo
 
@@ -52,8 +52,8 @@ Come i canali arrivano nei dati:
 
 | Canale nell'evento | Colonna della riga di feature |
 | --- | --- |
-| `temp_c` | `temp_mean`, `temp_max` (obbligatorio in ogni evento) |
-| Canale primario del profilo | `primary_metric_mean`, `primary_metric_p95`, `primary_metric_max` |
+| `temp_c` | `temp_mean`, `temp_max` (facoltativo; null nelle finestre che non lo contengono) |
+| Canale primario del profilo | `primary_metric_mean`, `primary_metric_p95`, `primary_metric_max` (obbligatorio in ogni evento) |
 | Canale secondario del profilo | `secondary_metric_mean` |
 | `vibration_mm_s`, `cycle_ms` | `vibration_*`, `cycle_ms_*` (anche quando non sono il canale primario) |
 | Qualsiasi altro canale | Media per finestra in `custom_metrics_json` |
@@ -109,6 +109,6 @@ collegare le macchine.
 
 !!! note "Stato"
     La formula di business si applica ai KPI live della console e di `/api/v1/ba/kpi` quando
-    sono calcolati dalla run live. Le viste PostgreSQL calcolano l'energia per il dominio
+    sono calcolati dai dati in memoria (nessun database, oppure `source=live`). Le viste PostgreSQL calcolano l'energia per il dominio
     `power-generation` e il volume di gas per le macchine `gas-metering` il cui canale primario è
     `flow_nm3_h`, qualunque sia la formula del profilo.

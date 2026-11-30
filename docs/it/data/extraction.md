@@ -1,6 +1,6 @@
 ---
 source: data/extraction.md
-source_hash: c5aa20ffd511
+source_hash: 7641d0351623
 ---
 # Estrazione
 
@@ -33,16 +33,19 @@ export PLCLAKE_READ_KEY="<una chiave con scope read>"
 ## KPI giornalieri
 
 `GET /api/v1/ba/kpi` restituisce una riga per macchina e giorno da
-`vw_ba_controllo_gestione_daily`.
+`vw_ba_controllo_gestione_daily`: solo dati di impianto, mai le simulazioni.
 
 | Parametro | Effetto |
 | --- | --- |
 | `fromDate`, `toDate` | Intervallo di date, `YYYY-MM-DD` (giorni UTC, estremi inclusi) |
 | `domain` | `manufacturing`, `gas-metering` o `power-generation` |
 | `machineType` | Un type id del catalogo |
+| `lineId`, `machineId` | Una linea di produzione, una macchina |
+| `limit`, `offset` | Paginazione: righe per chiamata (da 1 a 5000, predefinito 500) e righe da saltare (predefinito 0) |
 | `fields` | Elenco di colonne da restituire, separate da virgola |
 | `format` | `json` (predefinito) o `csv` |
 | `source` | `auto` (predefinito), `postgres` o `live` |
+| `includeSimulated` | `true` aggiunge le righe delle simulazioni, marcate `is_simulated`; solo per prove |
 
 ```bash
 # JSON, un mese, tre colonne
@@ -55,19 +58,21 @@ curl -sS "$PLCLAKE_URL/api/v1/ba/kpi?format=csv&fromDate=2026-11-01&toDate=2026-
 ```
 
 La risposta JSON contiene `dataSource` (`postgres` o `live-snapshot`), `datasetVersion`, i
-`filters` applicati, `rowCount` e `rows`. Le colonne sono descritte nello
+`filters` applicati, `pagination` (`limit`, `offset`, `hasMore`, `nextOffset`), `rowCount` e
+`rows`. `availability_oee_pct` vale null per un giorno senza letture con stato macchina noto
+(vedi [l'envelope di telemetria](../concepts/telemetry-envelope.md#stato-sconosciuto)). Le colonne sono descritte nello
 [schema del dataset](../reference/dataset-schema.md).
 
 ### Limiti e paginazione
 
-- Al massimo **500 righe** per chiamata da PostgreSQL, a partire dal giorno più recente. Non
-  esiste un parametro di offset: per leggere un periodo più lungo chiamare l'endpoint una volta
-  per intervallo di date (per esempio una chiamata a settimana) oppure usare SQL.
-- Questo endpoint non filtra per linea o per macchina; filtrare per `domain` o `machineType`,
-  oppure usare SQL.
-- Con `source=auto`, se PostgreSQL non restituisce righe per i filtri dati, l'endpoint risponde
-  invece dalla run live in memoria (`dataSource: live-snapshot`). Nelle estrazioni pianificate
-  usare `source=postgres`, così un periodo vuoto resta vuoto.
+- 500 righe per chiamata per impostazione predefinita, al massimo 5000 con `limit`; le righe
+  arrivano dal giorno più recente, poi per macchina. Leggere la pagina successiva con
+  `offset=<nextOffset>` finché `hasMore` è `false` (nel CSV la stessa informazione è
+  nell'header di risposta `X-Has-More`).
+- Con PostgreSQL configurato, `source=auto` risponde solo da PostgreSQL: un periodo senza dati
+  dà una risposta vuota e una query fallita risponde `503`. I dati in memoria del server
+  (`dataSource: live-snapshot`) si usano solo quando non è configurato alcun database, oppure con
+  `source=live`; coprono le finestre ancora in memoria, non lo storico completo.
 
 ### Esportazione CSV
 
@@ -80,14 +85,17 @@ numeri.
 ## Dati live
 
 ```bash
-# Snapshot della run corrente
+# Snapshot della run mostrata nella console
 curl -sS "$PLCLAKE_URL/api/v1/pipeline/runs/latest" -H "X-API-Key: $PLCLAKE_READ_KEY"
 
 # Stream di snapshot (server-sent events), uno a ogni aggiornamento
 curl -N "$PLCLAKE_URL/api/v1/pipeline/runs/<runId>/stream" -H "X-API-Key: $PLCLAKE_READ_KEY"
 ```
 
-Lo snapshot contiene i contatori della run e, solo in memoria, le ultime 180 letture
+I dati di impianto sono aggregati da un'unica run di ingestione di lunga durata
+(`runKind: ingest`); le simulazioni girano a parte (`runKind: simulation`) e non ricevono mai dati
+di impianto. `runs/latest` restituisce la simulazione mentre è in corso o in pausa, altrimenti la
+run di ingestione. Lo snapshot contiene i contatori della run e, solo in memoria, le ultime 180 letture
 (`recentLogs`), gli ultimi 200 record in quarantena (`quarantineRecords`) e le 360 finestre di
 feature più recenti (`features`). Serve al monitoraggio, non allo storico. Il server accetta al
 massimo 50 stream aperti; oltre risponde 503 con `Retry-After`.
@@ -108,7 +116,9 @@ PLCLake crea tabelle e viste in PostgreSQL all'avvio:
 
 Colonne e significato sono nello [schema del dataset](../reference/dataset-schema.md).
 `availability_oee_pct` è solo il fattore di disponibilità (tempo non in guasto sul tempo
-monitorato), non un OEE completo.
+monitorato con stato macchina noto), non un OEE completo. Le righe delle simulazioni restano in
+`ml_machine_features` con `is_simulated = true`; le viste le escludono, e chi interroga la
+tabella deve escluderle a sua volta (`WHERE NOT is_simulated`).
 
 ```sql
 -- Ultimi 30 giorni, per macchina

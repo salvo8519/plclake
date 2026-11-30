@@ -155,7 +155,8 @@ function loadRouteTable(): Map<string, RouteInfo> {
     const [, methods, routePath, chain] = route;
     const info: RouteInfo = { scope: null, capabilities: [], conditionalCapabilities: [], rateLimit: null };
     for (const step of chain.split(' > ')) {
-      const scope = step.match(/^requireScope\(([a-z]+)(?:, ([A-Za-z]+))?\)( if scope=admin)?$/);
+      // Role requirements: a capability name, or `view:<id>` (console view of the role matrix).
+      const scope = step.match(/^requireScope\(([a-z]+)(?:, ([A-Za-z]+|view:[a-z_]+))?\)( if scope=admin)?$/);
       if (scope) {
         if (scope[3]) {
           if (scope[2]) info.conditionalCapabilities.push(scope[2]);

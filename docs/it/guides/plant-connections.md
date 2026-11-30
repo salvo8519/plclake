@@ -1,6 +1,6 @@
 ---
 source: guides/plant-connections.md
-source_hash: 67f3126c5f06
+source_hash: 3015961bb687
 ---
 # Connessioni di impianto
 
@@ -50,8 +50,8 @@ Fai clic su **Aggiungi Endpoint**. Una connessione è un dispositivo letto dal g
 | Nome Visualizzato | Fino a 80 caratteri |
 | Profilo Catalogo PLC / Macchina | Il tipo di macchina del [catalogo PLC](../data/catalog.md). Determina il dominio e la mappatura dei tag proposta |
 | ID Macchina, ID Linea | Fino a 32 caratteri ciascuno. L'ID macchina identifica il dispositivo in tutte le tabelle |
-| Protocollo Industriale | `opcua`, `modbus-tcp`, `mqtt-sparkplug` (messaggi JSON) o `http-rest-meter` |
-| Intervallo Polling | 1, 2, 5, 10 o 30 secondi |
+| Protocollo Industriale | `opcua`, `modbus-tcp`, `mqtt-sparkplug` (in console **MQTT, messaggi JSON**: lo Sparkplug B binario non viene decodificato) o `http-rest-meter` |
+| Intervallo Polling | 1, 2, 5, 10 o 30 secondi. Viene inviato con ogni lettura come `sample_interval_ms` |
 | Host / IP PLC, Porta | L'indirizzo a cui si collega il gateway |
 | URL Endpoint / Registri Modbus / Topic MQTT | OPC UA: l'URL `opc.tcp://` dell'endpoint o un percorso. Modbus: lo unit id, per esempio `unit=1`. MQTT: il topic da sottoscrivere. HTTP: il percorso dell'URL |
 | Usa HTTPS (TLS) | Solo contatori HTTP. Necessario per inviare un token bearer al contatore |
@@ -61,20 +61,36 @@ Fai clic su **Aggiungi Endpoint**. Una connessione è un dispositivo letto dal g
 Ai gateway arrivano solo le connessioni abilitate. Disabilitare una connessione ne ferma la
 lettura alla sincronizzazione successiva; eliminarla la toglie dall'elenco.
 
-Una nuova installazione contiene tre connessioni di esempio con indirizzi che non esistono
-nella tua rete. Disabilitale o eliminale prima di installare un gateway.
+Una nuova installazione parte senza connessioni. Per una dimostrazione,
+`SEED_DEMO_CONNECTIONS=true` sulla piattaforma aggiunge tre connessioni di esempio, con
+indirizzi che non esistono in una rete reale, quando la piattaforma si avvia senza un archivio
+delle connessioni già salvato. La variabile viene ignorata in produzione e dopo il primo
+salvataggio dell'archivio delle connessioni. Le installazioni aggiornate da una versione
+precedente possono contenere ancora gli esempi: disabilitali o eliminali prima di installare un
+gateway.
 
 ## Mappatura dei tag
 
 Una voce della mappatura collega una sorgente del dispositivo a una misura
 dell'[envelope di telemetria](../concepts/telemetry-envelope.md): indirizzo della sorgente,
-misura di destinazione, fattore di scala e unità. Una connessione ha al massimo 16 voci; il
+campo di destinazione, fattore di scala e unità. Una connessione ha al massimo 16 voci; il
 fattore di scala deve essere maggiore di zero.
 
-Il modulo della console permette di modificare gli indirizzi sorgente delle voci proposte dal
-profilo del catalogo. Misura di destinazione, scala e unità di ogni voce vengono dal profilo.
-Per impostarle liberamente invia l'intera connessione attraverso l'API con un token API
-personale di un amministratore (scope `admin`):
+Il profilo del catalogo propone le voci. Nel modulo ogni voce ha questi campi:
+
+| Campo | Significato |
+| --- | --- |
+| Indirizzo sorgente | Registro, node id o percorso JSON, vedi [Edge gateway](edge-gateway.md#indirizzi-dei-tag) |
+| Campo di destinazione | La misura in `metrics` (per esempio `temp_c`), oppure `state` o `error_code` |
+| Fattore di scala | Il valore grezzo viene moltiplicato per questo fattore. Non si usa per `state` ed `error_code` |
+| Unità | Mostrata nella console. Non si usa per `state` ed `error_code` |
+| Mappa dei valori | Solo per `state` ed `error_code`: coppie `valore=testo` separate da virgole, intervalli come `min..max`, per esempio `0=IDLE, 1=RUNNING, 2..9=FAULT` |
+
+Mappa lo stato della macchina e, se il PLC lo espone, il numero di allarme: senza una voce
+`state` le letture non hanno uno stato e non contano nella disponibilità. Le regole sono in
+[Edge gateway](edge-gateway.md#stato-macchina-e-codice-di-errore). Il modulo modifica le voci
+proposte dal profilo; per aggiungere o togliere voci invia l'intera connessione attraverso
+l'API con un token API personale di un amministratore (scope `admin`):
 
 ```bash
 curl -fsS -X POST https://plclake.plant.local/api/v1/connections \
@@ -95,7 +111,9 @@ curl -fsS -X POST https://plclake.plant.local/api/v1/connections \
     "tagBindings": [
       { "sourceTag": "HR:40001", "targetMetric": "flow_nm3_h", "scaleFactor": 0.1, "unit": "Nm3/h" },
       { "sourceTag": "HR:40003:float32", "targetMetric": "pressure_bar", "scaleFactor": 1, "unit": "bar" },
-      { "sourceTag": "HR:40005", "targetMetric": "temp_c", "scaleFactor": 0.1, "unit": "C" }
+      { "sourceTag": "HR:40005", "targetMetric": "temp_c", "scaleFactor": 0.1, "unit": "C" },
+      { "sourceTag": "HR:40010", "targetMetric": "state", "scaleFactor": 1, "unit": "",
+        "valueMap": { "0": "IDLE", "1": "RUNNING", "2": "FAULT" } }
     ]
   }'
 ```
@@ -152,15 +170,22 @@ dalle connessioni abilitate. Salva i quattro file in una sola cartella sull'host
 | File | Contenuto |
 | --- | --- |
 | `connections.json` | L'elenco delle connessioni al momento della generazione, usato all'avvio quando la piattaforma non è raggiungibile |
-| `edge-gateway.env` | URL di acquisizione, URL della configurazione, impostazioni dello spool ed `EDGE_GATEWAY_TOKEN` (vuoto o segnaposto: incolla la chiave) |
-| `docker-compose.onprem.yml` | Il servizio del gateway (rete dell'host, volume persistente per lo spool) e un PostgreSQL locale opzionale, avviato solo con `--profile local-db` |
-| `install-onprem.sh` | Controlla file e token, crea il `.env` locale, controlla l'immagine, avvia il gateway e chiama l'endpoint di salute della piattaforma |
+| `edge-gateway.env` | URL di acquisizione, URL della configurazione, impostazioni dello spool, `EDGE_MAX_FLUSH_SEC`, `EDGE_GATEWAY_TOKEN` e le variabili delle credenziali dei dispositivi, commentate, con quelle che servono a ciascuna connessione |
+| `docker-compose.onprem.yml` | Il servizio del gateway (rete dell'host, volume persistente per lo spool, `./certs` montata in sola lettura) e un PostgreSQL locale opzionale, avviato solo con `--profile local-db` |
+| `install-onprem.sh` | Controlla file e token, crea il `.env` locale e la cartella `certs`, controlla l'immagine, avvia il gateway e chiama l'endpoint di salute della piattaforma |
+
+`EDGE_GATEWAY_TOKEN` contiene il segnaposto `<PASTE_ROTATED_TOKEN>` ogni volta che la
+piattaforma impone l'autenticazione (sempre in produzione): incolla la chiave al suo posto,
+altrimenti lo script di installazione si ferma. Quando la piattaforma non richiede una chiave,
+la variabile viene omessa e un commento lo spiega.
 
 Il bundle fa riferimento all'immagine `plclake-edge-gateway:local`, che costruisci dal
 repository o carichi da un archivio: vedi [Edge gateway](edge-gateway.md#installare-il-gateway).
 
 Il bundle imposta `EDGE_INGEST_URL`, che fissa l'URL di acquisizione su quel gateway: una
 modifica successiva di **Target API Batch Ingest** nella console viene quindi ignorata e
-segnalata nel log del gateway. Togli la riga da `edge-gateway.env` se il gateway deve seguire
-la console. Connessioni, limite dello spool e intervallo di sincronizzazione seguono sempre la
-console; non serve un nuovo bundle quando aggiungi o modifichi una connessione.
+segnalata nel log del gateway. Per spostare un gateway installato su un altro URL, modifica
+`EDGE_INGEST_URL` in `edge-gateway.env` sull'host del gateway ed esegui
+`docker compose -f docker-compose.onprem.yml up -d`; togli la riga se il gateway deve seguire
+la console. Connessioni e limite dello spool seguono sempre la console; non serve un nuovo
+bundle quando aggiungi o modifichi una connessione.

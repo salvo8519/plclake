@@ -54,8 +54,9 @@ container restarts in a loop, `docker compose logs plclake` shows the reason (fo
 password shorter than 12 characters).
 
 Log in at the site address with `AUTH_ADMIN_EMAIL` (default `admin@plant.local`) and
-`AUTH_ADMIN_PASSWORD`. Then create a second administrator in **Users**: the product has no
-password-reset procedure, and a second administrator is the way back in.
+`AUTH_ADMIN_PASSWORD`. Then create a second administrator in **Users**, so that a lost password never
+locks the plant out; a forgotten password can also be reset from the server, see
+[Reset a password from the server](operations.md#reset-a-password-from-the-server).
 
 ## Main settings
 

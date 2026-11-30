@@ -75,6 +75,7 @@ SELECT window_start AS time,
        vibration_p95 AS value
 FROM ml_machine_features
 WHERE $__timeFilter(window_start)
+  AND NOT is_simulated
   AND line_id = 'line-01'
 ORDER BY window_start;
 ```
@@ -143,10 +144,11 @@ must trust that authority.
 Starter SQL on the views and the feature table. They work as Power BI queries or Grafana panels.
 
 !!! warning "Machine state"
-    Availability and fault counts depend on the machine state sent with each reading. Data from
-    the edge gateway is always `RUNNING`, so these two indicators show 100 percent and zero
-    faults until a source that sends the real state is connected (see
-    [Overview](overview.md#limits-to-know-before-you-start)).
+    Availability and fault counts depend on the machine state sent with each reading. The edge
+    gateway sends it only for connections with a tag bound to `state`; for the others the state
+    is unknown, availability is empty (null) and faults stay at zero (see
+    [Overview](overview.md#limits-to-know-before-you-start)). Show an empty availability as
+    "no data", not as 0 or 100 percent.
 
 **Availability per machine and day.** Share of the monitored time not spent in fault.
 
@@ -178,6 +180,7 @@ SELECT date_trunc('hour', window_start) AS hour, machine_id,
        ROUND(SUM((custom_metrics_json ->> 'parts_per_min')::numeric * window_minutes)) AS estimated_parts
 FROM ml_machine_features
 WHERE custom_metrics_json ? 'parts_per_min'
+  AND NOT is_simulated
 GROUP BY 1, 2
 ORDER BY 1, 2;
 ```
@@ -188,6 +191,7 @@ ORDER BY 1, 2;
 SELECT window_start, machine_id, temp_mean, temp_max, vibration_p95
 FROM ml_machine_features
 WHERE window_start >= now() - interval '7 days'
+  AND NOT is_simulated
 ORDER BY window_start, machine_id;
 ```
 

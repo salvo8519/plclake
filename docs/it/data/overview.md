@@ -1,6 +1,6 @@
 ---
 source: data/overview.md
-source_hash: e92c3507066b
+source_hash: 31933a07c052
 ---
 # Come scorrono i dati in PLCLake
 
@@ -79,16 +79,24 @@ flowchart LR
 
 ## Limiti da conoscere prima di iniziare
 
-- **Stato macchina dall'edge gateway.** L'edge gateway invia ogni lettura con stato `RUNNING` e
-  senza codice di errore: legge tag numerici, non stati macchina. Conteggio dei guasti, tempo
-  in guasto e disponibilità hanno quindi significato solo per le sorgenti che impostano da sé
-  `state` ed `error_code` (un'integrazione dedicata che invia all'API di ingestione, oppure il
-  simulatore dimostrativo). Con i dati dell'edge gateway la disponibilità resta al 100 per
-  cento.
-- **Una sola run live.** I dati dell'edge vengono aggregati nella run più recente del server.
-  Avviare una simulazione dalla vista **Simulazione Live** crea una nuova run, e da quel momento
-  letture reali e simulate condividono le stesse finestre e la stessa tabella. Non avviare
-  simulazioni su un server che riceve dati di impianto.
+- **Stato macchina.** Lo stato è facoltativo. L'edge gateway lo invia solo per le connessioni
+  con un tag associato alla destinazione `state` (attraverso una tabella di valori); altrimenti
+  lo stato è sconosciuto. Le letture con stato sconosciuto vengono aggregate ma non contano mai
+  come macchina in marcia o disponibile: la disponibilità è calcolata sulle letture con stato
+  noto e vale null (non 100 per cento) per le finestre e i giorni che non ne hanno (vedi
+  [l'envelope di telemetria](../concepts/telemetry-envelope.md#stato-sconosciuto)).
+- **Dati di impianto e simulazioni restano separati.** I dati di impianto vengono aggregati da
+  un'unica run di ingestione di lunga durata; una simulazione avviata dalla vista **Simulazione
+  Live** è una run separata e non la tocca. Le finestre simulate vengono scritte in
+  `ml_machine_features` con `is_simulated = true` e non sostituiscono mai una finestra di
+  impianto; le viste e `GET /api/v1/ba/kpi` le escludono. La console mostra la simulazione mentre
+  è in corso, altrimenti i dati di impianto.
+- **Modifiche alla Configurazione Job.** Una modifica della durata della finestra,
+  dell'orizzonte di previsione, delle soglie, dei codici di errore ignorati, della chiave di
+  deduplicazione o della versione del dataset arriva ai dati di impianto senza riavvio, al
+  primo confine di finestra comune alla vecchia e alla nuova durata (al massimo 15 minuti dopo,
+  misurati sui timestamp delle letture, dopo il primo lotto ricevuto con le nuove impostazioni).
+  Le letture precedenti a quel confine mantengono le impostazioni della loro finestra.
 - **Un solo sito per server.** Ogni riga di feature riporta il `site_id` del server
   (`PLANT_SITE_ID`, `plant-01` come impostazione predefinita); un `site_id` inviato negli eventi
   non viene conservato.

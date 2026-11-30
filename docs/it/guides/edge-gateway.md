@@ -1,6 +1,6 @@
 ---
 source: guides/edge-gateway.md
-source_hash: 69875b55bed4
+source_hash: 7b50e2669290
 ---
 # Edge gateway
 
@@ -19,8 +19,8 @@ A ogni ciclo il gateway:
 3. scrive gli envelope in uno spool (buffer locale) SQLite;
 4. invia gli envelope dello spool a `POST /api/v1/ingest/batch` in lotti fino a 200 e li
    cancella dallo spool appena la piattaforma li ha accettati;
-5. ogni 30 secondi chiede a `GET /api/v1/edge/config` l'elenco delle connessioni e le
-   impostazioni gestite in [Connessioni di impianto](plant-connections.md).
+5. ogni 30 secondi (`EDGE_CONFIG_SYNC_SEC`) chiede a `GET /api/v1/edge/config` l'elenco delle
+   connessioni e le impostazioni gestite in [Connessioni di impianto](plant-connections.md).
 
 Legge soltanto: non scrive mai in un registro o in un nodo di un PLC.
 
@@ -44,7 +44,7 @@ gli instradamenti dell'host.
 | --- | --- | --- | --- | --- |
 | `modbus-tcp` | `pymodbus`, o un client integrato | TCP, predefinita 502 | Nessuna | Function code da 01 a 04. Niente Modbus RTU né linee seriali |
 | `opcua` | `asyncua` | `opc.tcp`, predefinita 4840 | Anonima, nome utente e password, certificato client X.509 (`Basic256Sha256`, `SignAndEncrypt`) | Letture periodiche dei nodi mappati, nessuna sottoscrizione |
-| `mqtt-sparkplug` | `paho-mqtt` | TCP 1883, oppure TLS su 8883 o con `EDGE_MQTT_TLS=true` | Nome utente e password, certificato della CA | Solo messaggi JSON: i messaggi Sparkplug B binari (protobuf) vengono scartati e contati |
+| `mqtt-sparkplug` (in console: **MQTT, messaggi JSON**) | `paho-mqtt` | TCP 1883, oppure TLS su 8883 o con `EDGE_MQTT_TLS=true` | Nome utente e password, certificato della CA | Solo messaggi JSON: i messaggi Sparkplug B binari (protobuf) vengono scartati e contati. Il valore del protocollo conserva il nome storico |
 | `http-rest-meter` | Libreria standard di Python | HTTP o HTTPS, qualsiasi porta | Token bearer | Lettura periodica in GET di un documento JSON |
 
 Non supportati: S7comm (S7-300, S7-400, S7-1200 senza OPC UA), EtherNet/IP CIP, PROFINET,
@@ -68,6 +68,41 @@ dall'envelope e compare nel log del ciclo come `invalid_values`; gli altri valor
 vengono conservati. Ogni envelope deve contenere `temp_c`, fra -50 e 250 °C, altrimenti la
 piattaforma lo mette in quarantena.
 
+## Stato macchina e codice di errore
+
+Il gateway non sa se una macchina è in marcia finché un tag non lo dice. Due destinazioni della
+mappatura riempiono campi dell'envelope invece di una misura:
+
+| Destinazione | Campo dell'envelope | Senza mappatura |
+| --- | --- | --- |
+| `state` | `state`: `IDLE`, `RUNNING`, `DEGRADED`, `FAULT` o `MAINTENANCE` | Il campo viene omesso: lo stato è sconosciuto e la lettura non conta nella disponibilità |
+| `error_code` | `error_code`, testo fino a 64 caratteri | `null` |
+
+Il valore grezzo del tag viene tradotto con la mappa dei valori della mappatura. Le chiavi sono
+valori esatti (`"1"`, `"M"`) o intervalli numerici inclusivi (`"10..19"`); le chiavi esatte
+vengono provate per prime. `1`, `1.0`, `"1"` e `true` corrispondono tutti alla chiave `"1"`.
+
+| Destinazione | Mappa dei valori | Valore assente dalla mappa |
+| --- | --- | --- |
+| `state` | I valori devono essere stati macchina. Senza mappa: `0` IDLE, `1` RUNNING, `2` FAULT, `3` DEGRADED, `4` MAINTENANCE | Un testo che è già il nome di uno stato (`running`, `FAULT`) viene usato così com'è; qualsiasi altro valore lascia lo stato sconosciuto e compare in `invalid_values` |
+| `error_code` | Facoltativa, per esempio `{"17": "E_DOOR_OPEN", "20..29": "E_DRIVE"}`. Un valore tradotto in testo vuoto significa nessun errore | Il valore grezzo viene inviato come testo; `0`, `false` e il testo vuoto significano nessun errore |
+
+Fattore di scala e unità non si usano per queste due destinazioni. Con lo stato `FAULT` il
+livello dell'envelope è `ERROR`; con `DEGRADED`, oppure con un codice di errore senza guasto, è
+`WARN`.
+
+Per esempio, una parola di stato del PLC nell'holding register 40010 e un numero di allarme nel
+40011:
+
+```json
+{ "sourceTag": "HR:40010", "targetMetric": "state", "scaleFactor": 1, "unit": "",
+  "valueMap": { "0": "IDLE", "1": "RUNNING", "2..9": "FAULT", "10": "MAINTENANCE" } },
+{ "sourceTag": "HR:40011", "targetMetric": "error_code", "scaleFactor": 1, "unit": "" }
+```
+
+Ogni envelope contiene anche `sample_interval_ms`, l'intervallo di lettura della connessione,
+che la piattaforma usa per valutare quanto sono completi i dati di una finestra temporale.
+
 ## Installare il gateway
 
 Non esiste un'immagine pubblicata del gateway: costruiscila dal repository su una macchina con
@@ -86,8 +121,10 @@ gunzip -c edge-gateway.tar.gz | docker load                              # host 
 
 Poi installa il bundle generato dalla console, come descritto in
 [Il primo PLC in Grafana](../getting-started/first-plc-to-grafana.md#installare-il-gateway):
-quattro file in una cartella, la chiave incollata in `EDGE_GATEWAY_TOKEN`, poi
-`./install-onprem.sh`. Per aggiornare, ricostruisci o carica la nuova immagine ed esegui
+quattro file in una cartella, la chiave incollata in `EDGE_GATEWAY_TOKEN` quando il file la
+richiede, poi `./install-onprem.sh`. Lo script crea la cartella `certs` per i certificati dei
+dispositivi e non avvia nulla finché `EDGE_GATEWAY_TOKEN` contiene ancora il segnaposto
+`<PASTE_ROTATED_TOKEN>`. Per aggiornare, ricostruisci o carica la nuova immagine ed esegui
 `docker compose -f docker-compose.onprem.yml up -d`; il volume dello spool viene conservato.
 
 Anche il kit di machine learning in `project_repo/machine-logs-ml-pipeline/deploy/on-premise`
@@ -102,6 +139,24 @@ e non invia nulla alla piattaforma. Vedi [Dataset](../data/datasets.md).
 | `EDGE_CONFIG_URL` | URL della configurazione, `.../api/v1/edge/config`. Vuota disattiva la sincronizzazione |
 | `EDGE_GATEWAY_TOKEN` | Chiave con lo scope `edge`, inviata come `Authorization: Bearer` in entrambe le chiamate |
 
+Il bundle scrive `EDGE_GATEWAY_TOKEN='<PASTE_ROTATED_TOKEN>'` ogni volta che la piattaforma
+impone l'autenticazione: sempre in produzione, con `API_ENFORCE_AUTH=true` o con l'opzione della
+console. Altrimenti omette la variabile e lo spiega in un commento; se in seguito attivi
+l'autenticazione, aggiungi la riga con una chiave e riavvia il gateway.
+
+Il bundle imposta sempre `EDGE_INGEST_URL`, quindi l'URL di acquisizione di un gateway
+installato non segue la console. Per indirizzare il gateway altrove, modifica la riga in
+`edge-gateway.env` sull'host del gateway, per esempio
+`EDGE_INGEST_URL='https://nuovo-host/api/v1/ingest/batch'`, poi applicala dalla cartella del
+bundle:
+
+```bash
+docker compose -f docker-compose.onprem.yml up -d
+```
+
+Se si sposta anche l'endpoint della configurazione, cambia allo stesso modo `EDGE_CONFIG_URL`.
+Togliendo la riga `EDGE_INGEST_URL` il gateway segue **Target API Batch Ingest** della console.
+
 L'elenco completo delle variabili del gateway è in [Configurazione](../reference/configuration.md).
 Il gateway non invia la propria chiave seguendo un redirect verso un altro host e rifiuta un
 redirect da HTTPS a HTTP.
@@ -114,9 +169,10 @@ fiducia predefinito, quindi deve contenere tutte le CA di cui il gateway deve fi
 ## Autenticazione e certificati
 
 Le credenziali dei dispositivi si impostano sull'host del gateway, come variabili d'ambiente in
-`edge-gateway.env`, e valgono per tutte le connessioni di quel gateway con lo stesso protocollo.
-Una connessione che dichiara una modalità senza le relative credenziali fallisce a ogni lettura
-con un errore esplicito; il gateway non ripiega mai sull'accesso anonimo.
+`edge-gateway.env` (il bundle le elenca commentate e indica quelle che servono a ciascuna delle
+sue connessioni). Una variabile vale per tutte le connessioni di quel gateway con lo stesso
+protocollo. Una connessione che dichiara una modalità senza le relative credenziali fallisce a
+ogni lettura con un errore esplicito; il gateway non ripiega mai sull'accesso anonimo.
 
 | Modalità | Variabili |
 | --- | --- |
@@ -125,9 +181,35 @@ con un errore esplicito; il gateway non ripiega mai sull'accesso anonimo.
 | MQTT | `EDGE_MQTT_USERNAME`, `EDGE_MQTT_PASSWORD`, `EDGE_MQTT_TLS`, `EDGE_MQTT_CA_CERT` |
 | Contatore HTTP | `EDGE_HTTP_METER_TOKEN`, `EDGE_HTTP_METER_ALLOW_PLAINTEXT_TOKEN` |
 
+Le modalità che un protocollo non supporta non vengono applicate: OPC UA in modalità
+`bearer-token` fallisce a ogni lettura; MQTT in modalità `x509-cert` o `bearer-token` si collega
+senza credenziali; un contatore HTTP invia credenziali solo in modalità `bearer-token`; Modbus
+TCP non ha autenticazione.
+
 OPC UA nelle modalità anonima e con nome utente usa la security policy None: il canale non è
 cifrato e l'identità del server non viene verificata. Usa X.509 quando la rete fra gateway e
 PLC non è fidata.
+
+### Credenziali per una sola connessione
+
+Quando dispositivi dello stesso gateway richiedono credenziali diverse, imposta la variabile per
+una sola connessione aggiungendo `__` e l'id della connessione in maiuscolo, con ogni carattere
+diverso da lettere e cifre sostituito da `_`. Per la connessione `conn-plc-line01`:
+
+```bash
+EDGE_OPCUA_USERNAME__CONN_PLC_LINE01='press01'
+EDGE_OPCUA_PASSWORD__CONN_PLC_LINE01='...'
+EDGE_OPCUA_SERVER_CERT_PATH__CONN_PLC_LINE01='/etc/edge-gateway/certs/press01-server.der'
+```
+
+Ogni variabile della tabella precedente si può sovrascrivere così. Per quella connessione vince
+il valore specifico; un valore specifico vuoto conta come non impostato e si applica la
+variabile generale del gateway. Due id che differiscono solo per questi caratteri (`conn-a` e
+`conn_a`) hanno lo stesso suffisso: dai alle connessioni id distinti. Dopo una modifica
+riavvia il gateway.
+
+Nel kit dei dataset (`project_repo/machine-logs-ml-pipeline/deploy/on-premise`) il gateway legge
+le variabili per connessione da `edge-credentials.env`, accanto al file compose.
 
 ### OPC UA con X.509 e pinning del certificato del server
 
@@ -139,10 +221,9 @@ quindi un dispositivo con un'altra chiave non può spacciarsi per il PLC.
    client fidati del server OPC UA del PLC (in TIA Portal di Siemens o nello strumento del
    costruttore).
 2. Esporta il certificato del server del PLC.
-3. Metti i tre file in una cartella `certs` accanto al bundle, leggibili dall'utente 10001.
-4. Monta la cartella: in `docker-compose.onprem.yml` aggiungi fra i volumi di `edge-gateway`
-   la riga `- ./certs:/etc/edge-gateway/certs:ro`.
-5. Imposta i percorsi in `edge-gateway.env`, per esempio:
+3. Metti i tre file nella cartella `certs` accanto al bundle, leggibili dall'utente 10001. Il
+   bundle la monta in sola lettura in `/etc/edge-gateway/certs`.
+4. Imposta i percorsi in `edge-gateway.env`, per esempio:
 
     ```bash
     EDGE_OPCUA_CERT_PATH='/etc/edge-gateway/certs/opcua-client.pem'
@@ -150,7 +231,7 @@ quindi un dispositivo con un'altra chiave non può spacciarsi per il PLC.
     EDGE_OPCUA_SERVER_CERT_PATH='/etc/edge-gateway/certs/opcua-server.der'
     ```
 
-6. Riavvia: `docker compose -f docker-compose.onprem.yml up -d`.
+5. Riavvia: `docker compose -f docker-compose.onprem.yml up -d`.
 
 Senza `EDGE_OPCUA_SERVER_CERT_PATH` la connessione fallisce, a meno che sia impostato
 `EDGE_OPCUA_ALLOW_UNPINNED_SERVER_CERT=true`: allora il gateway si fida di qualsiasi
@@ -170,21 +251,27 @@ TLS, `EDGE_HTTP_METER_ALLOW_PLAINTEXT_TOKEN=true` permette l'HTTP in chiaro.
 
 ## Sincronizzazione della configurazione
 
-Con `EDGE_CONFIG_URL` impostata, il gateway scarica la configurazione dalla piattaforma ogni 30
-secondi e la applica solo quando il suo hash è cambiato.
+Con `EDGE_CONFIG_URL` impostata, il gateway scarica la configurazione dalla piattaforma ogni
+`EDGE_CONFIG_SYNC_SEC` secondi (predefinito 30, minimo 5) e la applica solo quando il suo hash è
+cambiato.
 
 | Impostazione | Origine | Quando si applica |
 | --- | --- | --- |
 | Connessioni e mappatura dei tag | Console | Alla sincronizzazione successiva, senza riavvio |
 | Limite dello spool | Console (**Buffer Spool SQLite Offline**) | Alla sincronizzazione successiva; un limite più basso elimina le righe più vecchie alla scrittura successiva |
-| Intervallo di sincronizzazione | Documento della console (30 secondi) | Alla sincronizzazione successiva; sostituisce `EDGE_CONFIG_SYNC_SEC` |
+| Intervallo di sincronizzazione | `EDGE_CONFIG_SYNC_SEC` sull'host (predefinito 30 secondi) | Dopo un riavvio del gateway. La console non ha questa impostazione |
 | URL di acquisizione | Console (**Target API Batch Ingest**) | Alla sincronizzazione successiva, se non è fissato da `EDGE_INGEST_URL` |
 | Credenziali, chiave del gateway, file delle CA, `EDGE_MAX_FLUSH_SEC` | `edge-gateway.env` sull'host | Dopo un riavvio del gateway |
 
+Un valore impostato sull'host vince sulla console: `EDGE_INGEST_URL` (impostata dal bundle) e
+`EDGE_CONFIG_SYNC_SEC` (quando impostata) sono fisse. Un documento di configurazione che porta
+un altro valore per queste impostazioni, per esempio da una versione precedente della
+piattaforma, viene ignorato per quell'impostazione.
+
 Una modifica della console che il gateway non può applicare viene registrata una volta e
 compare in `settings_warnings` in ogni riga di log del ciclo finché non viene risolta. Succede
-quando l'URL di acquisizione è fissato, quando il nuovo URL ha uno schema non supportato o
-quando porterebbe la chiave da HTTPS a HTTP in chiaro.
+quando l'URL di acquisizione o l'intervallo di sincronizzazione sono fissati, quando il nuovo
+URL ha uno schema non supportato o quando porterebbe la chiave da HTTPS a HTTP in chiaro.
 
 L'ultima configurazione valida viene salvata nel volume dello spool. All'avvio il gateway usa
 quella copia, quindi continua a leggere anche quando la piattaforma non è raggiungibile. Una
@@ -268,7 +355,7 @@ Il bundle avvia `python -m edge_gateway.collector --config /etc/edge-gateway/con
 | --- | --- | --- |
 | `--config` | `/etc/edge-gateway/connections.json` | File locale delle connessioni, usato quando non c'è una configurazione salvata |
 | `--config-url` | `EDGE_CONFIG_URL` | URL della configurazione |
-| `--config-sync-sec` | `EDGE_CONFIG_SYNC_SEC`, 30 | Intervallo di sincronizzazione finché la console non ne imposta uno |
+| `--config-sync-sec` | `EDGE_CONFIG_SYNC_SEC`, 30 | Intervallo di sincronizzazione; se impostato qui o nella variabile resta fisso |
 | `--config-cache` | `/var/spool/edge-gateway/connections.cache.json` | Copia dell'ultima configurazione valida |
 | `--spool-db` | `EDGE_SPOOL_DB`, `/var/spool/edge-gateway/spool.db` | File dello spool |
 | `--ingest-url` | `EDGE_INGEST_URL` | URL di acquisizione; impostarlo lo rende fisso |

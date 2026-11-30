@@ -1,6 +1,6 @@
 ---
 source: data/datasets.md
-source_hash: 58864920f550
+source_hash: 749e6f35a6e3
 ---
 # Dataset
 
@@ -53,7 +53,9 @@ Parquet e le letture grezze:
 - il suo edge gateway scrive ogni lettura in file JSONL locali (non invia al server PLCLake);
 - il dataset builder li legge in modo incrementale ogni 30 secondi, mette in quarantena le righe
   non valide, calcola le stesse finestre (5 minuti, orizzonte dell'etichetta 1) e scrive
-  partizioni Parquet;
+  partizioni Parquet. Le letture senza stato macchina (nessuna voce `state` nella mappatura della
+  connessione) vengono conservate con lo stato vuoto: non contano come guasti, letture degradate
+  o cambi di stato;
 - carica le partizioni in un bucket compatibile S3 (Garage, `machine-ml-cold`) e scrive le righe
   in un proprio database PostgreSQL (`machine_logs`).
 
@@ -69,6 +71,9 @@ Si imposta con `BUILDER_PARTITION_LAYOUT` nel file `.env` del kit:
 | --- | --- | --- |
 | `domain/dt` (predefinito) | `domain=<dominio>/dt=<YYYY-MM-DD>/part-compacted-00000.parquet` | A ogni ciclo il kit compatta i lotti di una partizione in un solo file |
 | `dt/machine_id` | `dt=<YYYY-MM-DD>/machine_id=<id>/part-00000.parquet` | Un file per macchina e giorno, aggiornato a ogni ciclo |
+
+In entrambi i layout i valori di partizione (`domain`, `dt`, `machine_id`) stanno solo nei nomi
+delle cartelle, non dentro i file: chi legge li ricostruisce dal percorso.
 
 I file sono scritti con compressione ZSTD (`BUILDER_PARQUET_COMPRESSION`: `zstd`, `snappy` o
 `gzip`) in `/var/log/machines/ml_dataset` nel container del builder e caricati sotto il prefisso
@@ -89,7 +94,8 @@ docker cp plant-dataset-builder:/var/log/machines/ml_dataset ./ml_dataset
 
 ## Caricare i dati
 
-DuckDB legge entrambi i layout e riporta le cartelle di partizione a colonne:
+DuckDB e pandas leggono entrambi i layout e riportano le cartelle di partizione a colonne. Con
+DuckDB:
 
 ```python
 import duckdb
@@ -101,17 +107,21 @@ features = duckdb.sql("""
 """).df()
 ```
 
-Con il solo pandas (motore pyarrow) si legge il layout `dt/machine_id` o un'esportazione CSV:
+Con pandas (motore pyarrow), la cartella del dataset o un'esportazione CSV:
 
 ```python
 import pandas as pd
 
-features = pd.read_parquet("ml_dataset")          # layout dt/machine_id
+features = pd.read_parquet("ml_dataset")          # entrambi i layout
 features = pd.read_csv("features.csv", parse_dates=["window_start"])
 ```
 
-Per il layout compattato `domain/dt` usare DuckDB: i file compattati contengono anche le colonne
-`domain` e `dt`, che pandas rifiuta di unire alle cartelle di partizione con lo stesso nome.
+Le colonne di partizione tornano come categorie; se serve testo semplice convertile, per esempio
+`features["dt"] = features["dt"].astype(str)`.
+
+I file compattati scritti dalle versioni precedenti contengono anche le colonne `domain` e `dt`,
+che pandas rifiuta di unire alle cartelle con lo stesso nome. Il builder riscrive un file del
+genere al ciclo di compattazione successivo; fino ad allora leggi la cartella con DuckDB.
 
 Dividere i dati di addestramento e di test per tempo (per esempio per `dt`), non a caso: finestre
 consecutive della stessa macchina sono fortemente correlate.

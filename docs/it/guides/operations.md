@@ -1,11 +1,11 @@
 ---
 source: guides/operations.md
-source_hash: ff7bfd30610b
+source_hash: 575e274bd348
 ---
 # Gestione operativa
 
 La conduzione quotidiana di un'installazione PLCLake: controlli di salute, log, monitoraggio,
-backup e ripristino, rotazione delle password e aggiornamenti. I comandi presuppongono lo
+backup e ripristino, reimpostazione e rotazione delle password e aggiornamenti. I comandi presuppongono lo
 [stack on-premise](deploy-on-premise.md) e si eseguono in `deploy/onprem`; le differenze per
 le altre installazioni sono indicate.
 
@@ -45,9 +45,10 @@ Su Kubernetes usa `kubectl logs deployment/plclake`. I log dell'edge gateway son
 ## Monitoraggio
 
 `/metrics` (anche `/api/v1/metrics`) espone le metriche Prometheus. In produzione richiede una
-credenziale inviata come `Authorization: Bearer`: una chiave macchina o una chiave d'ambiente
-di qualsiasi scope, una sessione della console, o un token API personale con lo scope `read` o
-`admin`. Altrimenti risponde 401. `METRICS_AUTH_REQUIRED=false` disattiva il controllo; fallo
+credenziale inviata come `Authorization: Bearer`: qualsiasi credenziale valida `read`, `edge` o
+`admin`, cioè una chiave macchina o d'ambiente, una sessione della console, o un token API
+personale nei limiti del ruolo attuale del proprietario. Altrimenti risponde 401 (403 per un
+token senza uno scope utilizzabile). `METRICS_AUTH_REQUIRED=false` disattiva il controllo; fallo
 solo quando nessuno tranne il sistema di raccolta può raggiungere l'endpoint.
 
 I nomi delle metriche sono generati in [Osservabilità](../reference/observability.md). Alcune
@@ -121,6 +122,57 @@ Per ripristinare su un nuovo host: copia `deploy/onprem` e la cartella di backup
 `cp <backup>/env .env`, `docker compose up -d`, poi
 `./restore.sh <backup> --with-state --with-caddy`. Ogni tanto ripristina un backup su un host di
 prova: un backup mai ripristinato non è verificato.
+
+## Reimpostare una password dal server
+
+Se nessun amministratore riesce ad accedere, reimposta una password con il comando
+`admin-reset-password`. Il comando lavora sullo stesso archivio del server (PostgreSQL quando
+`DATABASE_URL` è impostata, altrimenti la cartella `.state`), imposta una nuova password per
+l'account con l'email indicata, riattiva l'account se era disabilitato e registra nel registro
+audit una voce `user.password_reset` con l'attore `cli:admin-reset`. I token API personali
+revocati quando l'account è stato disabilitato restano revocati.
+
+Per impostazione predefinita il comando genera una password di 24 caratteri e la stampa una sola
+volta: conservala, poi cambiala dalla console se ne preferisci una tua. Con `--stdin` legge la
+password dalla prima riga dello standard input (almeno 12 caratteri) e non stampa nulla di
+segreto.
+
+Il server tiene account e sessioni in memoria: vede la nuova password solo dopo un riavvio, ed è
+il riavvio a chiudere le sessioni aperte dell'account. Con Compose ferma prima l'app, così non
+può sovrascrivere la reimpostazione con la propria copia degli account:
+
+```bash
+docker compose stop plclake
+docker compose run --rm plclake node dist-server/admin-reset-password.mjs --email admin@plant.local
+docker compose start plclake
+```
+
+Per scegliere la password, passala sullo standard input (`-T` evita di assegnare un terminale):
+
+```bash
+printf '%s\n' "$NEW_PASSWORD" | docker compose run --rm -T plclake \
+  node dist-server/admin-reset-password.mjs --email admin@plant.local --stdin
+```
+
+Nello stack di valutazione il servizio si chiama `app` invece di `plclake`.
+
+Su Kubernetes esegui il comando nel pod in funzione e riavvia subito dopo il deployment:
+
+```bash
+kubectl -n plclake-prod exec deployment/plclake -- \
+  node dist-server/admin-reset-password.mjs --email admin@plant.local
+kubectl -n plclake-prod rollout restart deployment/plclake
+```
+
+Fra i due comandi il vecchio pod accetta ancora la vecchia password, e l'accesso di un qualsiasi
+utente in quel momento può salvare la sua copia degli account sopra la reimpostazione. Se dopo il
+riavvio la nuova password viene rifiutata, ripeti entrambi i comandi.
+
+Da una copia dei sorgenti (sviluppo), `npm run admin:reset-password -- --email <email>` esegue lo
+stesso comando. Codici di uscita: 0 eseguito, 1 nessun account con quell'email, 2 argomenti
+errati o password troppo corta, 3 archivio non raggiungibile o altro errore. Il comando richiede
+l'accesso alla shell dell'host o del container: chi lo ha può prendere il controllo di qualsiasi
+account, come con l'accesso a `.env`.
 
 ## Ruotare la password del database
 
@@ -205,6 +257,13 @@ La versione corrente cambia comportamenti che un aggiornamento può notare:
   può più modificare connessioni, catalogo o configurazione dei job, né gestire utenti e token
   attraverso l'API. Rivedi prima **Ruoli e Permessi**.
 - I token API personali seguono il ruolo attuale del loro proprietario.
+- Il registro audit richiede la vista **Registro Audit** del ruolo (per i token personali, del
+  ruolo del proprietario); le chiavi macchina `read` ed `edge`, strumenti BI compresi, non
+  possono più leggerlo.
+- `canManageUsers` non può più essere concesso a operator o viewer; un permesso salvato viene
+  rimosso all'avvio, con l'evento di log `auth.role_matrix_sanitized`.
+- `/metrics` accetta qualsiasi credenziale valida `read`, `edge` o `admin`, compresi i token
+  personali con il solo scope `edge`.
 - `/metrics` richiede una credenziale in produzione. On-premise: metti un token di lettura in
   `secrets/metrics_token`; Helm: aggiungi `API_READ_TOKEN` al Secret.
 - SMTP con STARTTLS verifica il certificato del server di posta; per un server interno con

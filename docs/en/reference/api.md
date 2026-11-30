@@ -155,7 +155,7 @@ group. `GET /api/v1/metrics` shows no scope because its protection depends on
 | GET | `/api/v1/users` | `admin` | `canManageUsers` |  | List RBAC operator accounts (scope: admin) |
 | POST | `/api/v1/users` | `admin` | `canManageUsers` |  | Create a new RBAC user (admin / operator / viewer) (scope: admin) |
 | PATCH | `/api/v1/users/{id}` | `admin` | `canManageUsers` |  | Update the role, status, name or password of a user (scope: admin) |
-| GET | `/api/v1/audit/logs` | `read` |  |  | Query the audit log (JSON or CSV) (scope: read) |
+| GET | `/api/v1/audit/logs` | `read` | `view:audit` |  | Query the audit log (JSON or CSV) (scope: read) |
 | GET | `/api/v1/roles/permissions` | `read` |  |  | Get the configurable role permissions matrix (menu views & capabilities per role) (scope: read) |
 | PUT | `/api/v1/roles/permissions` | `admin` | `canManageUsers` |  | Update the role permissions matrix for operator and viewer roles (admin stays locked to full access) (scope: admin) |
 | GET | `/api/v1/tokens` | `admin` | `canManageUsers` |  | List managed API keys and usage telemetry (secrets never returned) (scope: admin) |

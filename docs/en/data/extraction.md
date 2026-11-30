@@ -29,16 +29,20 @@ export PLCLAKE_READ_KEY="<a key with the read scope>"
 
 ## Daily KPIs
 
-`GET /api/v1/ba/kpi` returns one row per machine and day from `vw_ba_controllo_gestione_daily`.
+`GET /api/v1/ba/kpi` returns one row per machine and day from `vw_ba_controllo_gestione_daily`:
+plant data only, never simulation runs.
 
 | Query parameter | Effect |
 | --- | --- |
 | `fromDate`, `toDate` | Date range, `YYYY-MM-DD` (UTC days, inclusive) |
 | `domain` | `manufacturing`, `gas-metering` or `power-generation` |
 | `machineType` | A catalog type id |
+| `lineId`, `machineId` | One production line, one machine |
+| `limit`, `offset` | Paging: rows per call (1 to 5000, default 500) and rows to skip (default 0) |
 | `fields` | Comma-separated list of columns to return |
 | `format` | `json` (default) or `csv` |
 | `source` | `auto` (default), `postgres` or `live` |
+| `includeSimulated` | `true` adds the rows of simulation runs, marked `is_simulated`; for tests only |
 
 ```bash
 # JSON, one month, three columns
@@ -51,19 +55,20 @@ curl -sS "$PLCLAKE_URL/api/v1/ba/kpi?format=csv&fromDate=2026-11-01&toDate=2026-
 ```
 
 The JSON response carries `dataSource` (`postgres` or `live-snapshot`), `datasetVersion`, the
-applied `filters`, `rowCount` and `rows`. The columns are described in the
+applied `filters`, `pagination` (`limit`, `offset`, `hasMore`, `nextOffset`), `rowCount` and
+`rows`. `availability_oee_pct` is null for a day without readings with a known machine state
+(see [the telemetry envelope](../concepts/telemetry-envelope.md#unknown-state)). The columns are described in the
 [dataset schema](../reference/dataset-schema.md).
 
 ### Limits and paging
 
-- At most **500 rows** per call from PostgreSQL, newest day first. There is no offset parameter:
-  to read a longer period, call the endpoint once per date range (for example one call per
-  week), or use SQL.
-- There is no filter by line or machine on this endpoint; filter by `domain` or `machineType`,
-  or use SQL.
-- With `source=auto`, when PostgreSQL returns no rows for the filters, the endpoint answers from
-  the live run in memory instead (`dataSource: live-snapshot`). Use `source=postgres` in scheduled
-  extractions, so an empty period stays empty.
+- 500 rows per call by default, at most 5000 with `limit`; rows come newest day first, then by
+  machine. Read the next page with `offset=<nextOffset>` until `hasMore` is `false` (in CSV the
+  `X-Has-More` response header carries the same information).
+- With PostgreSQL configured, `source=auto` answers from PostgreSQL only: a period without data
+  gives an empty answer, and a failed query answers `503`. The in-memory data of the server
+  (`dataSource: live-snapshot`) is used only when no database is configured, or with
+  `source=live`; it covers the windows still in memory, not the full history.
 
 ### CSV export
 
@@ -75,14 +80,17 @@ formula. Numbers, including negative ones, are written as numbers.
 ## Live data
 
 ```bash
-# Snapshot of the current run
+# Snapshot of the run shown in the console
 curl -sS "$PLCLAKE_URL/api/v1/pipeline/runs/latest" -H "X-API-Key: $PLCLAKE_READ_KEY"
 
 # Stream of snapshots (server-sent events), one per update
 curl -N "$PLCLAKE_URL/api/v1/pipeline/runs/<runId>/stream" -H "X-API-Key: $PLCLAKE_READ_KEY"
 ```
 
-The snapshot holds the counters of the run and, in memory only, the last 180 readings
+Plant data is aggregated by one long-lived ingest run (`runKind: ingest`); simulations run
+separately (`runKind: simulation`) and never receive plant data. `runs/latest` returns the
+simulation while one is running or paused, otherwise the ingest run. The snapshot holds the
+counters of the run and, in memory only, the last 180 readings
 (`recentLogs`), the last 200 quarantined records (`quarantineRecords`) and the newest 360
 feature windows (`features`). It is meant for monitoring, not for history. The server accepts
 at most 50 open streams; beyond that it answers 503 with `Retry-After`.
@@ -102,8 +110,10 @@ PLCLake creates its tables and views in PostgreSQL at startup:
 | `vw_ba_plant_cost_kpi` | One row per month, domain and line | Monthly summaries |
 
 Columns and their meaning are in the [dataset schema](../reference/dataset-schema.md).
-`availability_oee_pct` is the availability factor only (time not in fault over monitored time),
-not a full OEE.
+`availability_oee_pct` is the availability factor only (time not in fault over the monitored time
+with a known machine state), not a full OEE. Rows of simulation runs stay in
+`ml_machine_features` with `is_simulated = true`; the views leave them out, and filter them out
+yourself when you query the table (`WHERE NOT is_simulated`).
 
 ```sql
 -- Last 30 days, per machine

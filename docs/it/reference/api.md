@@ -160,7 +160,7 @@ uno scope perché la sua protezione dipende da `METRICS_AUTH_REQUIRED` (vedi
 | GET | `/api/v1/users` | `admin` | `canManageUsers` |  | Elenca gli account operatori RBAC (scope: admin) |
 | POST | `/api/v1/users` | `admin` | `canManageUsers` |  | Crea un nuovo utente RBAC (admin / operator / viewer) (scope: admin) |
 | PATCH | `/api/v1/users/{id}` | `admin` | `canManageUsers` |  | Aggiorna ruolo, stato, nome o password di un utente (scope: admin) |
-| GET | `/api/v1/audit/logs` | `read` |  |  | Interroga il registro di audit (JSON o CSV) (scope: read) |
+| GET | `/api/v1/audit/logs` | `read` | `view:audit` |  | Interroga il registro di audit (JSON o CSV) (scope: read) |
 | GET | `/api/v1/roles/permissions` | `read` |  |  | Ottiene la matrice dei permessi dei ruoli configurabile (viste di menu e capacità per ruolo) (scope: read) |
 | PUT | `/api/v1/roles/permissions` | `admin` | `canManageUsers` |  | Aggiorna la matrice dei permessi per i ruoli operator e viewer (admin resta bloccato su accesso completo) (scope: admin) |
 | GET | `/api/v1/tokens` | `admin` | `canManageUsers` |  | Elenca le chiavi API gestite e la telemetria d'uso (segreti mai restituiti) (scope: admin) |

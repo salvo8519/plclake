@@ -112,12 +112,14 @@ the matrix in **Roles & Permissions**. The permissions of each operation are lis
 **Symptom.** The gateway log shows `Ingest returned HTTP 401` (or 403) and `Config auto-sync
 skipped`; `remaining_spool` grows. The readings are kept in the spool.
 
-**Cause.** 401: `EDGE_GATEWAY_TOKEN` is empty, mistyped, expired or revoked, or a machine key
-was rotated after the gateway was installed. 403: the key has no `edge` scope.
+**Cause.** 401: `EDGE_GATEWAY_TOKEN` is missing, mistyped, expired or revoked, or a machine key
+was rotated after the gateway was installed. The variable is missing when the bundle was
+generated while the platform did not require a key and authentication was enabled afterwards
+(for example by moving the platform to production). 403: the key has no `edge` scope.
 
-**Fix.** Put a valid key with the `edge` scope in `edge-gateway.env` and restart the gateway
-with `docker compose -f docker-compose.onprem.yml up -d`. The spooled readings are then
-delivered.
+**Fix.** Put a valid key with the `edge` scope in `edge-gateway.env`
+(`EDGE_GATEWAY_TOKEN='...'`) and restart the gateway with
+`docker compose -f docker-compose.onprem.yml up -d`. The spooled readings are then delivered.
 
 ### The edge gateway cannot reach the platform
 
@@ -128,9 +130,11 @@ firewall blocks the port, or the platform certificate is not trusted
 (`CERTIFICATE_VERIFY_FAILED`). A 404 means the path is wrong: it must end in
 `/api/v1/ingest/batch`.
 
-**Fix.** From the gateway host, `curl -fsS <platform>/api/v1/health` must work. Correct
-**Batch Ingest API Target** in the console, or `EDGE_INGEST_URL` in `edge-gateway.env` when it
-is pinned. For an internal CA, set `SSL_CERT_FILE` (see
+**Fix.** From the gateway host, `curl -fsS <platform>/api/v1/health` must work. A gateway
+installed from the bundle has the URL pinned: correct `EDGE_INGEST_URL` (and `EDGE_CONFIG_URL`)
+in `edge-gateway.env` on the gateway host, then run
+`docker compose -f docker-compose.onprem.yml up -d`. Without the pin, correct **Batch Ingest
+API Target** in the console. For an internal CA, set `SSL_CERT_FILE` (see
 [Edge gateway](edge-gateway.md#platform-address-and-gateway-key)). The unversioned path
 `/api/ingest/batch` still works but is deprecated, with an end date of 31 December 2026.
 
@@ -138,12 +142,14 @@ is pinned. For an internal CA, set `SSL_CERT_FILE` (see
 
 **Cause.** A console setting was not applied by the gateway. The most common:
 `ingest_api_url ... ignored: the ingest URL is pinned locally by --ingest-url/EDGE_INGEST_URL`.
-The bundle sets `EDGE_INGEST_URL`, so the gateway keeps that URL. Other warnings report an
-unsupported URL scheme, a change from HTTPS to plain HTTP (refused, to protect the key) or an
-invalid value.
+The bundle sets `EDGE_INGEST_URL`, so the gateway keeps that URL. `sync_interval_sec ...
+ignored: the sync interval is pinned locally` appears when `EDGE_CONFIG_SYNC_SEC` is set and
+the configuration document carries another interval. Other warnings report an unsupported URL
+scheme, a change from HTTPS to plain HTTP (refused, to protect the key) or an invalid value.
 
-**Fix.** Remove `EDGE_INGEST_URL` from `edge-gateway.env` and restart the gateway to follow the
-console, or set the same URL in both places.
+**Fix.** To move the gateway to the new URL, write it in `EDGE_INGEST_URL` in
+`edge-gateway.env` and run `docker compose -f docker-compose.onprem.yml up -d`. To follow the
+console instead, remove the line and run the same command.
 
 ### Readings are quarantined
 
@@ -156,8 +162,19 @@ console, or set the same URL in both places.
 | --- | --- | --- |
 | `invalid_or_out_of_range_temp` | The reading has no `temp_c`, or it is outside -50 to 250 °C | Bind a temperature of the device to `temp_c` and check its scale factor |
 | `timestamp_in_future` | The event time is more than 5 minutes ahead of the server clock | Synchronise the clocks of gateway, devices and server (NTP) |
-| `missing_or_invalid_envelope` | Machine id, timestamp or state missing or invalid | Check the connection; this should not happen with the gateway |
+| `missing_or_invalid_envelope` | Machine id or timestamp missing, or a state that is not a machine state | Check the connection; this should not happen with the gateway |
 | `invalid_primary_metric` | The primary measure of the machine type is negative or not a number | Check the binding and scale of the primary measure |
+
+### Availability shows no data, or the state is unknown
+
+**Symptom.** Readings arrive, but availability and fault figures stay empty for the machine; or
+`invalid_values` in the gateway log shows `no state mapped to value ...; state left unknown`.
+
+**Cause.** The gateway sends a machine state only when a tag provides it. The connection has no
+binding with the target `state`, or the value read is not in its value map.
+
+**Fix.** Add or correct the `state` binding of the connection and its value map, see
+[Machine state and error code](edge-gateway.md#machine-state-and-error-code).
 
 ### Readings are moved to dead letters
 
@@ -193,7 +210,7 @@ are expected, raise **Offline SQLite Spool Buffer** in the console (256, 1024 or
 
 | Message | Cause and fix |
 | --- | --- |
-| `auth_mode x509-cert requires EDGE_OPCUA_CERT_PATH and EDGE_OPCUA_KEY_PATH` | Set the client certificate and key and mount them into the container |
+| `auth_mode x509-cert requires EDGE_OPCUA_CERT_PATH and EDGE_OPCUA_KEY_PATH` | Put the client certificate and key in the `certs` directory of the bundle and set both paths, gateway-wide or for this connection only ([per-connection credentials](edge-gateway.md#credentials-for-one-connection)) |
 | `auth_mode x509-cert requires EDGE_OPCUA_SERVER_CERT_PATH ...` | Export the PLC server certificate and set its path, so that the gateway can pin it |
 | `secure connect failed with the pinned server certificate ...` | The PLC presents another certificate (renewed, or another device answers), or it is unreachable. Export the current certificate and replace the file |
 | `auth_mode username-password requires EDGE_OPCUA_USERNAME` | Set the user name and password in `edge-gateway.env` |
