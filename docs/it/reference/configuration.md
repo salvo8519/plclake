@@ -139,6 +139,7 @@ Ogni impianto può allineare queste regole alla propria politica di sicurezza. U
 | `PLANT_SITE_ID` | `plant-01` | Identificativo del sito scritto nei log, nelle metriche, nelle sonde di salute e nelle righe di feature simulate (predefinito plant-01, al massimo 64 caratteri). |
 | `LOG_LEVEL` | `info` | Livello minimo dei log JSON: debug, info, warn o error (predefinito info, usato anche per qualsiasi altro valore). |
 | `METRICS_AUTH_REQUIRED` | (commentata) | true: /metrics richiede una credenziale read, edge o admin (Bearer o X-API-Key); false: /metrics è aperto; non impostata: la credenziale è richiesta solo con NODE_ENV=production. |
+| `AUDIT_RETENTION_DAYS` | `0` (commentata) | Giorni di conservazione di una voce di audit, da 0 a 3650; le voci più vecchie vengono cancellate all'avvio e poi ogni ora, e ogni cancellazione viene a sua volta registrata; 0 conserva tutte le voci (predefinito 0). Allinearlo alla politica di conservazione dei registri dell'impianto prima di impostarlo. |
 
 **Reti di impianto offline**
 

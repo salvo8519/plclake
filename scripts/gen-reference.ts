@@ -458,6 +458,8 @@ function metricFamilies(): MetricFamily[] {
   registry.recordHttpRequest('GET', '/api/v1/health', 200, 1);
   registry.recordAlertDelivery('email', 'sent');
   registry.recordIngestionBatch(1, 1);
+  registry.recordPersistenceFailure('audit_log');
+  registry.setAuditLogEntries(1);
   const text = registry.renderPrometheusText({
     dbConnected: true,
     activeConnectionsCount: 1,

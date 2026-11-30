@@ -17,6 +17,8 @@ export interface SecurityPolicy {
   loginFreeAttempts: number;
   /** Longest wait imposed between login attempts on one account, in seconds. */
   loginMaxDelaySec: number;
+  /** Days an audit entry is kept in PostgreSQL (0 = forever). */
+  auditRetentionDays: number;
   /** Text shown on the sign-in page (system use notification); empty = none. */
   loginNotice: string;
   /** Optional functions switched off with PLCLAKE_DISABLED_FEATURES (least functionality). */
@@ -51,6 +53,7 @@ const INTEGER_SETTINGS: readonly IntegerSetting[] = [
   },
   { env: 'AUTH_LOGIN_FREE_ATTEMPTS', key: 'loginFreeAttempts', defaultValue: 5, min: 1, max: 50 },
   { env: 'AUTH_LOGIN_MAX_DELAY_SEC', key: 'loginMaxDelaySec', defaultValue: 900, min: 1, max: 86_400 },
+  { env: 'AUDIT_RETENTION_DAYS', key: 'auditRetentionDays', defaultValue: 0, min: 0, max: 3650 },
 ];
 
 export const MAX_LOGIN_NOTICE_LENGTH = 2000;

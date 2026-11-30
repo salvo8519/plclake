@@ -240,3 +240,48 @@ describe('Functions switched off by the plant (CR 7.7)', () => {
     expect(catalog.status).toBe(200);
   });
 });
+
+describe('Audit retention (CR 2.9)', () => {
+  it('deletes entries older than AUDIT_RETENTION_DAYS at start, records the purge and counts the rest', async () => {
+    const { AuthAuditManager } = await import('../src/authAudit.ts');
+    const { metricsRegistry } = await import('../src/observability.ts');
+    const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'plclake-audit-retention-'));
+    const day = 24 * 60 * 60 * 1000;
+    const entry = (id: string, ageDays: number) => ({
+      id,
+      timestamp: new Date(Date.now() - ageDays * day).toISOString(),
+      actor: 'admin@plant.local',
+      actorRole: 'admin',
+      action: 'TEST',
+      resource: '/test',
+      status: 'ok',
+      requestId: id,
+      details: {},
+    });
+    await fs.mkdir(path.join(rootDir, '.state'), { recursive: true });
+    await fs.writeFile(
+      path.join(rootDir, '.state', 'audit-log.json'),
+      JSON.stringify([entry('recent', 1), entry('old-1', 40), entry('old-2', 400)])
+    );
+    const policy = { ...resolveSecurityPolicy({ AUDIT_RETENTION_DAYS: '30' }).policy };
+    const manager = new AuthAuditManager(rootDir, undefined, policy);
+    await manager.init();
+    await manager.flush();
+    const logs = await manager.queryAuditLogs({ limit: 50 });
+    const ids = logs.map((e) => e.requestId);
+    expect(ids).toContain('recent');
+    expect(ids).not.toContain('old-1');
+    expect(ids).not.toContain('old-2');
+    const purge = logs.find((e) => e.action === 'audit.retention_purge');
+    expect(purge?.details).toMatchObject({ deleted: 2, retentionDays: 30 });
+    const metrics = metricsRegistry.renderPrometheusText({
+      dbConnected: false,
+      activeConnectionsCount: 0,
+      featureRowsStored: 0,
+      plantFaultWindows: 0,
+      plantOeeAvailabilityPct: null,
+    });
+    expect(metrics).toMatch(/telemetry_audit_log_entries\{[^}]*\} \d+/);
+    await fs.rm(rootDir, { recursive: true, force: true });
+  });
+});

@@ -358,6 +358,7 @@ export class AuthAuditManager {
     this.masterKey = await resolveSecretsMasterKey(this.rootDir);
     await this.loadUsers();
     await this.loadAuditLogs();
+    await this.maintainAuditLog();
     await this.loadRolePermissions();
     await this.loadApiTokens();
 
@@ -1016,6 +1017,50 @@ export class AuthAuditManager {
     }
   }
 
+  private lastAuditMaintenanceMs = 0;
+
+  /**
+   * Applies AUDIT_RETENTION_DAYS and refreshes the telemetry_audit_log_entries gauge. Runs at start
+   * and then at most once an hour, when a new entry is written. A purge is itself recorded.
+   */
+  private async maintainAuditLog(): Promise<void> {
+    this.lastAuditMaintenanceMs = Date.now();
+    const days = this.policy.auditRetentionDays;
+    try {
+      let deleted = 0;
+      if (days > 0) {
+        const cutoffMs = Date.now() - days * 24 * 60 * 60 * 1000;
+        const before = this.auditLogs.length;
+        this.auditLogs = this.auditLogs.filter((e) => Date.parse(e.timestamp) >= cutoffMs);
+        deleted = await (this.dbStore?.pruneAuditLog(days) ?? Promise.resolve(0));
+        if (this.auditLogs.length !== before) await this.persistAuditLogs();
+        deleted = Math.max(deleted, before - this.auditLogs.length);
+      }
+      metricsRegistry.setAuditLogEntries((await this.dbStore?.countAuditLog()) ?? this.auditLogs.length);
+      if (deleted > 0) {
+        logger.info('security', 'Audit entries older than the retention period deleted', {
+          event: 'audit.retention_purge',
+          deleted,
+          retentionDays: days,
+        });
+        await this.writeAuditEntry({
+          actor: 'system:audit-retention',
+          actorRole: 'system',
+          action: 'audit.retention_purge',
+          resource: 'audit_log',
+          status: 'ok',
+          requestId: 'audit-retention',
+          details: { deleted, retentionDays: days },
+        });
+      }
+    } catch (err) {
+      metricsRegistry.recordPersistenceFailure('audit_retention');
+      logger.error('database', 'Audit log maintenance failed', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
   recordAudit(entry: Omit<AuditLogEntry, 'id' | 'timestamp'>): Promise<AuditLogEntry> {
     return this.track(this.writeAuditEntry(entry));
   }
@@ -1049,6 +1094,9 @@ export class AuthAuditManager {
       }
     }
     await this.persistAuditLogs();
+    if (Date.now() - this.lastAuditMaintenanceMs >= 60 * 60 * 1000) {
+      void this.track(this.maintainAuditLog());
+    }
     return fullEntry;
   }
 

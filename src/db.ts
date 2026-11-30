@@ -815,6 +815,23 @@ export class DatabaseStore {
     );
   }
 
+  /** Deletes audit entries older than `retentionDays` (0 keeps everything). Returns rows deleted. */
+  async pruneAuditLog(retentionDays: number): Promise<number> {
+    if (!this.isPostgresActive() || retentionDays <= 0) return 0;
+    const res = await this.pool!.query(
+      `DELETE FROM audit_log WHERE timestamp < NOW() - make_interval(days => $1)`,
+      [retentionDays]
+    );
+    return res?.rowCount ?? 0;
+  }
+
+  /** Number of stored audit entries, or null without PostgreSQL. */
+  async countAuditLog(): Promise<number | null> {
+    if (!this.isPostgresActive()) return null;
+    const res = await this.pool!.query<{ total: string }>('SELECT COUNT(*)::TEXT AS total FROM audit_log');
+    return Number(res.rows[0]?.total ?? 0);
+  }
+
   async queryAuditLogs(filter?: {
     action?: string;
     actor?: string;

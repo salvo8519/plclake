@@ -134,6 +134,7 @@ Each plant can align these rules with its own security policy. A value outside i
 | `PLANT_SITE_ID` | `plant-01` | Site identifier written in logs, metrics, health probes and simulated feature rows (default plant-01, at most 64 characters). |
 | `LOG_LEVEL` | `info` | Minimum level of the JSON logs: debug, info, warn or error (default info, also used for any other value). |
 | `METRICS_AUTH_REQUIRED` | (commented out) | true: /metrics requires a read, edge or admin credential (Bearer or X-API-Key); false: /metrics is open; unset: a credential is required only with NODE_ENV=production. |
+| `AUDIT_RETENTION_DAYS` | `0` (commented out) | Days an audit entry is kept, from 0 to 3650; older entries are deleted at start and then hourly, and each purge is itself recorded; 0 keeps every entry (default 0). Align it with the plant's record-keeping policy before setting it. |
 
 **Offline plant networks**
 

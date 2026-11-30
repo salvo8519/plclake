@@ -31,6 +31,7 @@ export class PlatformMetricsRegistry {
   private eventsQuarantinedTotal = 0;
   private alertsDispatched = new Map<string, { channel: string; status: string; count: number }>();
   private persistenceFailures = new Map<string, number>();
+  private auditLogEntries: number | null = null;
 
   recordHttpRequest(method: string, route: string, statusCode: number, durationMs: number): void {
     const statusClass = `${Math.floor(statusCode / 100)}xx`;
@@ -67,6 +68,11 @@ export class PlatformMetricsRegistry {
   recordIngestionBatch(accepted: number, quarantined: number): void {
     if (accepted > 0) this.eventsIngestedTotal += accepted;
     if (quarantined > 0) this.eventsQuarantinedTotal += quarantined;
+  }
+
+  /** Stored audit entries, refreshed by the audit maintenance (null: not known yet). */
+  setAuditLogEntries(count: number | null): void {
+    this.auditLogEntries = count;
   }
 
   /** A durable write that failed (audit log, users, role matrix): the data may be lost. */
@@ -146,8 +152,16 @@ export class PlatformMetricsRegistry {
       `telemetry_events_quarantined_total${formatLabels({ site_id: siteId })} ${this.eventsQuarantinedTotal}`
     );
 
+    if (this.auditLogEntries !== null) {
+      lines.push(
+        '# HELP telemetry_audit_log_entries Audit entries stored (PostgreSQL table, or the local file without a database), refreshed at most hourly'
+      );
+      lines.push('# TYPE telemetry_audit_log_entries gauge');
+      lines.push(`telemetry_audit_log_entries${formatLabels({ site_id: siteId })} ${this.auditLogEntries}`);
+    }
+
     lines.push(
-      '# HELP telemetry_persistence_failures_total Durable writes that failed by store (audit_log, auth_users, role_permissions); the data may be missing from the database'
+      '# HELP telemetry_persistence_failures_total Durable writes that failed by store (audit_log, audit_retention, auth_users, role_permissions); the data may be missing from the database'
     );
     lines.push('# TYPE telemetry_persistence_failures_total counter');
     for (const [store, count] of this.persistenceFailures) {
