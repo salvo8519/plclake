@@ -1,68 +1,83 @@
 import type { Router } from 'express';
-import { projectRowFields } from '../../apiSchemas.ts';
+import { BaKpiQuerySchema, formatZodIssues, projectRowFields } from '../../apiSchemas.ts';
+import { BA_KPI_DEFAULT_LIMIT } from '../../db.ts';
 import { sanitizeCsvCell } from '../../utils/persistence.ts';
+import { getRequestContext, logInternalError } from '../requestInput.ts';
 import type { HttpContext } from '../context.ts';
+
+const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Business analytics: controllo di gestione KPIs (JSON and formula-safe CSV) for Power BI and Grafana. */
 export function registerAnalyticsRoutes(apiRouter: Router, ctx: HttpContext): void {
   const { dbStore, runManager, jobConfig, requireScope } = ctx;
 
   apiRouter.get('/ba/kpi', requireScope('read'), async (req, res) => {
-    const machineType =
-      typeof req.query.machineType === 'string' && req.query.machineType.trim()
-        ? req.query.machineType.trim()
-        : undefined;
-    const domain =
-      typeof req.query.domain === 'string' && req.query.domain.trim()
-        ? req.query.domain.trim()
-        : undefined;
-    const fromDate =
-      typeof req.query.fromDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.fromDate.trim())
-        ? req.query.fromDate.trim()
-        : undefined;
-    const toDate =
-      typeof req.query.toDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.toDate.trim())
-        ? req.query.toDate.trim()
-        : undefined;
-    const sourcePref =
-      typeof req.query.source === 'string' ? req.query.source.trim().toLowerCase() : 'auto';
-    const fieldsRaw = typeof req.query.fields === 'string' ? req.query.fields : '';
-    const requestedFields = fieldsRaw
+    const { requestId } = getRequestContext(req, res);
+    const parsed = BaKpiQuerySchema.safeParse(req.query ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid query parameters', requestId, issues: formatZodIssues(parsed.error) });
+      return;
+    }
+    const q = parsed.data;
+    const text = (value: string | undefined) => (value?.trim() ? value.trim() : undefined);
+    const machineType = text(q.machineType);
+    const domain = q.domain;
+    const lineId = text(q.lineId);
+    const machineId = text(q.machineId);
+    const fromDate = q.fromDate && DATE_REGEX.test(q.fromDate.trim()) ? q.fromDate.trim() : undefined;
+    const toDate = q.toDate && DATE_REGEX.test(q.toDate.trim()) ? q.toDate.trim() : undefined;
+    const sourcePref = q.source ?? 'auto';
+    const includeSimulated = q.includeSimulated === 'true';
+    const limit = q.limit ?? BA_KPI_DEFAULT_LIMIT;
+    const offset = q.offset ?? 0;
+    const requestedFields = (q.fields ?? '')
       .split(',')
       .map((f) => f.trim())
       .filter(Boolean);
-    const format = typeof req.query.format === 'string' ? req.query.format.trim().toLowerCase() : 'json';
+    const format = q.format ?? 'json';
 
-    let dataSource: 'postgres' | 'live-snapshot' = 'live-snapshot';
-    let rawRows: Array<Record<string, unknown>> = [];
+    // With PostgreSQL configured, auto and postgres answer from PostgreSQL only: an empty table
+    // gives an empty answer and a failed query an error, never in-memory or simulated rows.
+    const usePostgres = sourcePref === 'postgres' || (sourcePref === 'auto' && dbStore.isConfigured());
+    const dataSource: 'postgres' | 'live-snapshot' = usePostgres ? 'postgres' : 'live-snapshot';
+    let pageRows: Array<Record<string, unknown>>;
+    let hasMore: boolean;
 
-    if (sourcePref !== 'live' && dbStore.isPostgresActive()) {
+    if (usePostgres) {
+      if (!dbStore.isPostgresActive()) {
+        res.status(503).json({ error: 'PostgreSQL is not available', requestId });
+        return;
+      }
       try {
-        const pgRows = await dbStore.queryBaKpiDaily({
+        // One extra row tells whether another page exists.
+        const rows = await dbStore.queryBaKpiDaily({
           domain,
+          lineId,
+          machineId,
           machineType,
           fromDate,
           toDate,
+          includeSimulated,
+          limit: limit + 1,
+          offset,
         });
-        if (pgRows.length > 0 || sourcePref === 'postgres') {
-          rawRows = pgRows as unknown as Array<Record<string, unknown>>;
-          dataSource = 'postgres';
-        }
-      } catch {
-        // Fallback to live snapshot if Postgres view query fails
+        hasMore = rows.length > limit;
+        pageRows = rows.slice(0, limit) as unknown as Array<Record<string, unknown>>;
+      } catch (err) {
+        logInternalError(err, 'KPI query failed', requestId);
+        res.status(503).json({ error: 'KPI query failed', requestId });
+        return;
       }
-    }
-
-    if (dataSource === 'live-snapshot') {
-      rawRows = runManager.getBusinessAnalyticsKpis({ machineType, domain }) as unknown as Array<
-        Record<string, unknown>
-      >;
+    } else {
+      const all = runManager.getBusinessAnalyticsKpis({ machineType, domain, lineId, machineId, includeSimulated }).filter(
+        (r) => (!fromDate || r.dt >= fromDate) && (!toDate || r.dt <= toDate)
+      );
+      hasMore = all.length > offset + limit;
+      pageRows = all.slice(offset, offset + limit) as unknown as Array<Record<string, unknown>>;
     }
 
     const projectedRows =
-      requestedFields.length > 0
-        ? rawRows.map((r) => projectRowFields(r, requestedFields))
-        : rawRows;
+      requestedFields.length > 0 ? pageRows.map((r) => projectRowFields(r, requestedFields)) : pageRows;
 
     if (format === 'csv') {
       const cols =
@@ -92,6 +107,7 @@ export function registerAnalyticsRoutes(apiRouter: Router, ctx: HttpContext): vo
       ];
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', 'attachment; filename="ba_kpi_export.csv"');
+      res.setHeader('X-Has-More', String(hasMore));
       res.send(lines.join('\n'));
       return;
     }
@@ -103,10 +119,14 @@ export function registerAnalyticsRoutes(apiRouter: Router, ctx: HttpContext): vo
       filters: {
         machineType: machineType ?? null,
         domain: domain ?? null,
+        lineId: lineId ?? null,
+        machineId: machineId ?? null,
         fromDate: fromDate ?? null,
         toDate: toDate ?? null,
         fields: requestedFields.length > 0 ? requestedFields : null,
+        includeSimulated,
       },
+      pagination: { limit, offset, hasMore, nextOffset: hasMore ? offset + limit : null },
       rowCount: projectedRows.length,
       rows: projectedRows,
     });

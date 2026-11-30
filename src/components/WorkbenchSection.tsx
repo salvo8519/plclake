@@ -190,9 +190,9 @@ function formatFeatureCell(row: MlFeatureRow, field: string, labels: FeatureCell
     case 'valid_sample_ratio':
       return `${(row.valid_sample_ratio * 100).toFixed(0)}%`;
     case 'temp_mean':
-      return `${row.temp_mean.toFixed(1)} °C`;
+      return row.temp_mean === null ? '--' : `${row.temp_mean.toFixed(1)} °C`;
     case 'temp_max':
-      return `${row.temp_max.toFixed(1)} °C`;
+      return row.temp_max === null ? '--' : `${row.temp_max.toFixed(1)} °C`;
     case 'primary_metric_mean':
       return `${row.primary_metric_mean.toFixed(2)} ${row.primary_metric_unit}`;
     case 'primary_metric_p95':

@@ -375,7 +375,8 @@ describe('Bounded ingestion state', () => {
       line_id: 'L-01',
       machine_type: 'siemens_s7_1500',
       state: 'RUNNING',
-      metrics: { temp_c: 55 },
+      // cycle_ms is the primary channel of the S7 type: required in every reading.
+      metrics: { temp_c: 55, cycle_ms: 900 },
     }));
 
     const result = manager.ingestExternalBatch(events, { windowMinutes: 60 });
@@ -390,7 +391,7 @@ describe('Bounded ingestion state', () => {
 
     // A late event for an already-evicted window must not be counted twice.
     const late = manager.ingestExternalBatch(
-      [{ ...events[0], event_id: 'evt-late-0', metrics: { temp_c: 60 } }],
+      [{ ...events[0], event_id: 'evt-late-0', metrics: { temp_c: 60, cycle_ms: 900 } }],
       { windowMinutes: 60 }
     );
     expect(late.accepted).toBe(1);

@@ -8,6 +8,7 @@ import {
 } from '../../apiSchemas.ts';
 import { logger } from '../../logger.ts';
 import { metricsRegistry } from '../../observability.ts';
+import { validateEventChannels } from '../../simulationRunner.ts';
 import type { JobConfig } from '../../types/pipeline.ts';
 import { getRequestContext, logInternalError, normalizePermissiveEvent } from '../requestInput.ts';
 import type { HttpContext } from '../context.ts';
@@ -70,6 +71,21 @@ export function registerIngestionRoutes(apiRouter: Router, ctx: HttpContext): vo
             tier,
             requestId,
             issues: formatZodIssues(parsed.error),
+          });
+          return;
+        }
+        // Channel rules depend on the catalog type of each event: checked here so that the strict
+        // tier rejects the whole batch instead of quarantining single events.
+        const channelIssues = parsed.data.events.flatMap((evt, index) => {
+          const check = validateEventChannels(evt.machine_type, evt.metrics);
+          return check.ok ? [] : [{ path: `events.${index}.metrics`, code: check.reason, message: check.detail }];
+        });
+        if (channelIssues.length > 0) {
+          res.status(400).json({
+            error: 'Validation failed (Tier 2 Strict)',
+            tier,
+            requestId,
+            issues: channelIssues.slice(0, 50),
           });
           return;
         }

@@ -18,7 +18,7 @@ interface MachineRollup {
   lineId: string;
   machineType: string;
   domain: MachineDomain;
-  latestState: MachineState | 'CORRUPT' | '--';
+  latestState: MachineState | 'CORRUPT' | 'UNKNOWN' | '--';
   latestLevel: string;
   windowsCount: number;
   anomalousWindows: number;
@@ -28,11 +28,13 @@ interface MachineRollup {
   primaryMetricUnit: string;
   primaryMeanAvg: number;
   primaryPeak: number;
-  tempMeanAvg: number;
-  tempPeak: number;
+  /** Null when no window of the machine had temperature readings. */
+  tempMeanAvg: number | null;
+  tempPeak: number | null;
   faultSecTotal: number;
   missingHeartbeatsTotal: number;
-  availabilityPct: number;
+  /** Null when no reading of the machine had a known state. */
+  availabilityPct: number | null;
   baOutputEstimate: string;
 }
 
@@ -57,7 +59,7 @@ export function FleetEvaluationSection({ liveRun }: FleetEvaluationSectionProps)
   const activeFeatures = useMemo(() => liveRun?.features ?? [], [liveRun]);
 
   const latestByMachine = useMemo(() => {
-    const map = new Map<string, { state: MachineState | 'CORRUPT'; level: string }>();
+    const map = new Map<string, { state: MachineState | 'CORRUPT' | 'UNKNOWN'; level: string }>();
     const logs = liveRun?.recentLogs ?? [];
     for (const entry of logs) {
       if (entry.machine_id && entry.machine_id !== '--' && !map.has(entry.machine_id)) {
@@ -84,7 +86,9 @@ export function FleetEvaluationSection({ liveRun }: FleetEvaluationSectionProps)
         primarySum: number;
         primaryPeak: number;
         tempSum: number;
-        tempPeak: number;
+        tempWindows: number;
+        tempPeak: number | null;
+        knownMonitoredSec: number;
         faultSecTotal: number;
         missingHeartbeatsTotal: number;
       }
@@ -107,7 +111,9 @@ export function FleetEvaluationSection({ liveRun }: FleetEvaluationSectionProps)
           primarySum: 0,
           primaryPeak: row.primary_metric_max,
           tempSum: 0,
-          tempPeak: row.temp_max,
+          tempWindows: 0,
+          tempPeak: null,
+          knownMonitoredSec: 0,
           faultSecTotal: 0,
           missingHeartbeatsTotal: 0,
         };
@@ -119,8 +125,14 @@ export function FleetEvaluationSection({ liveRun }: FleetEvaluationSectionProps)
       acc.totalSamples += row.sample_count;
       acc.primarySum += row.primary_metric_mean;
       if (row.primary_metric_max > acc.primaryPeak) acc.primaryPeak = row.primary_metric_max;
-      acc.tempSum += row.temp_mean;
-      if (row.temp_max > acc.tempPeak) acc.tempPeak = row.temp_max;
+      if (row.temp_mean !== null) {
+        acc.tempSum += row.temp_mean;
+        acc.tempWindows += 1;
+      }
+      if (row.temp_max !== null && (acc.tempPeak === null || row.temp_max > acc.tempPeak)) acc.tempPeak = row.temp_max;
+      // Monitored time with a known machine state (readings without a state are not availability).
+      const known = row.state_known_count ?? row.sample_count;
+      acc.knownMonitoredSec += row.sample_count > 0 ? (row.window_minutes * 60 * known) / row.sample_count : 0;
       acc.faultSecTotal += row.time_in_fault_sec;
       acc.missingHeartbeatsTotal += row.missing_heartbeat_count;
     }
@@ -130,11 +142,10 @@ export function FleetEvaluationSection({ liveRun }: FleetEvaluationSectionProps)
         const latest = latestByMachine.get(item.machineId);
         const avgPrimary = item.windowsCount > 0 ? item.primarySum / item.windowsCount : 0;
         const windowHours = (item.windowsCount * (liveRun?.config.windowMinutes ?? 5)) / 60;
-        const totalWindowSec = Math.max(1, windowHours * 3600);
-        const availabilityPct = Math.max(
-          0,
-          Math.min(100, ((totalWindowSec - item.faultSecTotal) / totalWindowSec) * 100)
-        );
+        const availabilityPct =
+          item.knownMonitoredSec > 0
+            ? Math.max(0, Math.min(100, (1 - item.faultSecTotal / item.knownMonitoredSec) * 100))
+            : null;
         let baOutputEstimate = `${item.totalSamples.toLocaleString()} cyc`;
         if (item.domain === 'power-generation') {
           baOutputEstimate = `${(avgPrimary * windowHours).toFixed(1)} kWh`;
@@ -156,7 +167,7 @@ export function FleetEvaluationSection({ liveRun }: FleetEvaluationSectionProps)
           primaryMetricUnit: item.primaryMetricUnit,
           primaryMeanAvg: avgPrimary,
           primaryPeak: item.primaryPeak,
-          tempMeanAvg: item.windowsCount > 0 ? item.tempSum / item.windowsCount : 0,
+          tempMeanAvg: item.tempWindows > 0 ? item.tempSum / item.tempWindows : null,
           tempPeak: item.tempPeak,
           faultSecTotal: item.faultSecTotal,
           missingHeartbeatsTotal: item.missingHeartbeatsTotal,
@@ -197,7 +208,7 @@ export function FleetEvaluationSection({ liveRun }: FleetEvaluationSectionProps)
   const fleetSummary = useMemo(() => {
     const anomalousMachines = rollups.filter((r) => r.anomalousWindows > 0).length;
     const totalLeadAlerts = rollups.reduce((sum, r) => sum + r.leadFailWindows, 0);
-    const peakTemp = rollups.reduce((max, r) => Math.max(r.tempPeak, max), 0);
+    const peakTemp = rollups.reduce((max, r) => Math.max(r.tempPeak ?? 0, max), 0);
     const domainCount = new Set(rollups.map((r) => r.domain)).size;
     return {
       machinesTracked: rollups.length,
@@ -399,16 +410,21 @@ export function FleetEvaluationSection({ liveRun }: FleetEvaluationSectionProps)
                       </td>
                       <td
                         className={`py-2 px-3 text-right font-mono tabular-nums font-medium ${
-                          row.availabilityPct < 95 ? 'text-amber-700' : 'text-emerald-700'
+                          row.availabilityPct === null
+                            ? 'text-slate-500'
+                            : row.availabilityPct < 95
+                            ? 'text-amber-700'
+                            : 'text-emerald-700'
                         }`}
                       >
-                        {row.availabilityPct.toFixed(1)}%
+                        {row.availabilityPct === null ? '--' : `${row.availabilityPct.toFixed(1)}%`}
                       </td>
                       <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-900 whitespace-nowrap">
                         {row.baOutputEstimate}
                       </td>
                       <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-800 whitespace-nowrap">
-                        {row.tempMeanAvg.toFixed(1)} / {row.tempPeak.toFixed(1)} C
+                        {row.tempMeanAvg === null ? '--' : row.tempMeanAvg.toFixed(1)} /{' '}
+                        {row.tempPeak === null ? '--' : row.tempPeak.toFixed(1)} C
                       </td>
                       <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-800">
                         {row.faultSecTotal.toFixed(1)}

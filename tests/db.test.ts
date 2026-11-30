@@ -19,6 +19,10 @@ function createMockPool() {
         stateMap.set(String(values?.[0]), JSON.parse(String(values?.[1])));
         return { rows: [], rowCount: 1, command: 'INSERT', oid: 0, fields: [] };
       }
+      if (normalized.startsWith('INSERT INTO ML_MACHINE_FEATURES')) {
+        // One row per 39 parameters (see FEATURE_COLUMNS in src/db.ts).
+        return { rows: [], rowCount: (values?.length ?? 0) / 39, command: 'INSERT', oid: 0, fields: [] };
+      }
       if (normalized.startsWith('SELECT PAYLOAD_JSON FROM CONTROL_PLANE_STATE')) {
         const key = String(values?.[0]);
         const found = stateMap.get(key);
@@ -154,7 +158,7 @@ describe('PostgreSQL DatabaseStore Adapter', () => {
     expect(written).toBe(1);
     const upsertCall = calls.find((c) => c.text.includes('INSERT INTO ml_machine_features'));
     expect(upsertCall).toBeDefined();
-    expect(upsertCall?.values?.length).toBe(35);
+    expect(upsertCall?.values?.length).toBe(39);
 
     // Parameterized BA view query (blocks invalid date injection)
     const rows = await store.queryBaKpiDaily({

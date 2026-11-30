@@ -10,9 +10,11 @@ export interface RawMachineEvent {
   line_id: string;
   machine_type: string;
   domain: MachineDomain;
-  state: MachineState;
+  /** Machine state; null when the sender did not report one (unknown state). */
+  state: MachineState | null;
   error_code: string | null;
-  temp_c: number;
+  /** Temperature in degrees Celsius; null when the reading carries no temp_c. */
+  temp_c: number | null;
   vibration_mm_s: number;
   cycle_ms: number;
   primary_metric_name: string;
@@ -24,6 +26,8 @@ export interface RawMachineEvent {
   metrics: Record<string, number>;
   payload_valid: boolean;
   level: LogLevel;
+  /** Sampling interval of the source declared by the sender (envelope sample_interval_ms). */
+  sample_interval_ms?: number | null;
 }
 
 export interface QuarantineRecord {
@@ -53,8 +57,9 @@ export interface MlFeatureRow {
   secondary_metric_name: string;
   secondary_metric_unit: string;
   secondary_metric_mean: number;
-  temp_mean: number;
-  temp_max: number;
+  /** Null when no reading of the window carried temp_c. */
+  temp_mean: number | null;
+  temp_max: number | null;
   vibration_mean: number;
   vibration_p95: number;
   vibration_max: number;
@@ -70,6 +75,20 @@ export interface MlFeatureRow {
   will_fail_next_window: number | null;
   dataset_version: string;
   custom_metrics_avg?: Record<string, number>;
+  /**
+   * Readings of the window with a known machine state. Absent on rows written before the
+   * state became optional: those rows had a known state in every reading.
+   */
+  state_known_count?: number;
+  /**
+   * Availability of the window over the readings with a known state, in percent; null when no
+   * reading of the window had a known state.
+   */
+  availability_pct?: number | null;
+  /** Sampling interval used to compute the expected samples of the window, in seconds. */
+  expected_sample_interval_sec?: number | null;
+  /** True for rows produced by a simulation run. */
+  is_simulated?: boolean;
 }
 
 export interface LogSegmentInfo {
@@ -87,7 +106,8 @@ export interface LiveLogFeedEntry {
   line_id: string;
   machine_type: string;
   domain: MachineDomain;
-  state: MachineState | 'CORRUPT';
+  /** UNKNOWN: the reading carried no state. CORRUPT: the reading was quarantined. */
+  state: MachineState | 'CORRUPT' | 'UNKNOWN';
   level: LogLevel | 'QUARANTINE';
   temp_c: number | null;
   vibration_mm_s: number | null;
@@ -101,6 +121,12 @@ export interface LiveLogFeedEntry {
 }
 
 export type LiveRunStatus = 'running' | 'paused' | 'completed' | 'stopped';
+
+/**
+ * simulation: a run started from the console or the API, with generated data.
+ * ingest: the long-lived run that aggregates events received by the ingest API (real data).
+ */
+export type LiveRunKind = 'simulation' | 'ingest';
 
 export type MachineProfileMode = string;
 
@@ -163,8 +189,16 @@ export interface TieringSummary {
 
 export interface LiveRunSnapshot {
   runId: string;
+  /** Absent in snapshots saved by earlier versions. */
+  runKind?: LiveRunKind;
   status: LiveRunStatus;
+  /** For the ingest run: the configuration in effect for the newest readings. */
   config: LiveRunConfig;
+  /**
+   * Ingest run only: start (ISO 8601) of the first window that will use a job configuration
+   * received but not yet in effect; null when there is none.
+   */
+  pendingConfigFrom?: string | null;
   startedAt: string;
   updatedAt: string;
   elapsedWallSec: number;
@@ -238,13 +272,18 @@ export interface BusinessAnalyticsKpiRow {
   total_samples: number;
   monitored_hours: number;
   downtime_fault_hours: number;
-  availability_oee_pct: number;
+  /** Null when no reading of the day had a known machine state. */
+  availability_oee_pct: number | null;
+  /** Readings of the day with a known machine state. */
+  state_known_samples: number;
   anomalous_windows: number;
   primary_metric_name: string;
   primary_metric_unit: string;
   primary_metric_avg: number;
   estimated_energy_kwh: number;
   estimated_gas_volume_nm3: number;
+  /** Present (true) only on simulated rows, returned when includeSimulated=true. */
+  is_simulated?: boolean;
 }
 
 export type ConnectionProtocol = 'opcua' | 'modbus-tcp' | 'mqtt-sparkplug' | 'http-rest-meter';
@@ -257,6 +296,11 @@ export interface TagBinding {
   targetMetric: string;
   scaleFactor: number;
   unit: string;
+  /**
+   * Only for the `state` and `error_code` targets: raw tag value (exact key such as "1", or an
+   * inclusive numeric range such as "10..19") to machine state / error code text.
+   */
+  valueMap?: Record<string, string>;
 }
 
 export interface PlcConnection {

@@ -215,7 +215,8 @@ function compareMetric(value: number, op: AlertOperator, threshold: number): boo
   return value <= threshold;
 }
 
-function extractFeatureMetric(row: MlFeatureRow, metric: AlertMetric): number {
+/** Value of the metric in a feature window; null when the window has none (no rule fires). */
+function extractFeatureMetric(row: MlFeatureRow, metric: AlertMetric): number | null {
   switch (metric) {
     case 'temp_max':
       return row.temp_max;
@@ -230,6 +231,8 @@ function extractFeatureMetric(row: MlFeatureRow, metric: AlertMetric): number {
     case 'is_anomalous_window':
       return row.is_anomalous_window;
     case 'availability_pct': {
+      // Computed by the server over readings with a known state; null when none had one.
+      if (row.availability_pct !== undefined) return row.availability_pct;
       const windowSec = Math.max(60, row.window_minutes * 60);
       return Number(Math.max(0, 100 * (1 - row.time_in_fault_sec / windowSec)).toFixed(2));
     }
@@ -1404,7 +1407,7 @@ export class AlertEngine {
         if (rule.machineTypeFilter && row.machine_type !== rule.machineTypeFilter) continue;
 
         const observed = extractFeatureMetric(row, rule.metric);
-        if (!compareMetric(observed, rule.operator, rule.threshold)) continue;
+        if (observed === null || !compareMetric(observed, rule.operator, rule.threshold)) continue;
 
         const cooldownKey = `${rule.id}:${row.machine_id}`;
         const lastFired = this.cooldownMap.get(cooldownKey) ?? 0;
