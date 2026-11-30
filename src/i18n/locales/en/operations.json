@@ -418,7 +418,8 @@
       "grafanaDashboardsLabel": "Dashboards:",
       "powerBiTitle": "Power BI DirectQuery & Web API Feed",
       "powerBiDesc": "Option A: PostgreSQL connector (host:5432, DB machine_logs, view vw_ba_plant_cost_kpi). Option B: Power BI \"Get Data, Web\" with parameterizable PLC filters:",
-      "copyUrl": "Copy URL"
+      "copyUrl": "Copy URL",
+      "downloadFailed": "Download failed: {{error}}"
     },
     "protocols": {
       "opcua": "OPC-UA (Siemens / Beckhoff / B&R)",
@@ -430,6 +431,7 @@
     "downloadBundle": "Deploy Bundle",
     "pagination": {
       "endpoints": "endpoints"
-    }
+    },
+    "loadFailed": "Unable to load the plant connections: {{error}}"
   }
 }

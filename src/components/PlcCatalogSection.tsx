@@ -21,6 +21,7 @@ import type {
   PlcExtraChannelSpec,
 } from '../types/pipeline';
 import { apiFetch } from '../utils/apiAuth';
+import { downloadApiFile } from '../utils/apiJson';
 import {
   ERP_INPUT_COMPACT_CLASS,
   ERP_SEGMENTED_GROUP_CLASS,
@@ -36,6 +37,8 @@ import {
 
 interface PlcCatalogSectionProps {
   plcCatalog: PlcCatalogListResponse | null;
+  /** Role permission canWriteConfig: creating, editing and deleting profiles answer 403 without it. */
+  canWriteConfig: boolean;
   onCatalogUpdated: (catalog: PlcCatalogListResponse) => void;
   onUseInSimulation: (typeId: string) => void;
 }
@@ -91,6 +94,7 @@ function formatExtraChannelsText(channels: PlcExtraChannelSpec[]): string {
 
 export function PlcCatalogSection({
   plcCatalog,
+  canWriteConfig,
   onCatalogUpdated,
   onUseInSimulation,
 }: PlcCatalogSectionProps) {
@@ -437,14 +441,18 @@ export function PlcCatalogSection({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <a
-              href="/api/v1/ba/kpi?format=csv"
-              target="_blank"
-              rel="noreferrer"
-              className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-[#f4f6f9] border border-hairline-strong rounded-[2px] transition-colors whitespace-nowrap"
+            <button
+              type="button"
+              onClick={() => {
+                downloadApiFile('/api/v1/ba/kpi?format=csv', 'plclake-ba-kpi.csv').catch((err: unknown) =>
+                  setBanner({ kind: 'err', text: err instanceof Error ? err.message : String(err) })
+                );
+              }}
+              className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-[#f4f6f9] border border-hairline-strong rounded-[2px] transition-colors whitespace-nowrap cursor-pointer"
             >
               {t('configuration:plcCatalog.exportBaKpiCsv')}
-            </a>
+            </button>
+            {canWriteConfig && (
             <button
               type="button"
               onClick={openNewProfileDrawer}
@@ -453,6 +461,7 @@ export function PlcCatalogSection({
               <Plus className="w-3.5 h-3.5" />
               {t('configuration:plcCatalog.newProfile')}
             </button>
+            )}
           </div>
         </div>
 
@@ -540,6 +549,7 @@ export function PlcCatalogSection({
                           {t('configuration:plcCatalog.table.resetFilters')}
                         </button>
                       )}
+                      {canWriteConfig && (
                       <button
                         type="button"
                         onClick={openNewProfileDrawer}
@@ -548,6 +558,7 @@ export function PlcCatalogSection({
                         <Plus className="w-3.5 h-3.5" />
                         {t('configuration:plcCatalog.newProfile')}
                       </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -613,6 +624,8 @@ export function PlcCatalogSection({
                             title: t('configuration:plcCatalog.previewOutputTitle'),
                             onClick: () => void fetchPreview(p.typeId),
                           },
+                          ...(canWriteConfig
+                            ? [
                           {
                             id: 'edit',
                             label: t('configuration:plcCatalog.editProfile'),
@@ -629,10 +642,12 @@ export function PlcCatalogSection({
                             ) : (
                               <Trash2 className="w-3.5 h-3.5" />
                             ),
-                            tone: 'danger',
+                            tone: 'danger' as const,
                             dividerBefore: true,
                             onClick: () => void handleDeleteOrReset(p),
                           },
+                              ]
+                            : []),
                         ]}
                       />
                     </td>

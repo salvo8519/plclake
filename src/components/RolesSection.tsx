@@ -7,6 +7,7 @@ import type {
   UserAccountPublic,
 } from '../types/pipeline';
 import { apiFetch } from '../utils/apiAuth';
+import { fetchApiJson } from '../utils/apiJson';
 import { extractErrorMessage } from '../utils/formatters';
 import { DEFAULT_ROLE_MATRIX, RolePermissionsPanel } from './RolePermissionsPanel';
 import { StatusBanner } from './ui';
@@ -42,15 +43,14 @@ export function RolesSection({ currentUser, onPermissionsUpdated }: RolesSection
     setIsLoading(true);
     try {
       const [usersRes, permRes] = await Promise.all([
-        apiFetch('/api/v1/users'),
-        apiFetch('/api/v1/roles/permissions'),
+        fetchApiJson<{ users: UserAccountPublic[] }>('/api/v1/users'),
+        fetchApiJson<RolePermissionsResponse>('/api/v1/roles/permissions'),
       ]);
-      if (usersRes.ok) {
-        const uData = (await usersRes.json()) as { users: UserAccountPublic[] };
-        setUsers(uData.users ?? []);
-      }
+      if (usersRes.ok) setUsers(usersRes.data.users ?? []);
+      const failed = !permRes.ok ? permRes : !usersRes.ok ? usersRes : null;
+      if (failed) setBanner({ kind: 'err', text: t('common:errors.loadFailed', { error: failed.error }) });
       if (permRes.ok) {
-        const pData = (await permRes.json()) as RolePermissionsResponse;
+        const pData = permRes.data;
         if (pData.matrix) {
           setMatrix(cloneMatrix(pData.matrix));
           setSavedMatrix(cloneMatrix(pData.matrix));
@@ -60,7 +60,7 @@ export function RolesSection({ currentUser, onPermissionsUpdated }: RolesSection
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void loadAll();

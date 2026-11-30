@@ -617,10 +617,18 @@ export default function App() {
         <LoginScreen
           authEnforced={authEnforced}
           policy={securityPolicy}
-          info={signedOutForIdle ? t('header.signedOutIdle', { minutes: securityPolicy.sessionIdleMinutes }) : null}
+          info={
+            signedOutForIdle
+              ? t('header.signedOutIdle', {
+                  count: securityPolicy.sessionIdleMinutes,
+                  minutes: securityPolicy.sessionIdleMinutes,
+                })
+              : null
+          }
           onAuthenticated={(payload) => {
             void handleAuthenticated(payload);
           }}
+          onCancel={currentUser ? () => setShowLoginModal(false) : undefined}
         />
       </Suspense>
     );
@@ -666,6 +674,9 @@ export default function App() {
                   aria-label={itemLabel}
                   aria-current={active ? 'page' : undefined}
                   onClick={() => {
+                    // Opening a view from the sidebar starts without the filter set by a
+                    // cross-link (for example "Inspect audit trail" from API Tokens).
+                    setAuditActionFilter('');
                     setActiveView(item.id);
                     onSelect?.();
                   }}
@@ -1018,12 +1029,14 @@ export default function App() {
               <ConnectionsSection
                 plcCatalog={plcCatalog}
                 onBatchDispatched={refreshLatestRun}
+                canWriteConfig={permissions.canWriteConfig}
               />
             )}
 
             {activeView === 'plc_catalog' && (
               <PlcCatalogSection
                 plcCatalog={plcCatalog}
+                canWriteConfig={permissions.canWriteConfig}
                 onCatalogUpdated={(nextCatalog) => setPlcCatalog(nextCatalog)}
                 onUseInSimulation={(typeId) => {
                   setSelectedCatalogPlc(typeId);

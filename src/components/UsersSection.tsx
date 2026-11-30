@@ -18,6 +18,7 @@ import type {
 } from '../types/pipeline';
 import { ERP_INPUT_CLASS, ERP_TABLE_HEAD_ROW_CLASS } from '../theme/tokens';
 import { apiFetch } from '../utils/apiAuth';
+import { fetchApiJson } from '../utils/apiJson';
 import { extractErrorMessage, formatUtcTimestamp } from '../utils/formatters';
 import {
   Button,
@@ -62,19 +63,22 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
   const loadUsers = useCallback(async () => {
     setIsLoading(true);
     try {
-      const [usersRes, policyRes] = await Promise.all([apiFetch('/api/v1/users'), apiFetch('/api/v1/auth/policy')]);
-      if (policyRes.ok) {
-        const policy = (await policyRes.json()) as { passwordMinLength?: number };
-        if (typeof policy.passwordMinLength === 'number') setMinPasswordLength(policy.passwordMinLength);
+      const [usersRes, policyRes] = await Promise.all([
+        fetchApiJson<{ users: UserAccountPublic[] }>('/api/v1/users'),
+        fetchApiJson<{ passwordMinLength?: number }>('/api/v1/auth/policy'),
+      ]);
+      if (policyRes.ok && typeof policyRes.data.passwordMinLength === 'number') {
+        setMinPasswordLength(policyRes.data.passwordMinLength);
       }
       if (usersRes.ok) {
-        const uData = (await usersRes.json()) as { users: UserAccountPublic[] };
-        setUsers(uData.users ?? []);
+        setUsers(usersRes.data.users ?? []);
+      } else {
+        setBanner({ kind: 'err', text: t('common:errors.loadFailed', { error: usersRes.error }) });
       }
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void loadUsers();

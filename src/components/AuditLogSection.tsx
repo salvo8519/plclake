@@ -1,18 +1,27 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, FileText, RefreshCw, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { AuditLogEntry } from '../types/pipeline';
 import { ERP_INPUT_COMPACT_CLASS, ERP_TABLE_HEAD_ROW_CLASS } from '../theme/tokens';
 import { apiFetch } from '../utils/apiAuth';
+import { fetchApiJson } from '../utils/apiJson';
 import { formatUtcTimestamp } from '../utils/formatters';
-import { Button, HIGH_VOLUME_PAGE_SIZE, paginateItems, SectionCard, SectionHeader, TablePagination } from './ui';
+import {
+  Button,
+  HIGH_VOLUME_PAGE_SIZE,
+  paginateItems,
+  SectionCard,
+  SectionHeader,
+  StatusBanner,
+  TablePagination,
+} from './ui';
 
 interface AuditLogSectionProps {
   initialActionFilter?: string;
 }
 
 export function AuditLogSection({ initialActionFilter = '' }: AuditLogSectionProps) {
-  const { t } = useTranslation('administration');
+  const { t } = useTranslation(['administration', 'common']);
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [actorFilter, setActorFilter] = useState('');
@@ -21,6 +30,16 @@ export function AuditLogSection({ initialActionFilter = '' }: AuditLogSectionPro
   const [limit, setLimit] = useState<number>(100);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(HIGH_VOLUME_PAGE_SIZE);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // Text filters reach the server 300 ms after the last keystroke, and only the answer to the
+  // latest request is shown (an earlier, slower answer must not overwrite it).
+  const [queryFilters, setQueryFilters] = useState({ actor: '', action: initialActionFilter });
+  const requestSeq = useRef(0);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setQueryFilters({ actor: actorFilter, action: actionFilter }), 300);
+    return () => clearTimeout(timer);
+  }, [actorFilter, actionFilter]);
 
   useEffect(() => {
     if (initialActionFilter) {
@@ -29,23 +48,27 @@ export function AuditLogSection({ initialActionFilter = '' }: AuditLogSectionPro
   }, [initialActionFilter]);
 
   const loadLogs = useCallback(async () => {
+    const seq = ++requestSeq.current;
     setIsLoading(true);
     try {
       const params = new URLSearchParams();
       params.set('limit', String(limit));
-      if (actorFilter.trim()) params.set('actor', actorFilter.trim());
-      if (actionFilter.trim()) params.set('action', actionFilter.trim());
+      if (queryFilters.actor.trim()) params.set('actor', queryFilters.actor.trim());
+      if (queryFilters.action.trim()) params.set('action', queryFilters.action.trim());
       if (statusFilter) params.set('status', statusFilter);
 
-      const resp = await apiFetch(`/api/v1/audit/logs?${params.toString()}`);
-      if (resp.ok) {
-        const data = (await resp.json()) as { logs: AuditLogEntry[] };
-        setLogs(data.logs ?? []);
+      const result = await fetchApiJson<{ logs: AuditLogEntry[] }>(`/api/v1/audit/logs?${params.toString()}`);
+      if (seq !== requestSeq.current) return;
+      if (result.ok) {
+        setLogs(result.data.logs ?? []);
+        setLoadError(null);
+      } else {
+        setLoadError(result.error);
       }
     } finally {
-      setIsLoading(false);
+      if (seq === requestSeq.current) setIsLoading(false);
     }
-  }, [actorFilter, actionFilter, statusFilter, limit]);
+  }, [queryFilters, statusFilter, limit]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -97,6 +120,14 @@ export function AuditLogSection({ initialActionFilter = '' }: AuditLogSectionPro
             </>
           }
         />
+
+        {loadError && (
+          <StatusBanner
+            kind="err"
+            className="mx-5 mt-3"
+            message={t('common:errors.loadFailed', { error: loadError })}
+          />
+        )}
 
         {/* Filter Bar */}
         <div className="px-5 py-3 bg-white grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">

@@ -31,6 +31,7 @@ import type {
 } from '../types/pipeline';
 import { normalizeLanguage } from '../i18n/types';
 import { apiFetch, setSessionApiKey } from '../utils/apiAuth';
+import { downloadApiFile, fetchApiJson } from '../utils/apiJson';
 import { formatUtcTimestamp } from '../utils/formatters';
 import {
   ERP_INPUT_COMPACT_CLASS,
@@ -38,10 +39,12 @@ import {
   ERP_TABLE_HEAD_ROW_CLASS,
 } from '../theme/tokens';
 import {
+  Button,
   DEFAULT_TABLE_PAGE_SIZE,
   paginateItems,
   RowActionMenu,
   SlideOverDrawer,
+  StatusBanner,
   TablePagination,
 } from './ui';
 import { formatValueMap, parseValueMap, takesValueMap } from './tagValueMap';
@@ -147,6 +150,11 @@ function TagBindingEditor({
 interface ConnectionsSectionProps {
   plcCatalog: PlcCatalogListResponse | null;
   onBatchDispatched?: () => void;
+  /**
+   * Role permission canWriteConfig. Without it the view is read-only: every write route of this
+   * view (settings, keys, endpoints, probes, install kit) answers 403, so the controls are hidden.
+   */
+  canWriteConfig: boolean;
 }
 
 type ConnectionStatusFilter = 'all' | 'active' | 'idle' | 'error';
@@ -244,11 +252,12 @@ function buildDefaultTags(
   ];
 }
 
-export function ConnectionsSection({ plcCatalog, onBatchDispatched }: ConnectionsSectionProps) {
+export function ConnectionsSection({ plcCatalog, onBatchDispatched, canWriteConfig }: ConnectionsSectionProps) {
   const { t, i18n } = useTranslation(['operations', 'common']);
   const activeLang = normalizeLanguage(i18n.resolvedLanguage ?? i18n.language);
   const [state, setState] = useState<ConnectionsStateResponse | null>(null);
   const [settingsDraft, setSettingsDraft] = useState<NetworkDeploymentSettings | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [bundle, setBundle] = useState<OnPremDeployBundle | null>(null);
   const [activeBundleTab, setActiveBundleTab] = useState<'connections' | 'compose' | 'env' | 'script'>('compose');
 
@@ -299,24 +308,25 @@ export function ConnectionsSection({ plcCatalog, onBatchDispatched }: Connection
 
   const loadAll = useCallback(async () => {
     setIsLoading(true);
+    setLoadError(null);
     try {
       const [connRes, bundleRes] = await Promise.all([
-        apiFetch('/api/v1/connections'),
-        apiFetch('/api/v1/connections/deploy-bundle'),
+        fetchApiJson<ConnectionsStateResponse>('/api/v1/connections'),
+        canWriteConfig
+          ? fetchApiJson<OnPremDeployBundle>('/api/v1/connections/deploy-bundle')
+          : Promise.resolve(null),
       ]);
       if (connRes.ok) {
-        const data = (await connRes.json()) as ConnectionsStateResponse;
-        setState(data);
-        setSettingsDraft(data.settings);
+        setState(connRes.data);
+        setSettingsDraft(connRes.data.settings);
+      } else {
+        setLoadError(connRes.error);
       }
-      if (bundleRes.ok) {
-        const bundleData = (await bundleRes.json()) as OnPremDeployBundle;
-        setBundle(bundleData);
-      }
+      if (bundleRes?.ok) setBundle(bundleRes.data);
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [canWriteConfig]);
 
   useEffect(() => {
     loadAll();
@@ -605,6 +615,22 @@ export function ConnectionsSection({ plcCatalog, onBatchDispatched }: Connection
     URL.revokeObjectURL(url);
   };
 
+  const handleDownloadKpi = async (format: 'csv' | 'json') => {
+    try {
+      await downloadApiFile(
+        format === 'csv' ? '/api/v1/ba/kpi?format=csv' : '/api/v1/ba/kpi',
+        format === 'csv' ? 'plclake-ba-kpi.csv' : 'plclake-ba-kpi.json'
+      );
+    } catch (err) {
+      setActionBanner({
+        kind: 'err',
+        text: t('operations:connections.connectors.downloadFailed', {
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      });
+    }
+  };
+
   const activeBundleText =
     activeBundleTab === 'connections'
       ? bundle?.edgeConnectionsJson ?? ''
@@ -622,6 +648,18 @@ export function ConnectionsSection({ plcCatalog, onBatchDispatched }: Connection
       : activeBundleTab === 'env'
       ? 'edge-gateway.env'
       : 'install-onprem.sh';
+
+  if (!isLoading && loadError) {
+    return (
+      <div className="bg-white border border-hairline rounded-[2px] p-6 space-y-3">
+        <StatusBanner kind="err" message={t('operations:connections.loadFailed', { error: loadError })} />
+        <Button variant="secondary" size="sm" onClick={() => void loadAll()}>
+          <RefreshCw className="w-3.5 h-3.5" />
+          {t('common:actions.retry')}
+        </Button>
+      </div>
+    );
+  }
 
   if (isLoading || !settingsDraft) {
     return (
@@ -673,6 +711,7 @@ export function ConnectionsSection({ plcCatalog, onBatchDispatched }: Connection
 
       {/* 1. Corporate Network & On-Premise Deployment Settings */}
       <form onSubmit={handleSaveSettings} className="bg-white border border-hairline rounded-[2px] overflow-hidden">
+        <fieldset disabled={!canWriteConfig} className="contents">
         <div className="px-5 py-4 border-b border-hairline flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex items-start gap-2.5">
             <Network className="w-4 h-4 text-brand mt-0.5 shrink-0" />
@@ -703,6 +742,7 @@ export function ConnectionsSection({ plcCatalog, onBatchDispatched }: Connection
             >
               {t('operations:connections.openApiJson')}
             </a>
+            {canWriteConfig && (
             <button
               type="submit"
               disabled={isSavingSettings}
@@ -713,6 +753,7 @@ export function ConnectionsSection({ plcCatalog, onBatchDispatched }: Connection
                 ? t('operations:connections.savingPolicy')
                 : t('operations:connections.savePolicy')}
             </button>
+            )}
           </div>
         </div>
 
@@ -831,6 +872,7 @@ export function ConnectionsSection({ plcCatalog, onBatchDispatched }: Connection
         {/* Multi-Scope API Keys (Testable in Scalar) & Firewall Port Matrix */}
         <div className="px-5 py-3.5 bg-[#f8f9fb] flex flex-col gap-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-3">
+            {canWriteConfig && (
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
@@ -857,6 +899,7 @@ export function ConnectionsSection({ plcCatalog, onBatchDispatched }: Connection
                 {t('operations:connections.keys.rotateAdmin')}
               </button>
             </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-4 font-mono text-[11px] text-slate-600">
               <span>
@@ -904,6 +947,7 @@ export function ConnectionsSection({ plcCatalog, onBatchDispatched }: Connection
             <strong className="text-ink">3000/443</strong>
           </div>
         </div>
+        </fieldset>
       </form>
 
       {/* 2. PLC & Meter Endpoint Registry */}
@@ -954,6 +998,7 @@ export function ConnectionsSection({ plcCatalog, onBatchDispatched }: Connection
               </select>
             </div>
 
+            {canWriteConfig && (
             <button
               type="button"
               onClick={openNewConnection}
@@ -962,6 +1007,7 @@ export function ConnectionsSection({ plcCatalog, onBatchDispatched }: Connection
               <Plus className="w-3.5 h-3.5" />
               {t('operations:connections.registry.addEndpoint')}
             </button>
+            )}
           </div>
         </div>
 
@@ -1278,6 +1324,7 @@ export function ConnectionsSection({ plcCatalog, onBatchDispatched }: Connection
                     {conn.samplesIngested.toLocaleString()}
                   </td>
                   <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                    {canWriteConfig && (
                     <RowActionMenu
                       ariaLabel={t('operations:connections.registry.actionsAria', { name: conn.name })}
                       items={[
@@ -1329,6 +1376,7 @@ export function ConnectionsSection({ plcCatalog, onBatchDispatched }: Connection
                         },
                       ]}
                     />
+                    )}
                   </td>
                 </tr>
               ))
@@ -1360,7 +1408,8 @@ export function ConnectionsSection({ plcCatalog, onBatchDispatched }: Connection
         )}
       </section>
 
-      {/* 3. On-Premise Corporate LAN Installation Kit */}
+      {/* 3. On-Premise Corporate LAN Installation Kit (needs canWriteConfig: it embeds keys) */}
+      {canWriteConfig && (
       <section className="bg-white border border-hairline rounded-[2px] overflow-hidden">
         <div className="px-5 py-3.5 border-b border-hairline bg-[#f8f9fb] flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
@@ -1428,6 +1477,7 @@ export function ConnectionsSection({ plcCatalog, onBatchDispatched }: Connection
           {activeBundleText}
         </pre>
       </section>
+      )}
 
       {/* 4. Grafana & Power BI Ready Connectors */}
       <section className="bg-white border border-hairline rounded-[2px] overflow-hidden">
@@ -1441,23 +1491,23 @@ export function ConnectionsSection({ plcCatalog, onBatchDispatched }: Connection
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <a
-              href="/api/v1/ba/kpi?format=csv"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-hairline-strong hover:bg-[#f4f6f9] rounded-[2px] transition-colors whitespace-nowrap"
+            {/* Downloaded through apiFetch: a plain link would not carry the session token and
+                answers 401 whenever authentication is enforced (the production default). */}
+            <button
+              type="button"
+              onClick={() => void handleDownloadKpi('csv')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-hairline-strong hover:bg-[#f4f6f9] rounded-[2px] transition-colors whitespace-nowrap cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               {t('operations:connections.connectors.downloadPowerBiCsv')}
-            </a>
-            <a
-              href="/api/v1/ba/kpi"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono text-brand bg-brand-subtle border border-brand-border hover:bg-[#e3ecf7] rounded-[2px] transition-colors whitespace-nowrap"
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleDownloadKpi('json')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono text-brand bg-brand-subtle border border-brand-border hover:bg-[#e3ecf7] rounded-[2px] transition-colors whitespace-nowrap cursor-pointer"
             >
               {t('operations:connections.connectors.openBaJson')}
-            </a>
+            </button>
           </div>
         </div>
 

@@ -8,12 +8,12 @@ import type {
   UserAccountPublic,
 } from '../types/pipeline';
 import { ERP_INPUT_CLASS } from '../theme/tokens';
-import { apiFetch, setSessionApiKey } from '../utils/apiAuth';
+import { apiFetch, getSessionApiKey, setSessionApiKey } from '../utils/apiAuth';
 import { useIdleTimeout } from '../utils/idleTimeout';
 import { extractErrorMessage } from '../utils/formatters';
 import type { PublicSecurityPolicy } from '../config/securityPolicy';
 import { ChangePasswordForm } from './ChangePasswordForm';
-import { BrandMark, Button } from './ui';
+import { BrandMark, Button, LanguageSwitcher } from './ui';
 
 interface LoginScreenProps {
   authEnforced: boolean;
@@ -24,6 +24,8 @@ interface LoginScreenProps {
     user: SessionUserInfo;
     permissions: RolePermissionPolicy;
   }) => void;
+  /** Present when a user is already signed in (Switch User): returns to the console unchanged. */
+  onCancel?: () => void;
 }
 
 // Built-in role accounts for local quick-fill. Passwords are never shipped in the bundle:
@@ -43,7 +45,7 @@ const FALLBACK_PERMISSIONS: RolePermissionPolicy = {
   canManageUsers: false,
 };
 
-export function LoginScreen({ authEnforced, policy, info, onAuthenticated }: LoginScreenProps) {
+export function LoginScreen({ authEnforced, policy, info, onAuthenticated, onCancel }: LoginScreenProps) {
   const { t } = useTranslation('common');
   // The default admin login is suggested only on a local, unauthenticated setup.
   const [email, setEmail] = useState(authEnforced ? '' : 'admin@plant.local');
@@ -52,6 +54,7 @@ export function LoginScreen({ authEnforced, policy, info, onAuthenticated }: Log
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<{ user: SessionUserInfo; permissions: RolePermissionPolicy } | null>(null);
+  const [idleNotice, setIdleNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (authEnforced) setEmail((prev) => (prev === 'admin@plant.local' ? '' : prev));
@@ -63,12 +66,21 @@ export function LoginScreen({ authEnforced, policy, info, onAuthenticated }: Log
     setPending(null);
   };
   // The temporary session of a mandatory password change follows the same idle rule.
-  useIdleTimeout(policy.sessionIdleMinutes, pending !== null, abandonPending);
+  useIdleTimeout(policy.sessionIdleMinutes, pending !== null, () => {
+    abandonPending();
+    setIdleNotice(
+      t('header.signedOutIdle', { count: policy.sessionIdleMinutes, minutes: policy.sessionIdleMinutes })
+    );
+  });
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
     setError(null);
+    setIdleNotice(null);
+    // Session of the user signed in before (Switch User): ended on the server once the new
+    // sign-in succeeds, so it does not stay valid until it expires.
+    const previousToken = getSessionApiKey();
     try {
       const resp = await apiFetch('/api/v1/auth/login', {
         method: 'POST',
@@ -88,6 +100,12 @@ export function LoginScreen({ authEnforced, policy, info, onAuthenticated }: Log
       }
 
       setSessionApiKey(payload.token);
+      if (previousToken && previousToken !== payload.token) {
+        void fetch('/api/v1/auth/logout', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${previousToken}` },
+        }).catch(() => undefined);
+      }
       const authenticated = {
         user: {
           id: payload.user.id,
@@ -121,6 +139,7 @@ export function LoginScreen({ authEnforced, policy, info, onAuthenticated }: Log
             · {t('app.brandTagline')}
           </span>
         </div>
+        <LanguageSwitcher tone="dark" />
       </header>
 
       <main className="flex-1 flex items-center justify-center p-4 sm:p-6">
@@ -148,12 +167,12 @@ export function LoginScreen({ authEnforced, policy, info, onAuthenticated }: Log
             </div>
           ) : (
           <form onSubmit={handleSubmit} className="p-6 space-y-4">
-            {info && (
+            {(idleNotice ?? info) && (
               <div
                 role="status"
                 className="px-3.5 py-2.5 bg-amber-50 border border-amber-200 rounded-[2px] text-xs text-amber-900"
               >
-                {info}
+                {idleNotice ?? info}
               </div>
             )}
             {policy.loginNotice && (
@@ -232,6 +251,11 @@ export function LoginScreen({ authEnforced, policy, info, onAuthenticated }: Log
               <KeyRound className="w-3.5 h-3.5" />
               {isSubmitting ? t('auth.verifying') : t('auth.signInButton')}
             </Button>
+            {onCancel && (
+              <Button type="button" variant="secondary" size="md" onClick={onCancel} className="w-full">
+                {t('actions.cancel')}
+              </Button>
+            )}
 
             {!authEnforced && (
               <div className="pt-4 border-t border-hairline space-y-2">

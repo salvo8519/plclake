@@ -32,6 +32,7 @@ import {
   ERP_TABLE_HEAD_ROW_CLASS,
 } from '../theme/tokens';
 import { apiFetch } from '../utils/apiAuth';
+import { fetchApiJson } from '../utils/apiJson';
 import { extractErrorMessage, formatUtcTimestamp } from '../utils/formatters';
 import {
   Button,
@@ -105,23 +106,17 @@ export function ApiTokensSection({
     setIsLoading(true);
     try {
       const [tokensRes, usersRes] = await Promise.all([
-        apiFetch('/api/v1/tokens'),
-        apiFetch('/api/v1/users'),
+        fetchApiJson<ApiTokenListResponse>('/api/v1/tokens'),
+        fetchApiJson<{ users: UserAccountPublic[] }>('/api/v1/users'),
       ]);
       if (tokensRes.ok) {
-        const data = (await tokensRes.json()) as ApiTokenListResponse;
-        setTokens(data.tokens ?? []);
-        if (data.summary) setSummary(data.summary);
+        setTokens(tokensRes.data.tokens ?? []);
+        if (tokensRes.data.summary) setSummary(tokensRes.data.summary);
       } else {
-        setBanner({
-          kind: 'err',
-          text: t('administration:tokens.messages.errLoad', { status: tokensRes.status }),
-        });
+        setBanner({ kind: 'err', text: t('common:errors.loadFailed', { error: tokensRes.error }) });
       }
       if (usersRes.ok) {
-        const uData = (await usersRes.json()) as { users: UserAccountPublic[] };
-        const activeUsers = (uData.users ?? []).filter((u) => u.active);
-        setUsers(activeUsers);
+        setUsers((usersRes.data.users ?? []).filter((u) => u.active));
       }
     } finally {
       setIsLoading(false);
@@ -386,7 +381,7 @@ export function ApiTokensSection({
           </div>
           <div
             className={`mt-1.5 text-2xl font-mono font-semibold tabular-nums ${
-              summary.expiringSoon > 0 ? 'text-accent-text' : 'text-ink'
+              summary.expiringSoon > 0 ? 'text-accent-ink' : 'text-ink'
             }`}
           >
             {summary.expiringSoon}
@@ -536,7 +531,7 @@ export function ApiTokensSection({
                 disabled={isMintingSandbox}
                 onClick={() => void handleMintSandbox()}
               >
-                <FlaskConical className="w-3.5 h-3.5 text-accent-text" />
+                <FlaskConical className="w-3.5 h-3.5 text-accent-ink" />
                 {isMintingSandbox
                   ? t('administration:tokens.mintingSandbox')
                   : t('administration:tokens.mintSandbox')}
@@ -624,7 +619,7 @@ export function ApiTokensSection({
                         <div className="flex items-center gap-2">
                           <span className="font-medium text-ink">{item.name}</span>
                           {item.isSandbox && (
-                            <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.04em] text-accent-text border border-accent/50 bg-[#faf6ec] px-1.5 py-0.5 rounded-[2px]">
+                            <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.04em] text-accent-ink border border-accent/50 bg-[#faf6ec] px-1.5 py-0.5 rounded-[2px]">
                               {t('administration:tokens.table.sandboxTag')}
                             </span>
                           )}
@@ -655,7 +650,7 @@ export function ApiTokensSection({
                                 scope === 'admin'
                                   ? 'text-brand border-brand/30 bg-[#eef3f8]'
                                   : scope === 'edge'
-                                  ? 'text-accent-text border-accent/50 bg-[#faf6ec]'
+                                  ? 'text-accent-ink border-accent/50 bg-[#faf6ec]'
                                   : 'text-slate-700 border-hairline-strong bg-[#f8f9fa]'
                               }`}
                             >
