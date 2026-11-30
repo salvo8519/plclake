@@ -45,6 +45,7 @@ Second hardening round, from an independent review panel and four security/relia
 - A personal API token, whatever its scope, can no longer obtain an administrator sandbox key through the token of its administrator owner: only an interactive session can request one.
 - The full alert webhook URL, which often embeds the receiver's token, is shown only to roles that may change the alert channels; others see its scheme and host.
 - Switch User ends the previous session on the server once the new sign-in succeeds.
+- The console ships its fonts instead of loading them from Google Fonts: it looks the same on a plant network without internet, operators' browsers no longer contact a third party, and the Content Security Policy no longer allows the Google font origins.
 - Network settings written into the generated install script and edge env file accept only safe single-line values, and the generator quotes every value: a console value can no longer inject a shell command on the plant host.
 - Alert e-mails escape telemetry fields (`machine_id`, `line_id`) and each rule delivers at most 20 notifications per minute.
 - On-prem and ML Grafana use read-only database roles; the ML on-prem kit no longer exposes PostgreSQL, Garage or Grafana on all interfaces with default credentials.
