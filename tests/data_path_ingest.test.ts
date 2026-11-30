@@ -346,6 +346,12 @@ describe('F12: optional channels are null when absent, never invented', () => {
     expect(none.cycle_sample_count).toBe(0);
   });
 
+  it('flags the merged window when its two parts each hold one DEGRADED reading', () => {
+    const part: MlFeatureRow = { ...sampleRow(), degraded_count: 1, fault_count: 0, is_anomalous_window: 0 };
+    expect(mergeFeatureRows(part, part).is_anomalous_window).toBe(1);
+    expect(mergeFeatureRows(part, { ...part, degraded_count: 0 }).is_anomalous_window).toBe(0);
+  });
+
   it('merges a stored row of an earlier version as if every reading carried its channels', () => {
     const legacy: MlFeatureRow = { ...sampleRow(), sample_count: 3, vibration_mean: 1, cycle_ms_mean: 900, cycle_ms_std: 0 };
     const inc: MlFeatureRow = {
@@ -666,6 +672,48 @@ describe('Windows with many readings', () => {
     expect(row.primary_metric_p95).toBe(1000);
     expect(row.time_in_fault_sec).toBeGreaterThan(9);
     expect(row.time_in_fault_sec).toBeLessThanOrEqual(10.1);
+    manager.stopAllRuns();
+  });
+});
+
+describe('Labels and per-machine accounting', () => {
+  it('labels a window with the window one horizon later in time, not the next row after a gap', () => {
+    vi.useFakeTimers({ now: BASE_MS + 4 * 3_600_000 });
+    const manager = new SimulationRunManager();
+    const at = (minutes: number, state: string, id: string) => ({
+      event_id: id,
+      timestamp: new Date(BASE_MS + minutes * 60_000).toISOString(),
+      machine_id: 'PLC-01',
+      line_id: 'line-01',
+      machine_type: 'plc-controller',
+      state,
+      metrics: { cycle_ms: 900 },
+    });
+    manager.ingestExternalBatch(
+      [at(0, 'RUNNING', 'l1'), at(1, 'FAULT', 'l2'), at(120, 'FAULT', 'l3')],
+      ONE_MINUTE
+    );
+    const rows = ingestFeatures(manager).sort((a, b) => a.window_start.localeCompare(b.window_start));
+    expect(rows.map((r) => r.will_fail_next_window)).toEqual([1, null, null]);
+    manager.stopAllRuns();
+  });
+
+  it('counts only accepted events per machine', () => {
+    vi.useFakeTimers({ now: BASE_MS + 120_000 });
+    const manager = new SimulationRunManager();
+    const good = {
+      event_id: 'acc-1',
+      timestamp: new Date(BASE_MS).toISOString(),
+      machine_id: 'PLC-01',
+      line_id: 'line-01',
+      machine_type: 'plc-controller',
+      state: 'RUNNING',
+      metrics: { cycle_ms: 900 },
+    };
+    const bad = { ...good, event_id: 'acc-2', machine_id: 'PLC-02', metrics: {} };
+    const result = manager.ingestExternalBatch([good, good, bad], ONE_MINUTE);
+    expect(result.accepted).toBe(1);
+    expect([...result.acceptedByMachine.entries()]).toEqual([['PLC-01', 1]]);
     manager.stopAllRuns();
   });
 });

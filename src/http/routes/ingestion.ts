@@ -196,17 +196,11 @@ export function registerIngestionRoutes(apiRouter: Router, ctx: HttpContext): vo
         ingestTransport: jobConfig.current.ingestTransport,
       });
 
-      const countsByMachine = new Map<string, number>();
-      if (result.accepted > 0) {
-        for (const item of rawEvents) {
-          if (item && typeof item === 'object' && !Array.isArray(item)) {
-            const mId = (item as Record<string, unknown>).machine_id;
-            if (typeof mId === 'string' && mId.trim()) {
-              countsByMachine.set(mId.trim(), (countsByMachine.get(mId.trim()) ?? 0) + 1);
-            }
-          }
-        }
-        await connectionManager.recordIngestedMachineCounts(countsByMachine);
+      // Only accepted events count towards a connection's "last data" figures: quarantined and
+      // duplicate events of the same batch are not data from the machine.
+      const { acceptedByMachine, ...response } = result;
+      if (acceptedByMachine.size > 0) {
+        await connectionManager.recordIngestedMachineCounts(acceptedByMachine);
       }
 
       metricsRegistry.recordIngestionBatch(result.accepted, result.quarantined);
@@ -217,7 +211,7 @@ export function registerIngestionRoutes(apiRouter: Router, ctx: HttpContext): vo
         validationTier: tier,
       });
 
-      res.status(202).json(result);
+      res.status(202).json(response);
     } catch (err) {
       logInternalError(err, 'Batch ingestion failed', requestId);
       res.status(500).json({

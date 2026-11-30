@@ -411,7 +411,12 @@ export function mergeFeatureRows(base: MlFeatureRow, inc: MlFeatureRow): MlFeatu
     degraded_count: base.degraded_count + inc.degraded_count,
     state_transitions_count: base.state_transitions_count + inc.state_transitions_count,
     time_in_fault_sec: round(timeInFault, 2),
-    is_anomalous_window: Math.max(base.is_anomalous_window, inc.is_anomalous_window),
+    // Same rule as materializeBucket on the merged counts: every other condition is a maximum,
+    // already carried by the two parts, but two DEGRADED readings can sit one in each part.
+    is_anomalous_window:
+      base.is_anomalous_window === 1 || inc.is_anomalous_window === 1 || base.degraded_count + inc.degraded_count >= 2
+        ? 1
+        : 0,
     will_fail_next_window: inc.will_fail_next_window ?? base.will_fail_next_window,
     state_known_count: known,
     availability_pct: availabilityPct(windowSec, n, known, timeInFault),
@@ -872,10 +877,13 @@ export class SimulationRunManager {
     deduplicated: number;
     quarantined: number;
     lateDropped: number;
+    /** Accepted events per machine (quarantined and duplicate events excluded). */
+    acceptedByMachine: Map<string, number>;
   } {
     const run = this.ensureIngestRun(runDefaults);
 
     let accepted = 0;
+    const acceptedByMachine = new Map<string, number>();
     let deduplicated = 0;
     let quarantined = 0;
     const lateDroppedBefore = run.lateEventsDropped;
@@ -1042,6 +1050,7 @@ export class SimulationRunManager {
       });
       this.maybeRotateSegment(run, event.timestamp);
       accepted += 1;
+      acceptedByMachine.set(event.machine_id, (acceptedByMachine.get(event.machine_id) ?? 0) + 1);
     }
 
     const snap = this.buildSnapshot(run);
@@ -1055,6 +1064,7 @@ export class SimulationRunManager {
       // Accepted events whose aggregation window had already been evicted from memory: they are
       // counted but do not reach a feature row, so the client is told instead of a silent 202.
       lateDropped: run.lateEventsDropped - lateDroppedBefore,
+      acceptedByMachine,
     };
   }
 
@@ -1755,11 +1765,17 @@ export class SimulationRunManager {
       list.push(item);
       byMachine.set(item.row.machine_id, list);
     }
+    // The label of a window is the anomaly flag of the window `horizon` window-lengths later in
+    // time, not of the next row in the list: after a gap (machine stopped, gateway offline) the
+    // next row can be hours later. Without the future window in memory the row keeps the label it
+    // already has (null, or the one stored in PostgreSQL before a restart).
     for (const list of byMachine.values()) {
-      for (let i = 0; i < list.length; i++) {
-        const horizon = list[i].bucket.epoch.config.horizonWindows ?? 1;
-        if (i + horizon < list.length) {
-          list[i].row.will_fail_next_window = list[i + horizon].row.is_anomalous_window;
+      const byStart = new Map(list.map((item) => [Date.parse(item.row.window_start), item.row]));
+      for (const { bucket, row } of list) {
+        const horizon = bucket.epoch.config.horizonWindows ?? 1;
+        const future = byStart.get(Date.parse(row.window_start) + horizon * row.window_minutes * 60_000);
+        if (future && future.window_minutes === row.window_minutes) {
+          row.will_fail_next_window = future.is_anomalous_window;
         }
       }
     }

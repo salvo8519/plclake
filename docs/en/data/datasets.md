@@ -10,8 +10,10 @@ One row per machine and window, with the columns of `ml_machine_features` descri
 [dataset schema](../reference/dataset-schema.md): window statistics of the channels, fault and
 state counts, `is_anomalous_window` (the window itself) and `will_fail_next_window` (the
 anomaly flag of the same machine one to three windows later, set by **Anti-Leakage Lead
-Horizon** in Job Configuration). The label is empty for the last windows, whose future is not known yet: drop
-those rows before training.
+Horizon** in Job Configuration). The future window is found by time (the window that starts
+that many window lengths later), not by row order: after a gap, such as a machine stopped or a
+gateway offline, the label stays empty instead of pointing at a window hours later. The label is
+also empty for the last windows, whose future is not known yet: drop those rows before training.
 
 `dataset_version` is a label, not a schema version: the columns are the same for every value.
 Change it (**Dataset Schema Version** in Job Configuration) whenever you change the window

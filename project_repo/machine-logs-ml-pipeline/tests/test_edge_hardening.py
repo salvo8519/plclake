@@ -490,6 +490,26 @@ def test_e8_mqtt_broker_refusal_is_reported_by_the_poll(fake_paho: Any) -> None:
     buf.ensure_started(_mqtt_conn())
 
 
+def test_e8_retained_message_sent_again_after_reconnect_is_not_collected_twice(
+    fake_paho: Any,
+) -> None:
+    buf = MqttSubscriptionBuffer()
+    buf.ensure_started(_mqtt_conn(tag_bindings=[TagBinding("a", "metric_a")]))
+    client = fake_paho.instances[0]
+    retained = types.SimpleNamespace(
+        topic="t", payload=b'{"a": 1, "timestamp": "2026-11-30T10:00:00Z"}', retain=True
+    )
+    client.on_message(None, None, retained)
+    assert buf.pop_latest("c1").get("a") == 1
+    client.on_message(None, None, retained)  # broker resends it after a reconnection
+    assert buf.pop_latest("c1") == {}
+    newer = types.SimpleNamespace(
+        topic="t", payload=b'{"a": 2, "timestamp": "2026-11-30T10:05:00Z"}', retain=True
+    )
+    client.on_message(None, None, newer)
+    assert buf.pop_latest("c1").get("a") == 2
+
+
 def test_e8_missing_paho_is_an_explicit_error() -> None:
     with mock.patch.dict(sys.modules, {"paho": None, "paho.mqtt": None, "paho.mqtt.client": None}):
         with pytest.raises(RuntimeError, match="paho-mqtt"):

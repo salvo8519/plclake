@@ -24,14 +24,17 @@ VALID_STATES = {"IDLE", "RUNNING", "DEGRADED", "FAULT", "MAINTENANCE"}
 # Inclusive range of temp_c, as TEMP_C_RANGE in src/apiSchemas.ts of the server.
 TEMP_C_MIN = -50.0
 TEMP_C_MAX = 250.0
-# Vibration p95 above which a manufacturing window is anomalous (server: vibrationP95Threshold).
-VIB_P95_ANOMALY_MM_S = 4.5
+# Defaults of the server Job Configuration (src/serverConfig.ts): vibration p95 above which a
+# manufacturing window is anomalous (vibrationP95Threshold) and temperature limit of the
+# manufacturing domain (tempAnomalyThresholdC, which replaces the catalog limit there).
+VIB_P95_ANOMALY_MM_S = 3.5
+MANUFACTURING_TEMP_ANOMALY_C = 82.0
 
 # Copy of the channel layout of the built-in machine catalog of the server
 # (BUILTIN_MACHINE_CATALOG in src/machineCatalog.ts): type id, domain, primary and secondary
 # channel with their units. tests/test_builder_channels.py fails when the two diverge.
-# The fault thresholds are those of the kit simulator (src/simulator/main.py), which generates
-# values around its own nominals; they are not checked against the server catalog.
+# The fault thresholds (temp_fault_c, primary_fault) are those of the server catalog too, so the
+# builder and the server flag the same windows as anomalous; the same test checks them.
 MACHINE_SPECS: dict[str, dict[str, Any]] = {
     "plc-controller": {
         "type_id": "plc-controller",
@@ -41,7 +44,7 @@ MACHINE_SPECS: dict[str, dict[str, Any]] = {
         "secondary_key": "vibration_mm_s",
         "secondary_unit": "mm/s",
         "temp_fault_c": 82.0,
-        "primary_fault": 1750.0,
+        "primary_fault": 1450.0,
     },
     "siemens-s7-1500": {
         "type_id": "siemens-s7-1500",
@@ -70,8 +73,8 @@ MACHINE_SPECS: dict[str, dict[str, Any]] = {
         "primary_unit": "mm/s",
         "secondary_key": "cycle_ms",
         "secondary_unit": "ms",
-        "temp_fault_c": 84.0,
-        "primary_fault": 5.2,
+        "temp_fault_c": 85.0,
+        "primary_fault": 4.5,
     },
     "gas-flow-meter": {
         "type_id": "gas-flow-meter",
@@ -80,8 +83,8 @@ MACHINE_SPECS: dict[str, dict[str, Any]] = {
         "primary_unit": "Nm3/h",
         "secondary_key": "pressure_bar",
         "secondary_unit": "bar",
-        "temp_fault_c": 65.0,
-        "primary_fault": 1450.0,
+        "temp_fault_c": 48.0,
+        "primary_fault": 640.0,
     },
     "methane-compressor": {
         "type_id": "methane-compressor",
@@ -90,7 +93,7 @@ MACHINE_SPECS: dict[str, dict[str, Any]] = {
         "primary_unit": "bar",
         "secondary_key": "flow_nm3_h",
         "secondary_unit": "Nm3/h",
-        "temp_fault_c": 95.0,
+        "temp_fault_c": 92.0,
         "primary_fault": 38.0,
     },
     "power-meter": {
@@ -100,8 +103,8 @@ MACHINE_SPECS: dict[str, dict[str, Any]] = {
         "primary_unit": "kW",
         "secondary_key": "frequency_hz",
         "secondary_unit": "Hz",
-        "temp_fault_c": 75.0,
-        "primary_fault": 680.0,
+        "temp_fault_c": 72.0,
+        "primary_fault": 510.0,
     },
     "turbine-generator": {
         "type_id": "turbine-generator",
@@ -110,8 +113,8 @@ MACHINE_SPECS: dict[str, dict[str, Any]] = {
         "primary_unit": "kW",
         "secondary_key": "voltage_v",
         "secondary_unit": "V",
-        "temp_fault_c": 105.0,
-        "primary_fault": 3800.0,
+        "temp_fault_c": 96.0,
+        "primary_fault": 1620.0,
     },
 }
 
@@ -602,7 +605,10 @@ def merge_and_prune_event_store(
 
     has_existing = staging_parquet.exists()
     has_new = not new_df.empty
-    if not has_existing and not has_new:
+    if not has_new:
+        # Nothing changed: no window to recompute. Recomputing the whole store on every idle
+        # cycle cost a full pass and rewrote its oldest window, cut by the retention prune, with
+        # part of its readings.
         return pd.DataFrame()
 
     staging_parquet.parent.mkdir(parents=True, exist_ok=True)
@@ -610,15 +616,13 @@ def merge_and_prune_event_store(
 
     con = duckdb.connect()
     try:
-        if has_existing and has_new:
+        if has_existing:
             con.register("incoming_events", new_df)
             source_sql = f"""
                 SELECT * FROM read_parquet('{staging_parquet}')
                 UNION ALL BY NAME
                 SELECT * FROM incoming_events
             """  # noqa: S608
-        elif has_existing:
-            source_sql = f"SELECT * FROM read_parquet('{staging_parquet}')"  # noqa: S608
         else:
             con.register("incoming_events", new_df)
             source_sql = "SELECT * FROM incoming_events"
@@ -643,7 +647,8 @@ def merge_and_prune_event_store(
                 WITH max_ref AS (SELECT MAX(timestamp) AS max_ts FROM deduped_events)
                 SELECT d.*
                 FROM deduped_events d, max_ref
-                WHERE d.timestamp >= max_ref.max_ts - INTERVAL '{int(retention_hours)} hours'
+                -- Cut on a whole UTC hour, so the oldest window kept is complete (windows up to 60 min).
+                WHERE d.timestamp >= time_bucket(INTERVAL '1 hour', max_ref.max_ts - INTERVAL '{int(retention_hours)} hours')
                 ORDER BY d.machine_id, d.timestamp, d.event_id
             ) TO '{tmp_staging}' (FORMAT PARQUET, COMPRESSION ZSTD);
         """  # noqa: S608
@@ -804,6 +809,8 @@ def build_ml_features(
     expected_sample_sec: float = 4.0,
     horizon_windows: int = 1,
     dataset_version: str = "v1",
+    temp_anomaly_c: float = MANUFACTURING_TEMP_ANOMALY_C,
+    vibration_p95_threshold: float = VIB_P95_ANOMALY_MM_S,
 ) -> pd.DataFrame:
     """
     One feature row per machine and window, with the semantics of the server windows: the primary
@@ -854,13 +861,18 @@ def build_ml_features(
         missing_hb = max(0, expected_samples - sample_count)
         valid_ratio = round(min(1.0, sample_count / float(expected_samples)), 4)
 
+        # Same rule as the server (materializeBucket): the manufacturing temperature limit comes
+        # from the job configuration, the others from the machine catalog.
+        temp_limit = temp_anomaly_c if domain == "manufacturing" else spec["temp_fault_c"]
         is_anomalous = int(
             fault_count > 0
             or degraded_count >= 2
-            or (temp_max is not None and temp_max > spec["temp_fault_c"])
+            or (temp_max is not None and temp_max > temp_limit)
             or primary_max > spec["primary_fault"]
             or (
-                domain == "manufacturing" and vib_p95 is not None and vib_p95 > VIB_P95_ANOMALY_MM_S
+                domain == "manufacturing"
+                and vib_p95 is not None
+                and vib_p95 > vibration_p95_threshold
             )
         )
 
@@ -916,10 +928,20 @@ def build_ml_features(
     out_df = coerce_feature_dtypes(pd.DataFrame.from_records(rows, columns=FEATURE_COLUMNS))
     out_df = out_df.sort_values(["machine_id", "window_start"]).reset_index(drop=True)
 
-    # Anti-leakage predictive target: label window t using future window t + horizon_windows
+    # Anti-leakage predictive target: label window t with the anomaly flag of the window that
+    # starts horizon_windows window-lengths later in time (same rule as the server). Matching by
+    # time, not by row position: after a gap the next row can be hours later, and a missing
+    # future window leaves the label unknown (NULL).
     if horizon_windows >= 1 and not out_df.empty:
-        future_shifted = out_df.groupby("machine_id")["is_anomalous_window"].shift(-horizon_windows)
-        out_df["will_fail_next_window"] = future_shifted.astype("Int64")
+        future = out_df[["machine_id", "window_start", "is_anomalous_window"]].rename(
+            columns={"window_start": "future_start", "is_anomalous_window": "future_flag"}
+        )
+        lookup = out_df[["machine_id", "window_start"]].assign(
+            future_start=out_df["window_start"]
+            + pd.Timedelta(minutes=window_minutes * horizon_windows)
+        )
+        matched = lookup.merge(future, on=["machine_id", "future_start"], how="left")
+        out_df["will_fail_next_window"] = matched["future_flag"].astype("Int64").to_numpy()
 
     return out_df.sort_values(["dt", "machine_id", "window_start"]).reset_index(drop=True)
 
@@ -1220,7 +1242,11 @@ def run_once(args: argparse.Namespace) -> dict[str, Any]:
             minutes=args.watermark_lookback_minutes
         )
         earliest_new = ingestion.valid_df["timestamp"].min()
-        min_affected_ts = min(wm, earliest_new).floor(f"{args.window_minutes}min")
+        # Back by horizon_windows more windows: the windows before the first changed one get
+        # their label from it, so they are recomputed too (otherwise their label stays NULL).
+        min_affected_ts = min(wm, earliest_new).floor(f"{args.window_minutes}min") - timedelta(
+            minutes=args.window_minutes * args.horizon_windows
+        )
 
     staging_parquet = (
         args.checkpoint_file.parent / "normalized_events.parquet"
@@ -1243,6 +1269,8 @@ def run_once(args: argparse.Namespace) -> dict[str, Any]:
         expected_sample_sec=expected_sample_sec,
         horizon_windows=args.horizon_windows,
         dataset_version=args.dataset_version,
+        temp_anomaly_c=getattr(args, "temp_anomaly_c", MANUFACTURING_TEMP_ANOMALY_C),
+        vibration_p95_threshold=getattr(args, "vibration_p95_threshold", VIB_P95_ANOMALY_MM_S),
     )
     parquet_files = write_partitioned_parquet(
         features,
@@ -1322,6 +1350,18 @@ def main() -> None:
     parser.add_argument("--window-minutes", type=int, default=5)
     parser.add_argument("--watermark-lookback-minutes", type=int, default=15)
     parser.add_argument("--horizon-windows", type=int, default=1)
+    parser.add_argument(
+        "--temp-anomaly-c",
+        type=float,
+        default=MANUFACTURING_TEMP_ANOMALY_C,
+        help="Temperature limit of manufacturing machines (server: tempAnomalyThresholdC)",
+    )
+    parser.add_argument(
+        "--vibration-p95-threshold",
+        type=float,
+        default=VIB_P95_ANOMALY_MM_S,
+        help="Vibration p95 limit of manufacturing machines (server: vibrationP95Threshold)",
+    )
     parser.add_argument("--expected-sample-sec", type=float, default=4.0)
     parser.add_argument("--dataset-version", type=str, default="v1")
     parser.add_argument("--partition-layout", type=str, default="domain/dt")

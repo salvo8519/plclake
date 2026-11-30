@@ -234,6 +234,8 @@ Options of the dataset-builder service, passed as command-line flags by docker-c
 | `BUILDER_WINDOW_MINUTES` | `5` | Length of a feature window in minutes (default 5). |
 | `BUILDER_WATERMARK_LOOKBACK_MIN` | `15` | Minutes before the last processed event that every run recomputes, so late events update their windows (default 15). |
 | `BUILDER_HORIZON_WINDOWS` | `1` | Number of windows ahead that the will_fail_next_window label looks at (default 1). |
+| `BUILDER_TEMP_ANOMALY_C` | `82` | Temperature limit in °C of manufacturing windows: a higher maximum marks the window anomalous, as Thermal Anomaly Cutoff in the server Job Configuration (default 82); other domains use the catalog limit of the machine type. |
+| `BUILDER_VIB_P95_THRESHOLD` | `3.5` | Vibration p95 limit in mm/s of manufacturing windows: a higher value marks the window anomalous, as Vibration p95 Cutoff in the server Job Configuration (default 3.5). |
 | `BUILDER_WATCH_INTERVAL_SEC` | `30` | Seconds between two runs of the builder (docker-compose.yml default 30); 0 runs once and exits. |
 | `BUILDER_PARTITION_LAYOUT` | `domain/dt` | Folder layout of the Parquet output: `domain/dt` gives `domain=<domain>/dt=<date>` (default); any other value gives `dt=<date>/machine_id=<machine>`. |
 | `BUILDER_PARQUET_COMPRESSION` | `zstd` | Parquet compression codec, e.g. zstd (default) or snappy. |
