@@ -1,6 +1,6 @@
 ---
 source: concepts/security-model.md
-source_hash: d9a2361e8fd1
+source_hash: 6cfc38fabf5e
 ---
 # Modello di sicurezza
 
@@ -177,6 +177,9 @@ registro è la tabella `audit_log` in PostgreSQL; senza database, un file locale
 ultime 2.000 voci. Si esporta in CSV dalla console o con `GET /api/v1/audit/logs`. Gli
 amministratori del database possono modificare la tabella: il registro documenta l'attività,
 non è a prova di manomissione.
+Quando una voce non si può scrivere in PostgreSQL la richiesta si completa comunque, la voce resta
+nel file locale e l'errore viene registrato nel log e contato in
+`telemetry_persistence_failures_total`, così si può impostare un allarme.
 
 Il registro contiene le e-mail degli utenti e gli indirizzi dei client, perciò per leggerlo
 serve la vista **Registro Audit** nella matrice dei ruoli (per un token API personale, nel ruolo

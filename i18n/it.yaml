@@ -186,6 +186,7 @@ descriptions:
   metric.telemetry_events_ingested_total: "Totale degli eventi di telemetria validi acquisiti tramite API"
   metric.telemetry_events_quarantined_total: "Totale degli eventi di telemetria malformati messi in quarantena"
   metric.telemetry_alerts_dispatched_total: "Totale degli invii di notifica tentati, per canale e stato"
+  metric.telemetry_persistence_failures_total: "Scritture durevoli fallite per archivio (audit_log, auth_users, role_permissions); i dati possono mancare dal database"
   metric.telemetry_http_requests_total: "Totale delle richieste HTTP gestite, per metodo, route e classe di stato"
   metric.telemetry_http_request_duration_ms: "Istogramma della latenza delle richieste HTTP, in millisecondi"
   env.server.PORT: "Porta HTTP su cui il server è in ascolto, su tutte le interfacce di rete (predefinita 3000)."

@@ -30,6 +30,7 @@ export class PlatformMetricsRegistry {
   private eventsIngestedTotal = 0;
   private eventsQuarantinedTotal = 0;
   private alertsDispatched = new Map<string, { channel: string; status: string; count: number }>();
+  private persistenceFailures = new Map<string, number>();
 
   recordHttpRequest(method: string, route: string, statusCode: number, durationMs: number): void {
     const statusClass = `${Math.floor(statusCode / 100)}xx`;
@@ -66,6 +67,11 @@ export class PlatformMetricsRegistry {
   recordIngestionBatch(accepted: number, quarantined: number): void {
     if (accepted > 0) this.eventsIngestedTotal += accepted;
     if (quarantined > 0) this.eventsQuarantinedTotal += quarantined;
+  }
+
+  /** A durable write that failed (audit log, users, role matrix): the data may be lost. */
+  recordPersistenceFailure(store: string): void {
+    this.persistenceFailures.set(store, (this.persistenceFailures.get(store) ?? 0) + 1);
   }
 
   recordAlertDelivery(channel: string, status: string): void {
@@ -139,6 +145,14 @@ export class PlatformMetricsRegistry {
     lines.push(
       `telemetry_events_quarantined_total${formatLabels({ site_id: siteId })} ${this.eventsQuarantinedTotal}`
     );
+
+    lines.push(
+      '# HELP telemetry_persistence_failures_total Durable writes that failed by store (audit_log, auth_users, role_permissions); the data may be missing from the database'
+    );
+    lines.push('# TYPE telemetry_persistence_failures_total counter');
+    for (const [store, count] of this.persistenceFailures) {
+      lines.push(`telemetry_persistence_failures_total${formatLabels({ site_id: siteId, store })} ${count}`);
+    }
 
     lines.push('# HELP telemetry_alerts_dispatched_total Total alert deliveries attempted by channel and status');
     lines.push('# TYPE telemetry_alerts_dispatched_total counter');

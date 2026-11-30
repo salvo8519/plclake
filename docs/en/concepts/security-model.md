@@ -163,6 +163,9 @@ anonymous requests refused as unauthenticated or aimed at unknown routes. The lo
 `audit_log` table in PostgreSQL; without a database, a local file keeps the latest 2,000
 entries. It can be exported as CSV from the console or with `GET /api/v1/audit/logs`.
 Database administrators can edit the table: the log records activity, it is not tamper-proof.
+When an entry cannot be written to PostgreSQL the request still completes, the entry stays in
+the local file, and the failure is logged and counted in `telemetry_persistence_failures_total`,
+so an alert can be set on it.
 
 The log contains user e-mails and client addresses, so reading it needs the **Audit Log** view
 in the role matrix (for a personal API token, in its owner's role) or the `admin` machine key;

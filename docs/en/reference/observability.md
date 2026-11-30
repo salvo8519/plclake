@@ -76,6 +76,7 @@ Every metric carries the `site_id` label, from `PLANT_SITE_ID`. Notes on reading
 | `telemetry_plant_fault_windows_total` | gauge | `site_id` | Latest anomalous/fault feature windows observed |
 | `telemetry_events_ingested_total` | counter | `site_id` | Total valid telemetry events ingested via API |
 | `telemetry_events_quarantined_total` | counter | `site_id` | Total malformed telemetry events quarantined |
+| `telemetry_persistence_failures_total` | counter |  | Durable writes that failed by store (audit_log, auth_users, role_permissions); the data may be missing from the database |
 | `telemetry_alerts_dispatched_total` | counter | `site_id`, `channel`, `status` | Total alert deliveries attempted by channel and status |
 | `telemetry_http_requests_total` | counter | `site_id`, `method`, `route`, `status_class` | Total HTTP requests handled by method, route, and status class |
 | `telemetry_http_request_duration_ms` | histogram | `site_id`, `le` | HTTP request latency histogram in milliseconds |

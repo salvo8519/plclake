@@ -25,6 +25,7 @@ import {
   findForbiddenViews,
 } from './config/rolePolicy.ts';
 import { logger } from './logger.ts';
+import { metricsRegistry } from './observability.ts';
 import { LoginThrottle } from './loginThrottle.ts';
 import { atomicWriteJson } from './utils/persistence.ts';
 import {
@@ -477,6 +478,7 @@ export class AuthAuditManager {
       try {
         await this.dbStore.saveState(key, payload);
       } catch (err) {
+        metricsRegistry.recordPersistenceFailure(key);
         logger.error('database', `Saving ${key} to PostgreSQL failed: the change is not durable`, {
           error: err instanceof Error ? err.message : String(err),
         });
@@ -920,12 +922,19 @@ export class AuthAuditManager {
       this.auditLogs.length = MAX_LOCAL_AUDIT_ENTRIES;
     }
 
-    try {
-      if (this.dbStore?.isPostgresActive()) {
+    if (this.dbStore?.isPostgresActive()) {
+      try {
         await this.dbStore.insertAuditLog(fullEntry);
+      } catch (err) {
+        // The request is not refused for this, but the entry is missing from the table the
+        // console and the export read: report it so that an alert can fire.
+        metricsRegistry.recordPersistenceFailure('audit_log');
+        logger.error('database', 'Writing an audit entry to PostgreSQL failed: kept in the local file only', {
+          action: fullEntry.action,
+          requestId: fullEntry.requestId,
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
-    } catch {
-      // Non-fatal fallback to file audit log
     }
     await this.persistAuditLogs();
     return fullEntry;

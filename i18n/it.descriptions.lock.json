@@ -168,6 +168,7 @@
   "metric.telemetry_feature_rows_stored": "463666148b9d",
   "metric.telemetry_http_request_duration_ms": "43906e795424",
   "metric.telemetry_http_requests_total": "53b8f2b6a3b1",
+  "metric.telemetry_persistence_failures_total": "f0facfef2fd8",
   "metric.telemetry_plant_fault_windows_total": "41dec85ffd9e",
   "metric.telemetry_plant_oee_availability_pct": "8418916ffcd9",
   "metric.telemetry_process_heap_used_bytes": "676f02342f49",
