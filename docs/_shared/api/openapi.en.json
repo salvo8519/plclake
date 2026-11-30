@@ -6124,6 +6124,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "The user accounts were changed outside this server meanwhile (admin-reset-password): nothing was saved, retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         }
       }
@@ -6310,6 +6320,26 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid e-mail, weak password or e-mail already in use",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The user accounts were changed outside this server meanwhile (admin-reset-password): nothing was saved, retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         }
       }
@@ -6404,6 +6434,16 @@
           },
           "404": {
             "description": "User not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The user accounts were changed outside this server meanwhile (admin-reset-password): nothing was saved, retry",
             "content": {
               "application/json": {
                 "schema": {

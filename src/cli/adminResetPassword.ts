@@ -6,13 +6,14 @@
  *
  * It works on the same state store as the server (PostgreSQL when DATABASE_URL is set, the local
  * .state directory otherwise) through AuthAuditManager, so the persistence rules are the server's.
- * The server keeps accounts and sessions in memory: it must be stopped while this runs, or
- * restarted right after, to use the new password and to end the sessions of the account.
+ * It can run while the server is up: the accounts carry a write counter, so neither side
+ * overwrites the other, and a running server (1.3 or later) reloads the accounts within
+ * USER_STORE_WATCH_MS, applying the new password and ending the sessions of the account.
  */
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { AuthAuditManager } from '../authAudit.ts';
+import { AuthAuditManager, USER_STORE_WATCH_MS, UserStoreConflictError } from '../authAudit.ts';
 import { MIN_USER_PASSWORD_LENGTH } from '../config/passwordPolicy.ts';
 import { resolveSecurityPolicy } from '../config/securityPolicy.ts';
 import { DatabaseStore } from '../db.ts';
@@ -24,6 +25,9 @@ export const EXIT_OK = 0;
 export const EXIT_NOT_FOUND = 1;
 export const EXIT_USAGE = 2;
 export const EXIT_FAILURE = 3;
+
+/** Attempts when the server saves the accounts at the same moment as this command. */
+const MAX_CONFLICT_RETRIES = 3;
 
 export interface CliIo {
   out: (line: string) => void;
@@ -136,11 +140,18 @@ export async function runAdminResetPasswordCli(argv: readonly string[], options:
     const rootDir = path.resolve(options.rootDir ?? process.cwd());
     const manager = new AuthAuditManager(rootDir, dbStore, policy);
     await manager.init({ seedIfEmpty: false });
-    const result = await manager.resetPassword(parsed.email, password, {
-      actor: CLI_RESET_ACTOR,
-      actorRole: 'system',
-      requestId: `cli-${crypto.randomUUID()}`,
-    });
+    const context = { actor: CLI_RESET_ACTOR, actorRole: 'system', requestId: `cli-${crypto.randomUUID()}` };
+    // The server may save the accounts at the same moment (a sign-in): the write is then
+    // refused instead of overwriting, and retried on the reloaded accounts.
+    let result: Awaited<ReturnType<typeof manager.resetPassword>> = null;
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        result = await manager.resetPassword(parsed.email, password, context);
+        break;
+      } catch (err) {
+        if (!(err instanceof UserStoreConflictError) || attempt >= MAX_CONFLICT_RETRIES) throw err;
+      }
+    }
     await manager.flush();
     if (!result) {
       const store = dbStore.isPostgresActive() ? 'PostgreSQL store (DATABASE_URL)' : `local store ${path.join(rootDir, '.state')}`;
@@ -156,13 +167,12 @@ export async function runAdminResetPasswordCli(argv: readonly string[], options:
     io.out(`Audit entry recorded with actor ${CLI_RESET_ACTOR}.`);
     const serverRunning = await (options.isServerRunning ?? probeLocalServer)();
     if (serverRunning) {
-      io.err(
-        'A PLCLake server is running here: it keeps accounts and sessions in memory and does not see ' +
-          'the new password until it restarts. Restart it now (docker compose restart, or kubectl ' +
-          'rollout restart); the restart also ends every open session of this account.'
+      io.out(
+        `The running server applies the new password within ${USER_STORE_WATCH_MS / 1000} seconds, or at the ` +
+          'next sign-in, and ends the open sessions of this account: no restart is needed.'
       );
     } else {
-      io.out('Start (or restart) the PLCLake server to use the new password.');
+      io.out('Start the PLCLake server to use the new password.');
     }
     return EXIT_OK;
   } catch (err) {

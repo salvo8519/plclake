@@ -128,36 +128,34 @@ By default the command generates a 24-character password and prints it once: sto
 change it from the console if you prefer one of your own. With `--stdin` it reads the password
 from the first line of standard input (at least 12 characters) and prints nothing secret.
 
-The server keeps accounts and sessions in memory: it sees the new password only after a
-restart, and the restart is also what ends the open sessions of the account. On Compose, stop
-the app first, so that it cannot overwrite the reset with its own copy of the accounts:
+The command can run while the server is up, with no restart. Every save of the accounts
+carries a write counter, so neither the server nor the command can overwrite a change made by
+the other in the meantime. The running server applies the new password at the next sign-in,
+and within 10 seconds ends the open sessions of the account. On Compose, run it in the app
+container:
 
 ```bash
-docker compose stop plclake
-docker compose run --rm plclake node dist-server/admin-reset-password.mjs --email admin@plant.local
-docker compose start plclake
+docker compose exec plclake node dist-server/admin-reset-password.mjs --email admin@plant.local
 ```
 
 To choose the password, pass it on standard input (`-T` keeps the input free of a terminal):
 
 ```bash
-printf '%s\n' "$NEW_PASSWORD" | docker compose run --rm -T plclake \
+printf '%s\n' "$NEW_PASSWORD" | docker compose exec -T plclake \
   node dist-server/admin-reset-password.mjs --email admin@plant.local --stdin
 ```
 
 On the evaluation stack the service is called `app` instead of `plclake`.
 
-On Kubernetes run the command in the running pod and restart the deployment straight after:
+On Kubernetes run the command in the running pod:
 
 ```bash
 kubectl -n plclake-prod exec deployment/plclake -- \
   node dist-server/admin-reset-password.mjs --email admin@plant.local
-kubectl -n plclake-prod rollout restart deployment/plclake
 ```
 
-Between the two commands the old pod still accepts the old password, and a login of any user
-there can save its copy of the accounts over the reset. If the new password is refused after the
-restart, run both commands again.
+A server of version 1.2 or earlier does not reload the accounts: restart it after the command
+and before anyone signs in, otherwise its next save erases the reset.
 
 From a source checkout (development), `npm run admin:reset-password -- --email <email>` runs the
 same command. Exit codes: 0 done, 1 no account with that e-mail, 2 wrong arguments or password

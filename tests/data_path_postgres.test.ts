@@ -64,6 +64,14 @@ describe.skipIf(!url)('PostgreSQL data path (real database)', () => {
       DROP VIEW IF EXISTS vw_ba_controllo_gestione_daily;
       DROP TABLE IF EXISTS ml_machine_features;
       DROP TABLE IF EXISTS ingest_quarantine;
+      DROP TABLE IF EXISTS control_plane_state;
+    `);
+    // State table of 1.2 and earlier: no write counter, one stored document.
+    await admin.query(`
+      CREATE TABLE control_plane_state (
+        state_key TEXT PRIMARY KEY, payload_json JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      INSERT INTO control_plane_state (state_key, payload_json) VALUES ('legacy_doc', '["v1.2"]');
     `);
     // A table created by an earlier version: NOT NULL temperatures, no new columns.
     await admin.query(`
@@ -244,5 +252,51 @@ describe.skipIf(!url)('PostgreSQL data path (real database)', () => {
     expect(await store.countAuditLog()).toBe(2);
     expect(await store.pruneAuditLog(30)).toBe(1);
     expect(await store.countAuditLog()).toBe(1);
+  });
+
+  it('saves a state document only over the version it read (compare and set)', async () => {
+    // A document written by 1.2 reads as version 0 and can be taken over from there once.
+    expect(await store.getStateWithVersion('legacy_doc')).toEqual({ payload: ['v1.2'], version: 0 });
+    expect(await store.saveStateIfVersion('legacy_doc', ['v1.3'], 0)).toBe(1);
+    expect(await store.saveStateIfVersion('legacy_doc', ['stale'], 0)).toBeNull();
+    // An unconditional write moves the counter too, so a writer that read version 1 is refused.
+    await store.saveState('legacy_doc', ['other writer']);
+    expect(await store.getStateVersion('legacy_doc')).toBe(2);
+    expect(await store.saveStateIfVersion('legacy_doc', ['stale'], 1)).toBeNull();
+    expect((await store.getStateWithVersion('legacy_doc')).payload).toEqual(['other writer']);
+    // A new document is created at version 1, once.
+    expect(await store.saveStateIfVersion('new_doc', ['a'], 0)).toBe(1);
+    expect(await store.saveStateIfVersion('new_doc', ['b'], 0)).toBeNull();
+  });
+
+  it('keeps a password reset made while the server runs (user accounts in PostgreSQL)', async () => {
+    const fs = await import('node:fs/promises');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const { AuthAuditManager } = await import('../src/authAudit.ts');
+    await admin.query(`DELETE FROM control_plane_state WHERE state_key = 'auth_users'`);
+    const serverDir = await fs.mkdtemp(path.join(os.tmpdir(), 'plclake-pg-users-'));
+    const cliDir = await fs.mkdtemp(path.join(os.tmpdir(), 'plclake-pg-cli-'));
+    try {
+      const server = new AuthAuditManager(serverDir, store);
+      await server.init(); // seeds the built-in accounts into PostgreSQL
+      const cliStore = new DatabaseStore({ databaseUrl: url });
+      await cliStore.init();
+      const cli = new AuthAuditManager(cliDir, cliStore);
+      await cli.init({ seedIfEmpty: false });
+      const ctx = { actor: 'cli:admin-reset', actorRole: 'system', requestId: 'r1' };
+      expect(await cli.resetPassword('admin@plant.local', 'Recovered-Admin-2026!', ctx)).not.toBeNull();
+      await cli.flush();
+      await cliStore.close();
+      // The server's next write first reloads the accounts: the reset is kept, not overwritten.
+      await server.createUser({ email: 'pg-user@plant.local', fullName: 'PG', role: 'viewer', password: 'Pg-Viewer-2026!' });
+      expect(await server.authenticateLogin('admin@plant.local', 'Recovered-Admin-2026!')).not.toBeNull();
+      const stored = await store.getStateWithVersion<Array<{ email: string }>>('auth_users');
+      expect(stored.payload?.some((u) => u.email === 'pg-user@plant.local')).toBe(true);
+      await server.flush();
+    } finally {
+      await fs.rm(serverDir, { recursive: true, force: true });
+      await fs.rm(cliDir, { recursive: true, force: true });
+    }
   });
 });

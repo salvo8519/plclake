@@ -70,7 +70,7 @@ export async function createApp(options: CreateAppOptions = {}) {
   const plcCatalogManager = new PlcCatalogManager(rootDir, dbStore);
   const jobConfig = new JobConfigStore(rootDir, dbStore);
 
-  await authAuditManager.init();
+  await authAuditManager.init({ watchUserStore: true });
   await alertEngine.init();
   await plcCatalogManager.init();
   await jobConfig.load();

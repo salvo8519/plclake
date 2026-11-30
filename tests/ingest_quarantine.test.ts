@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { QueryResult, QueryResultRow } from 'pg';
 import { createApp } from '../server.ts';
 import { DatabaseStore, type QueryablePool } from '../src/db.ts';
+import { emptyPgResult } from './support/fakePg.ts';
 
 /**
  * GET /api/v1/ingest/quarantine: rejected telemetry is readable through the API, from PostgreSQL
@@ -119,7 +120,8 @@ describe('GET /ingest/quarantine with PostgreSQL configured', () => {
   function poolWith(handler: (text: string, values?: unknown[]) => QueryResultRow[] | Error): QueryablePool {
     return {
       async query<R extends QueryResultRow = QueryResultRow>(text: string, values?: unknown[]): Promise<QueryResult<R>> {
-        const out = text.includes('FROM ingest_quarantine') && text.trim().startsWith('SELECT') ? handler(text, values) : [];
+        if (!(text.includes('FROM ingest_quarantine') && text.trim().startsWith('SELECT'))) return emptyPgResult<R>(text);
+        const out = handler(text, values);
         if (out instanceof Error) throw out;
         return { rows: out as R[], rowCount: out.length, command: 'SELECT', oid: 0, fields: [] };
       },

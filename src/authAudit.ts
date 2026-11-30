@@ -158,6 +158,30 @@ interface ActiveSession {
 }
 
 const MAX_LOCAL_AUDIT_ENTRIES = 2000;
+interface CreateUserInput {
+  email: string;
+  fullName: string;
+  role: UserRole;
+  password: string;
+}
+
+type UserPatch = { role?: UserRole; active?: boolean; password?: string; fullName?: string };
+
+/** State key of the user accounts (control_plane_state, and the users.json file copy). */
+const USERS_STATE_KEY = 'auth_users';
+/** How often the server checks whether another writer changed the user accounts. */
+export const USER_STORE_WATCH_MS = 10_000;
+
+/**
+ * The user accounts were changed outside this process (admin-reset-password, another replica)
+ * after it read them: the change was not saved. Retrying works, on the reloaded accounts.
+ */
+export class UserStoreConflictError extends Error {
+  constructor() {
+    super('The user accounts were changed outside this server in the meantime: the change was not saved. Retry it.');
+    this.name = 'UserStoreConflictError';
+  }
+}
 export { MIN_USER_PASSWORD_LENGTH } from './config/passwordPolicy.ts';
 
 /** Built-in accounts. Passwords are never hard-coded: they come from the environment. */
@@ -313,6 +337,16 @@ export class AuthAuditManager {
   private dbStore: DatabaseStore | null;
   private masterKey: Buffer = crypto.randomBytes(32);
   private users: StoredUserAccount[] = [];
+  /**
+   * Write counter of the stored user accounts as this process last read or wrote them
+   * (PostgreSQL: control_plane_state.version; file store: modification time of users.json).
+   */
+  private usersVersion = 0;
+  /** User writes in progress: the store is never reloaded under them. */
+  private userWritesInFlight = 0;
+  /** A write found the store changed by someone else: reload once the writes in progress end. */
+  private usersReloadPending = false;
+  private usersWatchTimer: NodeJS.Timeout | null = null;
   private apiTokens: RuntimeApiToken[] = [];
   private lastTokenUsagePersistMs = 0;
   private auditLogs: AuditLogEntry[] = [];
@@ -358,7 +392,12 @@ export class AuthAuditManager {
    * Loads users, audit trail, role matrix and API tokens from the state store.
    * `seedIfEmpty: false` is for maintenance tools (admin CLI) that must never create accounts.
    */
-  async init(options: { seedIfEmpty?: boolean } = {}): Promise<void> {
+  /**
+   * @param options.watchUserStore the server sets it: every USER_STORE_WATCH_MS the accounts are
+   * reloaded if another writer (admin-reset-password) changed them, so a reset applies, and ends
+   * the sessions of that account, without a restart.
+   */
+  async init(options: { seedIfEmpty?: boolean; watchUserStore?: boolean } = {}): Promise<void> {
     this.masterKey = await resolveSecretsMasterKey(this.rootDir);
     await this.loadUsers();
     await this.loadAuditLogs();
@@ -369,6 +408,18 @@ export class AuthAuditManager {
     if (this.users.length === 0 && options.seedIfEmpty !== false) {
       await this.seedBuiltInUsers();
     }
+    if (options.watchUserStore) {
+      this.usersWatchTimer = setInterval(() => {
+        if (this.userWritesInFlight === 0) void this.track(this.syncUsersFromStore());
+      }, USER_STORE_WATCH_MS);
+      this.usersWatchTimer.unref();
+    }
+  }
+
+  /** Stops the user store watch started by init({ watchUserStore: true }). */
+  stopWatchingUserStore(): void {
+    if (this.usersWatchTimer) clearInterval(this.usersWatchTimer);
+    this.usersWatchTimer = null;
   }
 
   /**
@@ -451,15 +502,130 @@ export class AuthAuditManager {
   }
 
   private async loadUsers(): Promise<void> {
-    let loaded = await this.loadMirroredState<StoredUserAccount[]>('auth_users', this.usersFile);
-    if (!Array.isArray(loaded)) loaded = null;
+    let loaded: StoredUserAccount[] | null = null;
+    if (this.dbStore?.isPostgresActive()) {
+      try {
+        const stored = await this.dbStore.getStateWithVersion<StoredUserAccount[]>(USERS_STATE_KEY);
+        this.usersVersion = stored.version;
+        loaded = stored.payload;
+      } catch (err) {
+        logger.error('database', `Reading ${USERS_STATE_KEY} from PostgreSQL failed: using the local file`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+    if (!loaded) {
+      try {
+        loaded = JSON.parse(await fs.readFile(this.usersFile, 'utf-8')) as StoredUserAccount[];
+      } catch {
+        loaded = null;
+      }
+      if (!this.dbStore?.isPostgresActive()) this.usersVersion = await this.readUsersFileVersion();
+    }
     if (Array.isArray(loaded) && loaded.length > 0) {
       this.users = loaded;
     }
   }
 
+  private async readUsersFileVersion(): Promise<number> {
+    try {
+      return (await fs.stat(this.usersFile)).mtimeMs;
+    } catch {
+      return 0;
+    }
+  }
+
+  private async readUsersStoreVersion(): Promise<number> {
+    return this.dbStore?.isPostgresActive()
+      ? this.dbStore.getStateVersion(USERS_STATE_KEY)
+      : this.readUsersFileVersion();
+  }
+
+  /**
+   * Saves the accounts only if nobody else wrote them since this process read them (compare and
+   * set on the write counter). The server and admin-reset-password both write this document;
+   * without the check the later writer would silently erase the other's change (a password
+   * reset, a new user). On a conflict nothing is saved, the accounts are reloaded once the writes
+   * in progress end, and UserStoreConflictError tells the caller to retry.
+   */
   private async persistUsers(): Promise<void> {
-    await this.persistMirroredState('auth_users', this.usersFile, this.users, 0o600);
+    if (this.dbStore?.isPostgresActive()) {
+      let saved: number | null;
+      try {
+        saved = await this.dbStore.saveStateIfVersion(USERS_STATE_KEY, this.users, this.usersVersion);
+      } catch (err) {
+        metricsRegistry.recordPersistenceFailure(USERS_STATE_KEY);
+        logger.error('database', `Saving ${USERS_STATE_KEY} to PostgreSQL failed: the change is not durable`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
+        await this.writeLocalCopy(USERS_STATE_KEY, this.usersFile, this.users, 0o600);
+        return;
+      }
+      if (saved === null) this.failOnUsersConflict();
+      this.usersVersion = saved as number;
+      await this.writeLocalCopy(USERS_STATE_KEY, this.usersFile, this.users, 0o600);
+      return;
+    }
+    if ((await this.readUsersFileVersion()) !== this.usersVersion) this.failOnUsersConflict();
+    await this.writeLocalCopy(USERS_STATE_KEY, this.usersFile, this.users, 0o600);
+    this.usersVersion = await this.readUsersFileVersion();
+  }
+
+  private failOnUsersConflict(): never {
+    this.usersReloadPending = true;
+    metricsRegistry.recordPersistenceFailure(`${USERS_STATE_KEY}_conflict`);
+    logger.error('database', 'User accounts were changed outside this server: this change was not saved', {
+      event: 'auth.users_write_conflict',
+    });
+    throw new UserStoreConflictError();
+  }
+
+  /**
+   * Brackets a change to the accounts. The first write of a quiet period reloads the store if
+   * someone else changed it; the store is never reloaded while a write is in progress, because
+   * the writer holds references to the account objects it is changing.
+   */
+  private async beginUserWrite(): Promise<void> {
+    if (this.userWritesInFlight === 0) await this.syncUsersFromStore();
+    this.userWritesInFlight += 1;
+  }
+
+  private async endUserWrite(): Promise<void> {
+    this.userWritesInFlight -= 1;
+    if (this.userWritesInFlight === 0 && this.usersReloadPending) await this.syncUsersFromStore();
+  }
+
+  /**
+   * Reloads the accounts when the stored copy changed since this process read or wrote it, and
+   * ends the sessions of accounts whose password changed or that were disabled or removed.
+   * Returns true when it reloaded.
+   */
+  async syncUsersFromStore(): Promise<boolean> {
+    let stored: number;
+    try {
+      stored = await this.readUsersStoreVersion();
+    } catch (err) {
+      logger.warn('database', 'Checking the user accounts for outside changes failed', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return false;
+    }
+    if (stored === this.usersVersion && !this.usersReloadPending) return false;
+    this.usersReloadPending = false;
+    const before = new Map(this.users.map((u) => [u.id, u]));
+    await this.loadUsers();
+    for (const user of this.users) {
+      const previous = before.get(user.id);
+      before.delete(user.id);
+      if (previous && (previous.passwordHash !== user.passwordHash || (previous.active && !user.active))) {
+        this.revokeSessionsForUser(user.id);
+      }
+    }
+    for (const removedId of before.keys()) this.revokeSessionsForUser(removedId);
+    logger.info('security', 'User accounts changed outside this server: reloaded', {
+      event: 'auth.users_reloaded',
+    });
+    return true;
   }
 
   /**
@@ -501,6 +667,10 @@ export class AuthAuditManager {
         });
       }
     }
+    await this.writeLocalCopy(key, file, payload, mode);
+  }
+
+  private async writeLocalCopy(key: string, file: string, payload: unknown, mode?: number): Promise<void> {
     try {
       await atomicWriteJson(file, payload, true, mode);
     } catch (err) {
@@ -625,12 +795,16 @@ export class AuthAuditManager {
     return this.users.map((u) => ({ ...toPublicUser(u), activeSessions: this.countActiveSessions(u.id, nowMs) }));
   }
 
-  async createUser(input: {
-    email: string;
-    fullName: string;
-    role: UserRole;
-    password: string;
-  }): Promise<UserAccountPublic> {
+  async createUser(input: CreateUserInput): Promise<UserAccountPublic> {
+    await this.beginUserWrite();
+    try {
+      return await this.applyCreateUser(input);
+    } finally {
+      await this.endUserWrite();
+    }
+  }
+
+  private async applyCreateUser(input: CreateUserInput): Promise<UserAccountPublic> {
     const email = input.email.trim().toLowerCase();
     if (!email?.includes('@')) {
       throw new Error('Valid email address is required.');
@@ -670,7 +844,20 @@ export class AuthAuditManager {
 
   async updateUser(
     userId: string,
-    patch: { role?: UserRole; active?: boolean; password?: string; fullName?: string },
+    patch: UserPatch,
+    context?: { actor?: string; actorRole?: string; requestId?: string }
+  ): Promise<UserAccountPublic | null> {
+    await this.beginUserWrite();
+    try {
+      return await this.applyUserUpdate(userId, patch, context);
+    } finally {
+      await this.endUserWrite();
+    }
+  }
+
+  private async applyUserUpdate(
+    userId: string,
+    patch: UserPatch,
     context?: { actor?: string; actorRole?: string; requestId?: string }
   ): Promise<UserAccountPublic | null> {
     const target = this.users.find((u) => u.id === userId);
@@ -826,6 +1013,20 @@ export class AuthAuditManager {
     emailInput: string,
     password: string
   ): Promise<{ token: string; user: UserAccountPublic; expiresAt: string } | null> {
+    // A write bracket: it reloads accounts changed outside (a password reset made with
+    // admin-reset-password is usable at once) and saves the last sign-in time.
+    await this.beginUserWrite();
+    try {
+      return await this.applyLogin(emailInput, password);
+    } finally {
+      await this.endUserWrite();
+    }
+  }
+
+  private async applyLogin(
+    emailInput: string,
+    password: string
+  ): Promise<{ token: string; user: UserAccountPublic; expiresAt: string } | null> {
     const email = emailInput.trim().toLowerCase();
     const user = this.users.find((u) => u.email === email && u.active);
     if (!user) {
@@ -846,7 +1047,12 @@ export class AuthAuditManager {
     this.sessions.set(tokenHash, { tokenHash, userId: user.id, expiresAtMs, lastSeenMs: Date.now() });
 
     user.lastLoginAt = new Date().toISOString();
-    await this.persistUsers();
+    try {
+      await this.persistUsers();
+    } catch (err) {
+      // Only the sign-in time was not saved: the sign-in itself is valid.
+      if (!(err instanceof UserStoreConflictError)) throw err;
+    }
 
     return {
       token,
@@ -904,6 +1110,20 @@ export class AuthAuditManager {
    * other sessions of the account end, and the session making the change stays open.
    */
   async changeOwnPassword(
+    sessionToken: string,
+    currentPassword: string,
+    newPassword: string,
+    context: { requestId: string }
+  ): ReturnType<AuthAuditManager['applyOwnPasswordChange']> {
+    await this.beginUserWrite();
+    try {
+      return await this.applyOwnPasswordChange(sessionToken, currentPassword, newPassword, context);
+    } finally {
+      await this.endUserWrite();
+    }
+  }
+
+  private async applyOwnPasswordChange(
     sessionToken: string,
     currentPassword: string,
     newPassword: string,
