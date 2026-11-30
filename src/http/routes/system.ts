@@ -25,23 +25,23 @@ export function createPrometheusMetricsHandler(ctx: HttpContext): PrometheusMetr
     const features = latestSnap?.features ?? [];
     const activeConns = connectionManager.getPublicState().connections.length;
 
-    let oeePct = 100;
+    // Availability is weighted by the readings whose machine state is known; windows without any
+    // known state do not count (reporting 100 % for them would hide that the state is unmapped).
+    let knownStateSamples = 0;
+    let weightedAvailability = 0;
     let faultWindows = 0;
-    if (features.length > 0) {
-      let totalWindowSec = 0;
-      let totalFaultSec = 0;
-      for (const f of features) {
-        totalWindowSec += Math.max(60, f.window_minutes * 60);
-        totalFaultSec += Math.max(0, f.time_in_fault_sec);
-        if (f.fault_count > 0 || f.is_anomalous_window > 0) {
-          faultWindows += 1;
-        }
+    for (const f of features) {
+      if (f.availability_pct !== null && f.availability_pct !== undefined) {
+        const weight = Math.max(1, f.state_known_count ?? 1);
+        knownStateSamples += weight;
+        weightedAvailability += weight * f.availability_pct;
       }
-      oeePct =
-        totalWindowSec > 0
-          ? Number(Math.max(0, 100 * (1 - totalFaultSec / totalWindowSec)).toFixed(2))
-          : 100;
+      if (f.fault_count > 0 || f.is_anomalous_window > 0) {
+        faultWindows += 1;
+      }
     }
+    const oeePct =
+      knownStateSamples > 0 ? Number((weightedAvailability / knownStateSamples).toFixed(2)) : null;
 
     return metricsRegistry.renderPrometheusText({
       dbConnected: storageHealth.connected,

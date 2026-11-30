@@ -88,7 +88,7 @@
     "POST /api/v1/connections/gateway-token/rotate": "Issue or rotate Edge Gateway Bearer token (scope: admin)",
     "POST /api/v1/connections/api-keys/rotate": "Issue or rotate scoped API key (`edge`, `read`, `admin`) (scope: admin)",
     "POST /api/v1/connections/{id}/probe": "Run SSRF-hardened TCP/HTTP reachability & RTT probe (scope: admin)",
-    "POST /api/v1/connections/{id}/send-test-batch": "Dispatch live test envelope through ingest pipeline (scope: admin)",
+    "POST /api/v1/connections/{id}/send-test-batch": "Check a test envelope against the ingestion rules without storing it (scope: admin)",
     "DELETE /api/v1/connections/{id}": "Remove a configured PLC/Meter endpoint (scope: admin)",
     "GET /api/v1/connections/deploy-bundle": "Generate On-Premise Docker Compose, Edge config & installer script (scope: admin)",
     "GET /api/v1/job/config": "Retrieve the active Dataset Builder & storage job policy (scope: read)",

@@ -4091,7 +4091,7 @@
         "tags": [
           "Plant Connections"
         ],
-        "summary": "Dispatch live test envelope through ingest pipeline (scope: admin)",
+        "summary": "Check a test envelope against the ingestion rules without storing it (scope: admin)",
         "security": [
           {
             "GatewayBearerAuth": []

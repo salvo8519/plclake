@@ -127,7 +127,7 @@ uno scope perché la sua protezione dipende da `METRICS_AUTH_REQUIRED` (vedi
 | POST | `/api/v1/connections/gateway-token/rotate` | `admin` | `canWriteConfig` | `key-rotate` | Emette o ruota il token Bearer dell'Edge Gateway (scope: admin) |
 | POST | `/api/v1/connections/api-keys/rotate` | `admin` | `canWriteConfig`, `canManageUsers` (solo chiavi admin) | `key-rotate` | Emette o ruota una chiave API scoped (`edge`, `read`, `admin`) (scope: admin) |
 | POST | `/api/v1/connections/{id}/probe` | `admin` | `canWriteConfig` | `probe` | Esegue probe TCP/HTTP anti-SSRF di raggiungibilità e latenza RTT (scope: admin) |
-| POST | `/api/v1/connections/{id}/send-test-batch` | `admin` | `canWriteConfig` |  | Invia un envelope di test live nella pipeline di ingestione (scope: admin) |
+| POST | `/api/v1/connections/{id}/send-test-batch` | `admin` | `canWriteConfig` |  | Verifica un envelope di prova con le regole di ingestione, senza salvarlo (scope: admin) |
 | DELETE | `/api/v1/connections/{id}` | `admin` | `canWriteConfig` |  | Rimuove un endpoint PLC/contatore configurato (scope: admin) |
 | GET | `/api/v1/connections/deploy-bundle` | `admin` | `canWriteConfig` |  | Genera Docker Compose On-Premise, config Edge e script di installazione (scope: admin) |
 | GET | `/api/v1/job/config` | `read` |  |  | Recupera la policy attiva di Dataset Builder e archiviazione (scope: read) |

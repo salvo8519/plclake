@@ -4091,7 +4091,7 @@
         "tags": [
           "Connessioni Impianto"
         ],
-        "summary": "Invia un envelope di test live nella pipeline di ingestione (scope: admin)",
+        "summary": "Verifica un envelope di prova con le regole di ingestione, senza salvarlo (scope: admin)",
         "security": [
           {
             "GatewayBearerAuth": []

@@ -355,7 +355,7 @@
       "probeUnreachableBanner": "{{host}}:{{port}} irraggiungibile ({{code}}): {{message}}",
       "probeRequestFailed": "Richiesta sonda fallita",
       "probeError": "Errore sonda",
-      "batchDispatchedBanner": "Busta di test inviata per {{machineId}}: accettati={{accepted}} nella run {{runId}}.",
+      "batchDispatchedBanner": "Envelope di prova per {{machineId}} verificato: {{accepted}} accettati. Le letture di prova non vengono salvate.",
       "batchFailedStatus": "Invio batch fallito ({{status}})",
       "batchFailedError": "Invio batch di test fallito",
       "saveConnectionError": "Impossibile salvare la connessione PLC/contatore.",

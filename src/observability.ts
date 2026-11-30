@@ -16,7 +16,8 @@ export interface LivePlatformGauges {
   dbConnected: boolean;
   activeConnectionsCount: number;
   featureRowsStored: number;
-  plantOeeAvailabilityPct: number;
+  /** Null when no reading of the latest windows carries a known machine state. */
+  plantOeeAvailabilityPct: number | null;
   plantFaultWindows: number;
 }
 
@@ -111,11 +112,15 @@ export class PlatformMetricsRegistry {
       `telemetry_feature_rows_stored${formatLabels({ site_id: siteId })} ${gauges.featureRowsStored}`
     );
 
-    lines.push('# HELP telemetry_plant_oee_availability_pct Latest aggregate plant OEE availability percentage');
-    lines.push('# TYPE telemetry_plant_oee_availability_pct gauge');
     lines.push(
-      `telemetry_plant_oee_availability_pct${formatLabels({ site_id: siteId })} ${gauges.plantOeeAvailabilityPct}`
+      '# HELP telemetry_plant_oee_availability_pct Availability over the latest windows, from readings with a known machine state (absent when none is known)'
     );
+    lines.push('# TYPE telemetry_plant_oee_availability_pct gauge');
+    if (gauges.plantOeeAvailabilityPct !== null) {
+      lines.push(
+        `telemetry_plant_oee_availability_pct${formatLabels({ site_id: siteId })} ${gauges.plantOeeAvailabilityPct}`
+      );
+    }
 
     lines.push('# HELP telemetry_plant_fault_windows_total Latest anomalous/fault feature windows observed');
     lines.push('# TYPE telemetry_plant_fault_windows_total gauge');

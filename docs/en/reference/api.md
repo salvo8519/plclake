@@ -122,7 +122,7 @@ group. `GET /api/v1/metrics` shows no scope because its protection depends on
 | POST | `/api/v1/connections/gateway-token/rotate` | `admin` | `canWriteConfig` | `key-rotate` | Issue or rotate Edge Gateway Bearer token (scope: admin) |
 | POST | `/api/v1/connections/api-keys/rotate` | `admin` | `canWriteConfig`, `canManageUsers` (admin keys only) | `key-rotate` | Issue or rotate scoped API key (`edge`, `read`, `admin`) (scope: admin) |
 | POST | `/api/v1/connections/{id}/probe` | `admin` | `canWriteConfig` | `probe` | Run SSRF-hardened TCP/HTTP reachability & RTT probe (scope: admin) |
-| POST | `/api/v1/connections/{id}/send-test-batch` | `admin` | `canWriteConfig` |  | Dispatch live test envelope through ingest pipeline (scope: admin) |
+| POST | `/api/v1/connections/{id}/send-test-batch` | `admin` | `canWriteConfig` |  | Check a test envelope against the ingestion rules without storing it (scope: admin) |
 | DELETE | `/api/v1/connections/{id}` | `admin` | `canWriteConfig` |  | Remove a configured PLC/Meter endpoint (scope: admin) |
 | GET | `/api/v1/connections/deploy-bundle` | `admin` | `canWriteConfig` |  | Generate On-Premise Docker Compose, Edge config & installer script (scope: admin) |
 | GET | `/api/v1/job/config` | `read` |  |  | Retrieve the active Dataset Builder & storage job policy (scope: read) |

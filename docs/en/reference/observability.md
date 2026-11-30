@@ -72,7 +72,7 @@ Every metric carries the `site_id` label, from `PLANT_SITE_ID`. Notes on reading
 | `telemetry_db_connected` | gauge | `site_id` | PostgreSQL connection status (1=connected, 0=file-fallback) |
 | `telemetry_active_connections_total` | gauge | `site_id` | Configured OT/PLC connections |
 | `telemetry_feature_rows_stored` | gauge | `site_id` | Current ML feature windows stored |
-| `telemetry_plant_oee_availability_pct` | gauge | `site_id` | Latest aggregate plant OEE availability percentage |
+| `telemetry_plant_oee_availability_pct` | gauge | `site_id` | Availability over the latest windows, from readings with a known machine state (absent when none is known) |
 | `telemetry_plant_fault_windows_total` | gauge | `site_id` | Latest anomalous/fault feature windows observed |
 | `telemetry_events_ingested_total` | counter | `site_id` | Total valid telemetry events ingested via API |
 | `telemetry_events_quarantined_total` | counter | `site_id` | Total malformed telemetry events quarantined |

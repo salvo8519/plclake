@@ -1342,7 +1342,7 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
     method: 'post',
     path: '/api/v1/connections/{id}/send-test-batch',
     tags: ['Plant Connections'],
-    summary: 'Dispatch live test envelope through ingest pipeline (scope: admin)',
+    summary: 'Check a test envelope against the ingestion rules without storing it (scope: admin)',
     security: allAuthSecurity,
     request: { params: z.object({ id: z.string() }) },
     responses: {

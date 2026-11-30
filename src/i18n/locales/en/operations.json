@@ -355,7 +355,7 @@
       "probeUnreachableBanner": "{{host}}:{{port}} unreachable ({{code}}): {{message}}",
       "probeRequestFailed": "Probe request failed",
       "probeError": "Probe error",
-      "batchDispatchedBanner": "Dispatched live test envelope for {{machineId}}: accepted={{accepted}} in run {{runId}}.",
+      "batchDispatchedBanner": "Test envelope for {{machineId}} checked: {{accepted}} accepted. Test readings are not stored.",
       "batchFailedStatus": "Batch dispatch failed ({{status}})",
       "batchFailedError": "Test batch dispatch failed",
       "saveConnectionError": "Failed to save PLC/meter connection.",
