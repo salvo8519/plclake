@@ -1,7 +1,8 @@
 import type express from 'express';
 import type { Request, Response } from 'express';
 import { roleToApiScope, type AuthAuditManager } from '../authAudit.ts';
-import type { RolePermissionPolicy, UserRole } from '../types/pipeline.ts';
+import type { RoleCapabilityKey } from '../config/rolePolicy.ts';
+import type { AppViewId, UserRole } from '../types/pipeline.ts';
 import type { ConnectionManager } from '../connectionManager.ts';
 import { logger } from '../logger.ts';
 import { extractRequestCredential, type ApiAuthScope } from '../security.ts';
@@ -14,7 +15,31 @@ export function capScopesToRole<S extends string>(scopes: readonly S[], role: Us
 }
 
 /** Boolean capabilities of the role permission matrix that guard API operations. */
-export type RoleCapability = Exclude<keyof RolePermissionPolicy, 'allowedViews'>;
+export type RoleCapability = RoleCapabilityKey;
+
+/** What an operation requires beyond the API scope. */
+export interface ScopeRequirement {
+  /** Capability the caller's role must hold (people only; machine keys follow their scope). */
+  capability?: RoleCapability;
+  /**
+   * Console view the caller's role must have in the matrix (`allowedViews`), for data that the
+   * matrix shows only to some roles. Machine keys are not tied to a role: only the admin machine
+   * key passes, the read (BI) and edge keys are refused.
+   */
+  view?: AppViewId;
+  /** Refuse anonymous callers even when API authentication is not enforced (development). */
+  credentialRequired?: boolean;
+}
+
+function describeRequirement(scopes: readonly ApiAuthScope[], requirement: ScopeRequirement): string {
+  const parts = [
+    scopes.join('|'),
+    ...(requirement.capability ? [requirement.capability] : []),
+    ...(requirement.view ? [`view:${requirement.view}`] : []),
+    ...(requirement.credentialRequired ? ['credential'] : []),
+  ];
+  return `requireScope(${parts.join(', ')})`;
+}
 
 export interface AuthGuardDependencies {
   authAuditManager: AuthAuditManager;
@@ -24,10 +49,12 @@ export interface AuthGuardDependencies {
 /**
  * Authentication and authorization guards shared by every router:
  * - `resolveActor`: who is calling (session, OIDC proxy, managed API token, scoped key, anonymous);
- * - `requireScope`: middleware enforcing an API scope (`read`, `edge`, `admin`) and, for callers
- *   that act as a person (session, OIDC proxy, personal API token), the capability that the
- *   role permission matrix must grant. Machine keys (`adm_live_`, `gw_live_`, `bi_live_`) are
- *   not tied to a role and are governed by their scope only.
+ * - `requireScope`: middleware enforcing an API scope (`read`, `edge`, `admin`, or any of several)
+ *   and, for callers that act as a person (session, OIDC proxy, personal API token), the
+ *   capability and the console view that the role permission matrix must grant. The `admin`
+ *   scope satisfies every scope. Machine keys (`adm_live_`, `gw_live_`, `bi_live_`) are not tied
+ *   to a role: they are governed by their scope, and only the admin key reaches view-restricted
+ *   data.
  */
 export function createAuthGuards({ authAuditManager, connectionManager }: AuthGuardDependencies) {
   const resolveActor = (req: Request): {
@@ -61,26 +88,38 @@ export function createAuthGuards({ authAuditManager, connectionManager }: AuthGu
     return { actor: 'console-anonymous', actorRole: 'anonymous', sessionUser: null };
   };
 
-  const lacksCapability = (role: UserRole, capability: RoleCapability | undefined): boolean =>
-    capability !== undefined && !authAuditManager.getPermissionsForRole(role)[capability];
-
-  const denyCapability = (
-    res: Response,
-    role: UserRole,
-    capability: RoleCapability,
-    context: { requestId: string; tier: string }
-  ) => {
-    res.status(403).json({
-      error: `Role '${role}' lacks the '${capability}' permission required by this operation.`,
-      tier: context.tier,
-      requestId: context.requestId,
-    });
+  /** Returns the error message when `role` misses a matrix requirement, null when it passes. */
+  const roleRequirementError = (role: UserRole, requirement: ScopeRequirement): string | null => {
+    const policy = authAuditManager.getPermissionsForRole(role);
+    if (requirement.capability && !policy[requirement.capability]) {
+      return `Role '${role}' lacks the '${requirement.capability}' permission required by this operation.`;
+    }
+    if (requirement.view && !policy.allowedViews.includes(requirement.view)) {
+      return `Role '${role}' lacks the '${requirement.view}' view required by this operation.`;
+    }
+    return null;
   };
 
-  const requireScope = (scope: ApiAuthScope, capability?: RoleCapability) =>
-    withName((req: Request, res: Response, next: express.NextFunction) => {
+  /**
+   * @param scope accepted API scope, or list of accepted scopes (any one is enough)
+   * @param requirement capability name (shorthand) or full requirement
+   */
+  const requireScope = (
+    scope: ApiAuthScope | readonly ApiAuthScope[],
+    requirement: RoleCapability | ScopeRequirement = {}
+  ) => {
+    const accepted: readonly ApiAuthScope[] = typeof scope === 'string' ? [scope] : scope;
+    const required: ScopeRequirement = typeof requirement === 'string' ? { capability: requirement } : requirement;
+    const scopeLabel = accepted.map((s) => `'${s}'`).join(' or ');
+    const satisfies = (granted: readonly string[]) =>
+      granted.includes('admin') || accepted.some((s) => granted.includes(s));
+
+    return withName((req: Request, res: Response, next: express.NextFunction) => {
       const { requestId, tier } = getRequestContext(req, res);
       const credential = extractRequestCredential(req);
+      const deny = (status: 401 | 403, error: string) => {
+        res.status(status).json({ error, tier, requestId });
+      };
 
       // 1. Human session token (sess_...) or trusted OIDC proxy headers
       const sessionUser =
@@ -88,17 +127,13 @@ export function createAuthGuards({ authAuditManager, connectionManager }: AuthGu
         authAuditManager.resolveOidcProxyHeaders(req.headers);
       if (sessionUser) {
         const granted = roleToApiScope(sessionUser.role);
-        const allowed = granted === 'admin' || granted === scope;
-        if (!allowed) {
-          res.status(403).json({
-            error: `Role '${sessionUser.role}' lacks required '${scope}' scope.`,
-            tier,
-            requestId,
-          });
+        if (!satisfies([granted])) {
+          deny(403, `Role '${sessionUser.role}' lacks required ${scopeLabel} scope.`);
           return;
         }
-        if (lacksCapability(sessionUser.role, capability)) {
-          denyCapability(res, sessionUser.role, capability as RoleCapability, { requestId, tier });
+        const roleError = roleRequirementError(sessionUser.role, required);
+        if (roleError) {
+          deny(403, roleError);
           return;
         }
         res.setHeader('X-Auth-Scope', granted);
@@ -116,24 +151,22 @@ export function createAuthGuards({ authAuditManager, connectionManager }: AuthGu
           logger.warn('security', `API token rejected (${reason})`, {
             event: 'token.auth_denied',
             reason,
-            requiredScope: scope,
+            requiredScope: accepted.join('|'),
             tokenId: resolved.record?.id ?? null,
             tokenPrefix: resolved.record?.tokenPrefix ?? null,
             path: req.originalUrl,
             requestId,
           });
-          res.status(401).json({
-            error:
-              reason === 'revoked'
-                ? 'API key has been revoked.'
-                : reason === 'expired'
-                ? 'API key has expired.'
-                : reason === 'owner_disabled'
-                ? 'API key owner account is disabled.'
-                : 'Invalid API key.',
-            tier,
-            requestId,
-          });
+          deny(
+            401,
+            reason === 'revoked'
+              ? 'API key has been revoked.'
+              : reason === 'expired'
+              ? 'API key has expired.'
+              : reason === 'owner_disabled'
+              ? 'API key owner account is disabled.'
+              : 'Invalid API key.'
+          );
           return;
         }
 
@@ -141,11 +174,10 @@ export function createAuthGuards({ authAuditManager, connectionManager }: AuthGu
         // tokens lose the admin scope and the capabilities of the old role immediately.
         const ownerRole = resolved.ownerUser?.role ?? resolved.record.ownerRole;
         const grantedScopes = capScopesToRole(resolved.scopes, ownerRole);
-        const hasScope = grantedScopes.includes('admin') || grantedScopes.includes(scope);
-        if (!hasScope) {
-          logger.warn('security', `API token insufficient scope (${scope} required)`, {
+        if (!satisfies(grantedScopes)) {
+          logger.warn('security', `API token insufficient scope (${accepted.join('|')} required)`, {
             event: 'token.scope_denied',
-            requiredScope: scope,
+            requiredScope: accepted.join('|'),
             grantedScopes,
             tokenId: resolved.record.id,
             tokenPrefix: resolved.record.tokenPrefix,
@@ -153,20 +185,22 @@ export function createAuthGuards({ authAuditManager, connectionManager }: AuthGu
             path: req.originalUrl,
             requestId,
           });
-          res.status(403).json({
-            error: `API key '${resolved.record.name}' lacks required '${scope}' scope (granted: ${grantedScopes.join(', ') || 'none'}).`,
-            tier,
-            requestId,
-          });
+          deny(
+            403,
+            `API key '${resolved.record.name}' lacks required ${scopeLabel} scope (granted: ${grantedScopes.join(', ') || 'none'}).`
+          );
           return;
         }
 
-        if (lacksCapability(ownerRole, capability)) {
-          denyCapability(res, ownerRole, capability as RoleCapability, { requestId, tier });
+        const roleError = roleRequirementError(ownerRole, required);
+        if (roleError) {
+          deny(403, roleError);
           return;
         }
 
-        const effectiveScope: ApiAuthScope = grantedScopes.includes('admin') ? 'admin' : scope;
+        const effectiveScope: ApiAuthScope = grantedScopes.includes('admin')
+          ? 'admin'
+          : (accepted.find((s) => grantedScopes.includes(s)) as ApiAuthScope);
         res.setHeader('X-Auth-Scope', effectiveScope);
         res.setHeader('X-Auth-User', resolved.record.ownerEmail);
         res.setHeader('X-Auth-Token-Id', resolved.record.id);
@@ -174,20 +208,31 @@ export function createAuthGuards({ authAuditManager, connectionManager }: AuthGu
         return;
       }
 
-      // 3. Gateway Machine-to-Machine API Keys (adm_live_, bi_live_, gw_live_)
-      const auth = connectionManager.authorizeRequest(scope, credential);
+      // 3. Gateway Machine-to-Machine API Keys (adm_live_, bi_live_, gw_live_) and env tokens
+      const matched = connectionManager.resolveCredentialScope(credential);
+      const checkedScope = matched && accepted.includes(matched) ? matched : accepted[0];
+      const auth = connectionManager.authorizeRequest(checkedScope, credential);
       if (!auth.authorized) {
-        const status = auth.grantedScope !== 'anonymous' ? 403 : 401;
-        res.status(status).json({
-          error: auth.reason ?? 'Unauthorized API credential',
-          tier,
-          requestId,
-        });
+        deny(auth.grantedScope !== 'anonymous' ? 403 : 401, auth.reason ?? 'Unauthorized API credential');
+        return;
+      }
+      if (auth.grantedScope === 'anonymous' && required.credentialRequired) {
+        deny(401, `Missing credential (Authorization: Bearer <token> or X-API-Key) for ${scopeLabel} scope.`);
+        return;
+      }
+      if (required.view && auth.grantedScope !== 'admin' && auth.grantedScope !== 'anonymous') {
+        // The read (BI) and edge keys are integration credentials, often stored in third-party
+        // tools: they never reach data that the role matrix restricts to some people.
+        deny(
+          403,
+          `A '${auth.grantedScope}' machine key cannot access this operation: it requires a personal credential whose role has the '${required.view}' view, or the admin key.`
+        );
         return;
       }
       res.setHeader('X-Auth-Scope', auth.grantedScope);
       next();
-    }, capability ? `requireScope(${scope}, ${capability})` : `requireScope(${scope})`);
+    }, describeRequirement(accepted, required));
+  };
 
   return { resolveActor, requireScope };
 }

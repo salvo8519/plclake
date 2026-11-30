@@ -17,6 +17,13 @@ import {
   PROXY_AUTH_SECRET_HEADER,
 } from './config/runtimeEnv.ts';
 import { MIN_USER_PASSWORD_LENGTH } from './config/passwordPolicy.ts';
+import {
+  ADMIN_FULL_POLICY,
+  ALL_APP_VIEWS,
+  DEFAULT_ROLE_PERMISSIONS,
+  findForbiddenGrants,
+  findForbiddenViews,
+} from './config/rolePolicy.ts';
 import { logger } from './logger.ts';
 import { LoginThrottle } from './loginThrottle.ts';
 import { atomicWriteJson } from './utils/persistence.ts';
@@ -40,49 +47,9 @@ import type {
   UserRole,
 } from './types/pipeline.ts';
 
-export const ALL_APP_VIEWS: AppViewId[] = [
-  'workbench',
-  'fleet',
-  'connections',
-  'plc_catalog',
-  'job_config',
-  'notifications',
-  'users',
-  'roles',
-  'tokens',
-  'audit',
-];
+export { ADMIN_FULL_POLICY, ALL_APP_VIEWS, DEFAULT_ROLE_PERMISSIONS };
 
 const VALID_VIEW_SET = new Set<string>(ALL_APP_VIEWS);
-
-export const ADMIN_FULL_POLICY: RolePermissionPolicy = {
-  allowedViews: [...ALL_APP_VIEWS],
-  canControlSimulation: true,
-  canWriteConfig: true,
-  canManageAlerts: true,
-  canManageUsers: true,
-};
-
-export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
-  admin: {
-    ...ADMIN_FULL_POLICY,
-    allowedViews: [...ALL_APP_VIEWS],
-  },
-  operator: {
-    allowedViews: ['workbench', 'fleet', 'connections', 'plc_catalog', 'notifications', 'audit'],
-    canControlSimulation: true,
-    canWriteConfig: false,
-    canManageAlerts: true,
-    canManageUsers: false,
-  },
-  viewer: {
-    allowedViews: ['workbench', 'fleet', 'plc_catalog', 'audit'],
-    canControlSimulation: false,
-    canWriteConfig: false,
-    canManageAlerts: false,
-    canManageUsers: false,
-  },
-};
 
 function clonePolicy(p: RolePermissionPolicy): RolePermissionPolicy {
   return {
@@ -120,6 +87,58 @@ function sanitizeRolePolicy(
     canManageUsers:
       typeof input.canManageUsers === 'boolean' ? input.canManageUsers : fallback.canManageUsers,
   };
+}
+
+/** A submitted role matrix that breaks a matrix rule (reported to the caller as HTTP 400). */
+export class RolePermissionsValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RolePermissionsValidationError';
+  }
+}
+
+/**
+ * Rejects a matrix patch that grants an admin-only capability (canManageUsers) to operator or
+ * viewer. The server would deny those routes to a non-admin anyway; refusing the grant keeps the
+ * matrix truthful instead of showing a permission that has no effect.
+ */
+function assertNoForbiddenGrants(patch: Partial<Record<UserRole, Partial<RolePermissionPolicy>>>): void {
+  for (const role of ['operator', 'viewer'] as const) {
+    const policy = patch[role];
+    if (!policy || typeof policy !== 'object') continue;
+    const forbiddenViews = findForbiddenViews(role, policy);
+    if (forbiddenViews.length > 0) {
+      throw new RolePermissionsValidationError(
+        `Views ${forbiddenViews.join(', ')} are reserved to the admin role (requested for '${role}'): ` +
+          'their operations require user-management rights.'
+      );
+    }
+    const forbidden = findForbiddenGrants(role, policy);
+    if (forbidden.length > 0) {
+      throw new RolePermissionsValidationError(
+        `${forbidden.join(', ')} can only be granted to the admin role (requested for '${role}'): ` +
+          'user management includes issuing API keys and editing this matrix. ' +
+          'Assign the admin role to accounts that must manage users.'
+      );
+    }
+  }
+}
+
+/** Drops admin-only grants from a stored non-admin policy, logging each one it removes. */
+function dropForbiddenGrants(role: 'operator' | 'viewer', policy: RolePermissionPolicy): RolePermissionPolicy {
+  const forbidden = findForbiddenGrants(role, policy);
+  const forbiddenViews = findForbiddenViews(role, policy);
+  if (forbidden.length === 0 && forbiddenViews.length === 0) return policy;
+  const removed = [...forbidden, ...forbiddenViews.map((view) => `view:${view}`)];
+  logger.warn('security', `Stored role matrix granted ${removed.join(', ')} to '${role}': grant removed`, {
+    event: 'auth.role_matrix_sanitized',
+    role,
+    removed,
+  });
+  const sanitized = clonePolicy(policy);
+  for (const key of forbidden) sanitized[key] = false;
+  sanitized.allowedViews = sanitized.allowedViews.filter((view) => !forbiddenViews.includes(view));
+  return sanitized;
 }
 
 interface StoredUserAccount extends UserAccountPublic {
@@ -322,14 +341,18 @@ export class AuthAuditManager {
     return this.secretEventBus.subscribe(listener);
   }
 
-  async init(): Promise<void> {
+  /**
+   * Loads users, audit trail, role matrix and API tokens from the state store.
+   * `seedIfEmpty: false` is for maintenance tools (admin CLI) that must never create accounts.
+   */
+  async init(options: { seedIfEmpty?: boolean } = {}): Promise<void> {
     this.masterKey = await resolveSecretsMasterKey(this.rootDir);
     await this.loadUsers();
     await this.loadAuditLogs();
     await this.loadRolePermissions();
     await this.loadApiTokens();
 
-    if (this.users.length === 0) {
+    if (this.users.length === 0 && options.seedIfEmpty !== false) {
       await this.seedBuiltInUsers();
     }
   }
@@ -510,10 +533,15 @@ export class AuthAuditManager {
       }
     }
     if (loaded?.matrix) {
+      // Matrices saved by earlier versions may grant canManageUsers to a non-admin role: that
+      // grant never had an effect on the user routes and is now invalid, so it is dropped.
       this.rolePermissions = {
         admin: clonePolicy(ADMIN_FULL_POLICY),
-        operator: sanitizeRolePolicy(loaded.matrix.operator, DEFAULT_ROLE_PERMISSIONS.operator),
-        viewer: sanitizeRolePolicy(loaded.matrix.viewer, DEFAULT_ROLE_PERMISSIONS.viewer),
+        operator: dropForbiddenGrants(
+          'operator',
+          sanitizeRolePolicy(loaded.matrix.operator, DEFAULT_ROLE_PERMISSIONS.operator)
+        ),
+        viewer: dropForbiddenGrants('viewer', sanitizeRolePolicy(loaded.matrix.viewer, DEFAULT_ROLE_PERMISSIONS.viewer)),
       };
       if (loaded.updatedAt) {
         this.rolePermissionsUpdatedAt = loaded.updatedAt;
@@ -560,6 +588,7 @@ export class AuthAuditManager {
   async updateRolePermissions(
     patch: Partial<Record<UserRole, Partial<RolePermissionPolicy>>>
   ): Promise<RolePermissionsResponse> {
+    assertNoForbiddenGrants(patch);
     this.rolePermissions = {
       admin: clonePolicy(ADMIN_FULL_POLICY),
       operator: sanitizeRolePolicy(patch.operator, this.rolePermissions.operator),
@@ -685,6 +714,34 @@ export class AuthAuditManager {
     }
 
     return toPublicUser(target);
+  }
+
+  /**
+   * Out-of-band password reset (admin CLI): sets a new password, re-activates a disabled account,
+   * ends its sessions in this process and records an audit entry. Returns null for an unknown
+   * email. Tokens revoked when the account was disabled stay revoked.
+   */
+  async resetPassword(
+    emailInput: string,
+    password: string,
+    context: { actor: string; actorRole: string; requestId: string }
+  ): Promise<{ user: UserAccountPublic; reactivated: boolean } | null> {
+    const email = emailInput.trim().toLowerCase();
+    const target = this.users.find((u) => u.email === email);
+    if (!target) return null;
+    const reactivated = !target.active;
+    const user = await this.updateUser(target.id, { password, ...(reactivated ? { active: true } : {}) }, context);
+    if (!user) return null;
+    await this.recordAudit({
+      actor: context.actor,
+      actorRole: context.actorRole,
+      action: 'user.password_reset',
+      resource: `user:${user.id}`,
+      status: 'ok',
+      requestId: context.requestId,
+      details: { email: user.email, role: user.role, reactivated },
+    });
+    return { user, reactivated };
   }
 
   private readonly loginThrottle = new LoginThrottle();

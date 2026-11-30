@@ -17,11 +17,17 @@ import type {
   UserAccountPublic,
   UserRole,
 } from '../types/pipeline';
+import {
+  DEFAULT_ROLE_PERMISSIONS,
+  isCapabilityGrantable,
+  isViewGrantable,
+  type RoleCapabilityKey,
+} from '../config/rolePolicy.ts';
 import { ERP_TABLE_HEAD_ROW_CLASS } from '../theme/tokens';
 import { formatUtcTimestamp } from '../utils/formatters';
 import { Button, ErpCheckbox, SectionCard, SectionHeader } from './ui';
 
-export type CapabilityKey = Exclude<keyof RolePermissionPolicy, 'allowedViews'>;
+export type CapabilityKey = RoleCapabilityKey;
 export type EditableRole = 'operator' | 'viewer';
 export type ViewGroupName = 'Operations' | 'Configuration' | 'Administration';
 
@@ -120,29 +126,7 @@ export const CAPABILITY_CATALOG: Array<{
   },
 ];
 
-export const DEFAULT_ROLE_MATRIX: RolePermissionsMatrix = {
-  admin: {
-    allowedViews: VIEW_CATALOG.map((v) => v.id),
-    canControlSimulation: true,
-    canWriteConfig: true,
-    canManageAlerts: true,
-    canManageUsers: true,
-  },
-  operator: {
-    allowedViews: ['workbench', 'fleet', 'connections', 'plc_catalog', 'notifications', 'audit'],
-    canControlSimulation: true,
-    canWriteConfig: false,
-    canManageAlerts: true,
-    canManageUsers: false,
-  },
-  viewer: {
-    allowedViews: ['workbench', 'fleet', 'plc_catalog', 'audit'],
-    canControlSimulation: false,
-    canWriteConfig: false,
-    canManageAlerts: false,
-    canManageUsers: false,
-  },
-};
+export const DEFAULT_ROLE_MATRIX: RolePermissionsMatrix = DEFAULT_ROLE_PERMISSIONS;
 
 const ROLE_COLUMNS: Array<{
   id: UserRole;
@@ -155,8 +139,13 @@ const ROLE_COLUMNS: Array<{
 
 const VIEW_GROUPS: ViewGroupName[] = ['Operations', 'Configuration', 'Administration'];
 
-function countEnabledCapabilities(policy: RolePermissionPolicy): number {
-  return CAPABILITY_CATALOG.reduce((acc, cap) => acc + (policy[cap.key] ? 1 : 0), 0);
+/** Capabilities the matrix may grant to `role` (canManageUsers stays reserved to admin). */
+function grantableCapabilities(role: UserRole): typeof CAPABILITY_CATALOG {
+  return CAPABILITY_CATALOG.filter((cap) => isCapabilityGrantable(role, cap.key));
+}
+
+function countEnabledCapabilities(role: UserRole, policy: RolePermissionPolicy): number {
+  return grantableCapabilities(role).reduce((acc, cap) => acc + (policy[cap.key] ? 1 : 0), 0);
 }
 
 function policiesEqual(a: RolePermissionPolicy, b: RolePermissionPolicy): boolean {
@@ -227,6 +216,7 @@ export function RolePermissionsPanel({
   const hasUnsavedChanges = dirtyRoles.operator || dirtyRoles.viewer;
 
   const toggleRoleView = (role: EditableRole, viewId: AppViewId) => {
+    if (!isViewGrantable(role, viewId)) return;
     onChangeMatrix((prev) => {
       const current = prev[role].allowedViews;
       const exists = current.includes(viewId);
@@ -247,7 +237,10 @@ export function RolePermissionsPanel({
   };
 
   const toggleGroupViews = (role: EditableRole, groupName: ViewGroupName) => {
-    const groupIds = VIEW_CATALOG.filter((v) => v.group === groupName).map((v) => v.id);
+    const groupIds = VIEW_CATALOG.filter((v) => v.group === groupName && isViewGrantable(role, v.id)).map(
+      (v) => v.id
+    );
+    if (groupIds.length === 0) return;
     onChangeMatrix((prev) => {
       const current = prev[role].allowedViews;
       const allSelected = groupIds.every((id) => current.includes(id));
@@ -273,6 +266,7 @@ export function RolePermissionsPanel({
   };
 
   const toggleRoleCapability = (role: EditableRole, key: CapabilityKey) => {
+    if (!isCapabilityGrantable(role, key)) return;
     onChangeMatrix((prev) => ({
       ...prev,
       [role]: {
@@ -284,18 +278,11 @@ export function RolePermissionsPanel({
 
   const toggleAllCapabilities = (role: EditableRole) => {
     onChangeMatrix((prev) => {
-      const allEnabled = CAPABILITY_CATALOG.every((cap) => prev[role][cap.key]);
-      const nextValue = !allEnabled;
-      return {
-        ...prev,
-        [role]: {
-          ...prev[role],
-          canControlSimulation: nextValue,
-          canWriteConfig: nextValue,
-          canManageAlerts: nextValue,
-          canManageUsers: nextValue,
-        },
-      };
+      const grantable = grantableCapabilities(role);
+      const nextValue = !grantable.every((cap) => prev[role][cap.key]);
+      const next: RolePermissionPolicy = { ...prev[role] };
+      for (const cap of grantable) next[cap.key] = nextValue;
+      return { ...prev, [role]: next };
     });
   };
 
@@ -521,6 +508,7 @@ export function RolePermissionsPanel({
                         const isChecked = matrix[roleId].allowedViews.includes(view.id);
                         const isLastRemaining =
                           isChecked && matrix[roleId].allowedViews.length === 1;
+                        const viewGrantable = isViewGrantable(roleId, view.id);
 
                         return (
                           <td
@@ -529,12 +517,18 @@ export function RolePermissionsPanel({
                           >
                             <ErpCheckbox
                               checked={isChecked}
-                              disabled={!isAdminSession || isLastRemaining}
+                              disabled={!isAdminSession || isLastRemaining || !viewGrantable}
                               ariaLabel={t('roleMatrix.ariaRoleView', {
                                 role: roleLabel,
                                 view: viewLabel,
                               })}
-                              title={isLastRemaining ? t('roleMatrix.minViewTitle') : undefined}
+                              title={
+                                !viewGrantable
+                                  ? t('roleMatrix.adminOnlyViewHint')
+                                  : isLastRemaining
+                                  ? t('roleMatrix.minViewTitle')
+                                  : undefined
+                              }
                               onChange={() => toggleRoleView(roleId, view.id)}
                             />
                           </td>
@@ -564,8 +558,8 @@ export function RolePermissionsPanel({
                     </td>
                   );
                 }
-                const enabledCount = countEnabledCapabilities(matrix[roleId]);
-                const allChecked = enabledCount === CAPABILITY_CATALOG.length;
+                const enabledCount = countEnabledCapabilities(roleId, matrix[roleId]);
+                const allChecked = enabledCount === grantableCapabilities(roleId).length;
                 const isIndeterminate = enabledCount > 0 && !allChecked;
 
                 return (
@@ -586,11 +580,15 @@ export function RolePermissionsPanel({
             {CAPABILITY_CATALOG.map((cap) => {
               const capLabel = t(`roleMatrix.capabilities.${cap.key}.label`);
               const capDesc = t(`roleMatrix.capabilities.${cap.key}.description`);
+              const adminOnly = !isCapabilityGrantable('operator', cap.key);
               return (
                 <tr key={cap.key} className="hover:bg-[#f8f9fb] transition-colors">
                   <td className="py-2.5 px-5">
                     <div className="font-medium text-ink">{capLabel}</div>
                     <div className="text-[11px] text-slate-500 mt-0.5">{capDesc}</div>
+                    {adminOnly && (
+                      <div className="text-[11px] text-slate-600 mt-0.5">{t('roleMatrix.adminOnlyCapabilityHint')}</div>
+                    )}
                   </td>
 
                   {ROLE_COLUMNS.map(({ id: roleId }) => {
@@ -610,18 +608,20 @@ export function RolePermissionsPanel({
                       );
                     }
 
+                    const grantable = isCapabilityGrantable(roleId, cap.key);
                     return (
                       <td
                         key={`${cap.key}-${roleId}`}
                         className="py-2.5 px-3 text-center align-middle"
                       >
                         <ErpCheckbox
-                          checked={matrix[roleId][cap.key]}
-                          disabled={!isAdminSession}
+                          checked={grantable && matrix[roleId][cap.key]}
+                          disabled={!isAdminSession || !grantable}
                           ariaLabel={t('roleMatrix.ariaRoleCap', {
                             role: roleLabel,
                             cap: capLabel,
                           })}
+                          title={grantable ? undefined : t('roleMatrix.adminOnlyCapabilityHint')}
                           onChange={() => toggleRoleCapability(roleId, cap.key)}
                         />
                       </td>

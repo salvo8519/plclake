@@ -30,7 +30,7 @@ ROUTER /^\/api\/v1\/?(?=\/|$)/i
   POST /tokens/sandbox  [rateLimit(login) > anonymous]
   POST /tokens/:id/rotate  [rateLimit(key-rotate) > requireScope(admin, canManageUsers) > anonymous]
   DELETE /tokens/:id  [requireScope(admin, canManageUsers) > anonymous]
-  GET /audit/logs  [requireScope(read) > anonymous]
+  GET /audit/logs  [requireScope(read, view:audit) > anonymous]
   GET /alerts  [requireScope(read) > anonymous]
   PUT /alerts/channels  [requireScope(admin, canManageAlerts) > anonymous]
   POST /alerts/rules  [requireScope(admin, canManageAlerts) > anonymous]
