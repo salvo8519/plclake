@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file following [Keep 
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-11-30
+
 Second hardening round, from an independent review panel and four security/reliability scouts, and a correction of the data path so that stored values are measured, never invented. The only additions serve those fixes: a quarantine read endpoint and a password reset command.
 
 ### Upgrade notes

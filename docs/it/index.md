@@ -26,7 +26,7 @@ persone e agli strumenti che ne hanno bisogno.
 </div>
 
 !!! note "Stato"
-    Versione <!-- BEGIN GENERATED: version -->1.1.0<!-- END GENERATED -->, per uno
+    Versione <!-- BEGIN GENERATED: version -->1.2.0<!-- END GENERATED -->, per uno
     stabilimento su un server. La piattaforma gira in una sola replica; il supporto a più
     repliche è il punto aperto della
     [roadmap](https://salvo8519.github.io/plclake/project/roadmap/). PLCLake legge i dati e

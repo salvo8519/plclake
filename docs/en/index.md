@@ -25,7 +25,7 @@ tools that need it.
 </div>
 
 !!! note "Status"
-    Version <!-- BEGIN GENERATED: version -->1.1.0<!-- END GENERATED -->, for one plant on
+    Version <!-- BEGIN GENERATED: version -->1.2.0<!-- END GENERATED -->, for one plant on
     one server. The platform runs as a single replica; support for several replicas is the
     open item of the [roadmap](project/roadmap.md). PLCLake reads data and never commands a
     machine: see the [disclaimer](disclaimer.md).

@@ -39,7 +39,7 @@ helm upgrade --install plclake ./deploy/helm/plclake \
   -n plclake-staging --create-namespace \
   -f ./deploy/helm/plclake/values-staging.yaml \
   --set image.repository="ghcr.io/salvo8519/plclake" \
-  --set image.tag="1.1.0-<short-sha>" \
+  --set image.tag="1.2.0-<short-sha>" \
   --wait --timeout 3m
 
 # Production (promote the exact same tested image tag)
@@ -47,7 +47,7 @@ helm upgrade --install plclake ./deploy/helm/plclake \
   -n plclake-prod --create-namespace \
   -f ./deploy/helm/plclake/values-prod.yaml \
   --set image.repository="ghcr.io/salvo8519/plclake" \
-  --set image.tag="1.1.0-<short-sha>" \
+  --set image.tag="1.2.0-<short-sha>" \
   --wait --timeout 4m
 ```
 

@@ -3,7 +3,7 @@
 #   helm upgrade --install plclake ./deploy/helm/plclake \
 #     -n plclake-prod --create-namespace \
 #     -f ./deploy/helm/plclake/values-prod.yaml \
-#     --set image.tag="1.1.0"
+#     --set image.tag="1.2.0"
 
 replicaCount: 1
 

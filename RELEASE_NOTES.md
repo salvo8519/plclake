@@ -5,4 +5,31 @@ every change, with upgrade notes, is in the [changelog](https://salvo8519.github
 
 <!-- release notes start -->
 
-Release notes start with the next version. Until then, see the [changelog](https://salvo8519.github.io/plclake/project/changelog/).
+## 1.2.0 - 2026-11-30
+
+This release makes the collected data trustworthy and closes the gaps found by an independent
+review. Read the upgrade notes in the changelog before updating: some behaviour changes on
+purpose.
+
+**The data shows only what the plant measured.** Each reading must carry the main measurement of
+its machine type (cycle time, flow, power and so on); temperature and machine state are optional.
+A measurement that is missing stays empty instead of being filled with an invented value, and
+availability is empty when the machine state is unknown instead of showing 100 %. Test and
+simulated data no longer mix with plant data in views, reports and datasets.
+
+**The machine state comes from the machine.** The edge gateway no longer reports every machine as
+running: state and error code are read from PLC tags you map in the console. Without that mapping,
+availability and fault figures stay empty for that machine.
+
+**No data lost on restart.** Every aggregation window is saved and merged after a restart, and
+the service waits for pending writes before stopping.
+
+**Permissions enforced by the server.** The role matrix now limits what each role can do through
+the API, not only in the console. Managing users, roles and API tokens is reserved to
+administrators, and an administrator password can be reset from the command line.
+
+**Safer defaults.** Stronger password and TLS rules, protected metrics in production, hardened
+installation bundles and container images.
+
+**Documentation.** A new documentation site in English and Italian, with reference tables
+generated from the code, and a new PLC rack mark.
