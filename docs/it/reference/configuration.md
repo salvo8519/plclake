@@ -110,13 +110,26 @@ Gli account predefiniti vengono creati una sola volta, quando l'archivio degli u
 | Variabile | Valore nell'esempio | Descrizione |
 | --- | --- | --- |
 | `AUTH_ADMIN_EMAIL` | `admin@plant.local` | Indirizzo email, usato per l'accesso, dell'account amministratore predefinito (predefinito admin@plant.local). |
-| `AUTH_ADMIN_PASSWORD` |  | Password dell'account amministratore predefinito, usata solo per crearlo su un'installazione vuota: lì è obbligatoria in produzione; se impostata, almeno 12 caratteri (controllati a ogni avvio in produzione); vuota fuori produzione: viene generata una password casuale. |
+| `AUTH_ADMIN_PASSWORD` |  | Password dell'account amministratore predefinito, usata solo per crearlo su un'installazione vuota: lì è obbligatoria in produzione; se impostata, almeno AUTH_PASSWORD_MIN_LENGTH caratteri (predefinito 12, controllati a ogni avvio in produzione); vuota fuori produzione: viene generata una password casuale. |
 | `AUTH_SEED_DEMO_USERS` | `false` | true: crea anche gli account demo operator@plant.local (ruolo operator) e controller@plant.local (ruolo viewer); ignorata in produzione (predefinito false). |
 | `AUTH_DEMO_OPERATOR_PASSWORD` | (commentata) | Password dell'account demo operator (non impostata: viene generata una password casuale). |
 | `AUTH_DEMO_VIEWER_PASSWORD` | (commentata) | Password dell'account demo viewer (non impostata: viene generata una password casuale). |
 | `TRUST_PROXY_AUTH_HEADERS` | `false` | true: accetta l'identità indicata nell'header X-Auth-Request-Email o X-Forwarded-Email da un proxy di autenticazione (ad esempio oauth2-proxy) sulle richieste che portano TRUST_PROXY_AUTH_SECRET; le email sconosciute ricevono il ruolo viewer (predefinito false). |
 | `TRUST_PROXY_AUTH_SECRET` | (commentata) | Segreto di almeno 32 caratteri che il proxy di autenticazione invia nell'header X-PLCLake-Proxy-Secret; obbligatorio in produzione quando TRUST_PROXY_AUTH_HEADERS=true. |
 | `TRUST_PROXY` | `false` | Impostazione trust proxy di Express: numero di hop, true/false o sottoreti fidate (ad esempio loopback,10.0.0.0/8); impostarla dietro un ingress o un reverse proxy, così limiti di frequenza, IP del registro di audit e riconoscimento di HTTPS vedono il client reale (predefinito false). |
+
+**Accesso, sessioni e password**
+
+Ogni impianto può allineare queste regole alla propria politica di sicurezza. Un valore fuori dall'intervallo ammesso ferma il server all'avvio invece di essere sostituito da un valore predefinito.
+
+| Variabile | Valore nell'esempio | Descrizione |
+| --- | --- | --- |
+| `AUTH_LOGIN_NOTICE` | `Authorized personnel only. Activity is recorded.` (commentata) | Testo mostrato nella pagina di accesso prima del login, per esempio un'informativa d'uso; \n per andare a capo, al massimo 2000 caratteri (vuoto: nessuno). |
+| `AUTH_SESSION_IDLE_MINUTES` | `30` (commentata) | Minuti senza attività di tastiera o mouse dopo i quali la console disconnette l'utente, 0 per disattivare, al massimo 1440 (predefinito 30). |
+| `AUTH_SESSION_TTL_HOURS` | `12` (commentata) | Durata massima di una sessione della console in ore, qualunque sia l'attività, da 1 a 168 (predefinito 12). |
+| `AUTH_PASSWORD_MIN_LENGTH` | `12` (commentata) | Lunghezza minima delle password degli utenti, compresa AUTH_ADMIN_PASSWORD, da 12 a 128 (predefinito 12). |
+| `AUTH_LOGIN_FREE_ATTEMPTS` | `5` (commentata) | Accessi falliti su un account dopo i quali ogni tentativo successivo deve attendere, da 1 a 50 (predefinito 5). |
+| `AUTH_LOGIN_MAX_DELAY_SEC` | `900` (commentata) | Attesa massima tra due tentativi di accesso su un account, in secondi, da 1 a 86400 (predefinito 900); l'attesa raddoppia a ogni errore fino a questo valore. |
 
 **Osservabilità e log**
 

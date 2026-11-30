@@ -105,13 +105,26 @@ The built-in accounts are created once, when the user store is empty (first star
 | Variable | Value in the example | Description |
 | --- | --- | --- |
 | `AUTH_ADMIN_EMAIL` | `admin@plant.local` | Email address, used to sign in, of the built-in admin account (default admin@plant.local). |
-| `AUTH_ADMIN_PASSWORD` |  | Password of the built-in admin account, used only to create it on an empty installation: required there in production; when set, at least 12 characters (checked at every production start); empty outside production: a random password is generated. |
+| `AUTH_ADMIN_PASSWORD` |  | Password of the built-in admin account, used only to create it on an empty installation: required there in production; when set, at least AUTH_PASSWORD_MIN_LENGTH characters (default 12, checked at every production start); empty outside production: a random password is generated. |
 | `AUTH_SEED_DEMO_USERS` | `false` | true: also create the demo accounts operator@plant.local (operator role) and controller@plant.local (viewer role); ignored in production (default false). |
 | `AUTH_DEMO_OPERATOR_PASSWORD` | (commented out) | Password of the demo operator account (unset: a random password is generated). |
 | `AUTH_DEMO_VIEWER_PASSWORD` | (commented out) | Password of the demo viewer account (unset: a random password is generated). |
 | `TRUST_PROXY_AUTH_HEADERS` | `false` | true: accept the identity in the X-Auth-Request-Email or X-Forwarded-Email header of an authenticating proxy (e.g. oauth2-proxy) on requests that carry TRUST_PROXY_AUTH_SECRET; unknown emails get the viewer role (default false). |
 | `TRUST_PROXY_AUTH_SECRET` | (commented out) | Secret of at least 32 characters that the authenticating proxy sends in the X-PLCLake-Proxy-Secret header; required in production when TRUST_PROXY_AUTH_HEADERS=true. |
 | `TRUST_PROXY` | `false` | Express trust proxy setting: hop count, true/false or trusted subnets (e.g. loopback,10.0.0.0/8); set it behind an ingress or reverse proxy so rate limits, audit IPs and HTTPS detection see the real client (default false). |
+
+**Sign-in, sessions and passwords**
+
+Each plant can align these rules with its own security policy. A value outside its range stops the server at start instead of falling back to a default.
+
+| Variable | Value in the example | Description |
+| --- | --- | --- |
+| `AUTH_LOGIN_NOTICE` | `Authorized personnel only. Activity is recorded.` (commented out) | Text shown on the sign-in page before login, such as an acceptable-use notice; use \n for a line break, at most 2000 characters (empty: none). |
+| `AUTH_SESSION_IDLE_MINUTES` | `30` (commented out) | Minutes without keyboard or pointer activity after which the console signs the user out, 0 to disable, at most 1440 (default 30). |
+| `AUTH_SESSION_TTL_HOURS` | `12` (commented out) | Maximum lifetime of a console session in hours, whatever the activity, from 1 to 168 (default 12). |
+| `AUTH_PASSWORD_MIN_LENGTH` | `12` (commented out) | Minimum length of user passwords, including AUTH_ADMIN_PASSWORD, from 12 to 128 (default 12). |
+| `AUTH_LOGIN_FREE_ATTEMPTS` | `5` (commented out) | Failed sign-ins on one account before each further attempt must wait, from 1 to 50 (default 5). |
+| `AUTH_LOGIN_MAX_DELAY_SEC` | `900` (commented out) | Longest wait between sign-in attempts on one account, in seconds, from 1 to 86400 (default 900); the wait doubles at each failure up to this value. |
 
 **Observability and logging**
 

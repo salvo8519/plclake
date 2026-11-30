@@ -1,5 +1,6 @@
 import type { Router } from 'express';
 import { ADMIN_FULL_POLICY, RolePermissionsValidationError, roleToApiScope } from '../../authAudit.ts';
+import { toPublicSecurityPolicy } from '../../config/securityPolicy.ts';
 import { logger } from '../../logger.ts';
 import { type ApiAuthScope, extractRequestCredential } from '../../security.ts';
 import { sanitizeCsvCell } from '../../utils/persistence.ts';
@@ -136,6 +137,35 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
     });
   });
 
+  // Public: the sign-in page shows the notice and applies the idle timeout before anyone logs in.
+  apiRouter.get('/auth/policy', (_req, res) => {
+    res.json(toPublicSecurityPolicy(authAuditManager.getSecurityPolicy()));
+  });
+
+  apiRouter.post('/auth/password', loginRateLimit, async (req, res) => {
+    const { requestId, tier } = getRequestContext(req, res);
+    const credential = extractRequestCredential(req);
+    const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
+    const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+    const outcome = await authAuditManager.changeOwnPassword(credential, currentPassword, newPassword, { requestId });
+    switch (outcome.status) {
+      case 'ok':
+        res.json({ changed: true });
+        return;
+      case 'invalid_session':
+        res.status(401).json({ error: 'Sign in with a console session to change your password.', tier, requestId });
+        return;
+      case 'wrong_password':
+        res.status(403).json({ error: 'The current password is not correct.', code: 'wrong_password', tier, requestId });
+        return;
+      case 'same_password':
+        res.status(400).json({ error: 'Choose a password different from the current one.', code: 'same_password', tier, requestId });
+        return;
+      default:
+        res.status(400).json({ error: outcome.error, code: 'weak_password', tier, requestId });
+    }
+  });
+
   apiRouter.post('/auth/logout', (req, res) => {
     const credential = extractRequestCredential(req);
     const revoked = authAuditManager.revokeSessionToken(credential);
@@ -236,6 +266,17 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
       return;
     }
     res.json({ user: updated, users: authAuditManager.listUsers() });
+  });
+
+  apiRouter.post('/users/:id/sessions/end', requireScope('admin', 'canManageUsers'), async (req, res) => {
+    const { requestId, tier } = getRequestContext(req, res);
+    const { actor, actorRole } = resolveActor(req);
+    const outcome = await authAuditManager.endUserSessions(req.params.id, { actor, actorRole, requestId });
+    if (!outcome) {
+      res.status(404).json({ error: 'User not found', tier, requestId });
+      return;
+    }
+    res.json({ user: outcome.user, ended: outcome.ended, users: authAuditManager.listUsers() });
   });
 
   // Managed API Keys (X-API-Key / Bearer, AES-256-GCM encrypted SHA-256 hashes at rest)

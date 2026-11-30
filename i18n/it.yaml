@@ -95,6 +95,7 @@ labels:
   Edge collector field credentials: Credenziali di campo dell'edge collector
   Alerting channels: Canali di notifica
   Users and identity proxy: Utenti e proxy di identità
+  Sign-in, sessions and passwords: Accesso, sessioni e password
   Observability and logging: Osservabilità e log
   Offline plant networks: Reti di impianto offline
   Docker Compose stack: Stack Docker Compose
@@ -218,9 +219,16 @@ descriptions:
   env.server.MAILPIT_UI_URL: "URL di base di Mailpit (interfaccia web e API), interrogato dal server per la casella di posta di test della console (predefinito http://localhost:8025); stack Docker rapido: lasciarla vuota per usare http://mailpit:8025."
   env.server.ALERT_WEBHOOK_URL: "URL che riceve ogni evento di notifica come POST JSON; un valore non vuoto attiva il canale webhook (vuota: canale disattivato)."
   env.server.ALERT_WEBHOOK_SECRET: "Segreto che firma il corpo di ogni webhook con HMAC-SHA256 nell'header X-Telemetry-Signature (vuota: nessuna firma); salvato cifrato."
+  env.server.section.sign-in-sessions-and-passwords: "Ogni impianto può allineare queste regole alla propria politica di sicurezza. Un valore fuori dall'intervallo ammesso ferma il server all'avvio invece di essere sostituito da un valore predefinito."
+  env.server.AUTH_LOGIN_NOTICE: "Testo mostrato nella pagina di accesso prima del login, per esempio un'informativa d'uso; \\n per andare a capo, al massimo 2000 caratteri (vuoto: nessuno)."
+  env.server.AUTH_SESSION_IDLE_MINUTES: "Minuti senza attività di tastiera o mouse dopo i quali la console disconnette l'utente, 0 per disattivare, al massimo 1440 (predefinito 30)."
+  env.server.AUTH_SESSION_TTL_HOURS: "Durata massima di una sessione della console in ore, qualunque sia l'attività, da 1 a 168 (predefinito 12)."
+  env.server.AUTH_PASSWORD_MIN_LENGTH: "Lunghezza minima delle password degli utenti, compresa AUTH_ADMIN_PASSWORD, da 12 a 128 (predefinito 12)."
+  env.server.AUTH_LOGIN_FREE_ATTEMPTS: "Accessi falliti su un account dopo i quali ogni tentativo successivo deve attendere, da 1 a 50 (predefinito 5)."
+  env.server.AUTH_LOGIN_MAX_DELAY_SEC: "Attesa massima tra due tentativi di accesso su un account, in secondi, da 1 a 86400 (predefinito 900); l'attesa raddoppia a ogni errore fino a questo valore."
   env.server.section.users-and-identity-proxy: "Gli account predefiniti vengono creati una sola volta, quando l'archivio degli utenti è vuoto (primo avvio): le modifiche successive ad AUTH_ADMIN_EMAIL o alle password non cambiano gli account esistenti. Le password generate fuori produzione vengono scritte una sola volta in .state/initial-credentials.txt (leggibile solo dal proprietario), mai nel log."
   env.server.AUTH_ADMIN_EMAIL: "Indirizzo email, usato per l'accesso, dell'account amministratore predefinito (predefinito admin@plant.local)."
-  env.server.AUTH_ADMIN_PASSWORD: "Password dell'account amministratore predefinito, usata solo per crearlo su un'installazione vuota: lì è obbligatoria in produzione; se impostata, almeno 12 caratteri (controllati a ogni avvio in produzione); vuota fuori produzione: viene generata una password casuale."
+  env.server.AUTH_ADMIN_PASSWORD: "Password dell'account amministratore predefinito, usata solo per crearlo su un'installazione vuota: lì è obbligatoria in produzione; se impostata, almeno AUTH_PASSWORD_MIN_LENGTH caratteri (predefinito 12, controllati a ogni avvio in produzione); vuota fuori produzione: viene generata una password casuale."
   env.server.AUTH_SEED_DEMO_USERS: "true: crea anche gli account demo operator@plant.local (ruolo operator) e controller@plant.local (ruolo viewer); ignorata in produzione (predefinito false)."
   env.server.AUTH_DEMO_OPERATOR_PASSWORD: "Password dell'account demo operator (non impostata: viene generata una password casuale)."
   env.server.AUTH_DEMO_VIEWER_PASSWORD: "Password dell'account demo viewer (non impostata: viene generata una password casuale)."

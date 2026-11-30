@@ -24,7 +24,7 @@ ready for a live console, alerts, SQL, an API, Grafana, Power BI and datasets.
   <a href="https://salvo8519.github.io/plclake/getting-started/installation/"><img src="https://img.shields.io/badge/Node.js-22-16324F?style=flat-square&labelColor=0B1622" alt="Node.js" /></a>
   <a href="https://salvo8519.github.io/plclake/guides/edge-gateway/"><img src="https://img.shields.io/badge/edge%20gateway-Python%203.11-16324F?style=flat-square&labelColor=0B1622" alt="Python" /></a>
   <a href="https://salvo8519.github.io/plclake/concepts/hot-cold-storage/"><img src="https://img.shields.io/badge/PostgreSQL-16-16324F?style=flat-square&labelColor=0B1622" alt="PostgreSQL" /></a>
-  <a href="https://salvo8519.github.io/plclake/reference/api/"><img src="https://img.shields.io/badge/OpenAPI-3.1.0%20%C2%B7%2061%20operations-16324F?style=flat-square&labelColor=0B1622" alt="OpenAPI" /></a>
+  <a href="https://salvo8519.github.io/plclake/reference/api/"><img src="https://img.shields.io/badge/OpenAPI-3.1.0%20%C2%B7%2064%20operations-16324F?style=flat-square&labelColor=0B1622" alt="OpenAPI" /></a>
   <a href="https://salvo8519.github.io/plclake/guides/deploy-on-premise/"><img src="https://img.shields.io/badge/deploy-Docker%20Compose%20%C2%B7%20Helm-16324F?style=flat-square&labelColor=0B1622" alt="Deploy" /></a>
   <br />
   <a href="https://salvo8519.github.io/plclake/reference/plc-types/"><img src="https://img.shields.io/badge/protocols-OPC%20UA%20%C2%B7%20Modbus%20TCP%20%C2%B7%20MQTT%20%C2%B7%20HTTP-16324F?style=flat-square&labelColor=0B1622" alt="Protocols" /></a>

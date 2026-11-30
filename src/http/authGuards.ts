@@ -126,6 +126,17 @@ export function createAuthGuards({ authAuditManager, connectionManager }: AuthGu
         authAuditManager.resolveSessionToken(credential) ??
         authAuditManager.resolveOidcProxyHeaders(req.headers);
       if (sessionUser) {
+        if (sessionUser.mustChangePassword) {
+          // A password set by someone else gives access to nothing but its own replacement
+          // (POST /auth/password, outside this guard).
+          res.status(403).json({
+            error: 'Change your password before using the platform.',
+            code: 'password_change_required',
+            tier,
+            requestId,
+          });
+          return;
+        }
         const granted = roleToApiScope(sessionUser.role);
         if (!satisfies([granted])) {
           deny(403, `Role '${sessionUser.role}' lacks required ${scopeLabel} scope.`);

@@ -129,6 +129,9 @@
     "PATCH /api/v1/alerts/events/{id}/note": "Aggiorna la nota dell'operatore su un evento di alert (scope: admin)",
     "POST /api/v1/auth/logout": "Revoca il token di sessione corrente",
     "GET /api/v1/auth/me": "Utente della sessione corrente, obbligo di autenticazione e permessi del ruolo",
+    "GET /api/v1/auth/policy": "Avviso di accesso, timeout di inattività e lunghezza minima della password (pubblico)",
+    "POST /api/v1/auth/password": "Cambia la password dell'utente collegato (sessione della console)",
+    "POST /api/v1/users/{id}/sessions/end": "Chiude tutte le sessioni della console di un utente (scope: admin)",
     "PATCH /api/v1/users/{id}": "Aggiorna ruolo, stato, nome o password di un utente (scope: admin)"
   }
 }

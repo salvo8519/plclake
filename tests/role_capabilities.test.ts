@@ -105,6 +105,12 @@ describe('Server-side enforcement of role capabilities', () => {
     expect(created.status).toBe(201);
     const bobId = created.body.user?.id ?? created.body.id;
     const bobSession = await login('bob@plant.local', 'BobPlant2026!pw');
+    // A password set by an administrator must be replaced before the account can do anything.
+    const changed = await request(app)
+      .post('/api/v1/auth/password')
+      .set({ Authorization: `Bearer ${bobSession}` })
+      .send({ currentPassword: 'BobPlant2026!pw', newPassword: 'BobChosen2026!pw' });
+    expect(changed.status).toBe(200);
     const issued = await request(app)
       .post('/api/v1/tokens')
       .set({ Authorization: `Bearer ${bobSession}` })

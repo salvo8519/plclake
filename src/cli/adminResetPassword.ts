@@ -14,6 +14,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { AuthAuditManager } from '../authAudit.ts';
 import { MIN_USER_PASSWORD_LENGTH } from '../config/passwordPolicy.ts';
+import { resolveSecurityPolicy } from '../config/securityPolicy.ts';
 import { DatabaseStore } from '../db.ts';
 
 /** Actor written in the audit entry of every reset made with this tool. */
@@ -42,7 +43,7 @@ const USAGE = `Usage: admin-reset-password --email <email> [--stdin]
 
 Sets a new password for an existing account, re-activates it if it was disabled and records an
 audit entry (actor ${CLI_RESET_ACTOR}). Without --stdin a strong password is generated and printed
-once; with --stdin the first line of standard input is used (at least ${MIN_USER_PASSWORD_LENGTH} characters).
+once; with --stdin the first line of standard input is used (at least AUTH_PASSWORD_MIN_LENGTH characters, default ${MIN_USER_PASSWORD_LENGTH}).
 Uses PostgreSQL when DATABASE_URL is set, otherwise the .state directory of the current folder.`;
 
 interface ParsedArgs {
@@ -72,8 +73,10 @@ export function parseArgs(argv: readonly string[]): ParsedArgs | { error: string
 }
 
 /** 24 URL-safe characters from 18 random bytes (144 bits). */
-export function generatePassword(): string {
-  return crypto.randomBytes(18).toString('base64url');
+/** Random password of at least 24 characters, or longer when the policy asks for it. */
+export function generatePassword(minLength = 24): string {
+  const length = Math.max(24, minLength);
+  return crypto.randomBytes(Math.ceil((length * 3) / 4)).toString('base64url').slice(0, length);
 }
 
 const defaultIo: CliIo = {
@@ -109,23 +112,29 @@ export async function runAdminResetPasswordCli(argv: readonly string[], options:
     return EXIT_USAGE;
   }
 
+  // Same password rules as the server it resets the password for.
+  const { policy, errors: policyErrors } = resolveSecurityPolicy();
+  if (policyErrors.length > 0) {
+    io.err(policyErrors.join('\n'));
+    return EXIT_USAGE;
+  }
   let password: string;
   if (parsed.fromStdin) {
     // First line only, without its line ending: `echo "$PW" | ...` and here-strings both work.
     password = (await io.readStdin()).split(/\r?\n/)[0] ?? '';
-    if (password.length < MIN_USER_PASSWORD_LENGTH) {
-      io.err(`The password read from standard input must have at least ${MIN_USER_PASSWORD_LENGTH} characters.`);
+    if (password.length < policy.passwordMinLength) {
+      io.err(`The password read from standard input must have at least ${policy.passwordMinLength} characters.`);
       return EXIT_USAGE;
     }
   } else {
-    password = generatePassword();
+    password = generatePassword(policy.passwordMinLength);
   }
 
   const dbStore = new DatabaseStore();
   try {
     await dbStore.init();
     const rootDir = path.resolve(options.rootDir ?? process.cwd());
-    const manager = new AuthAuditManager(rootDir, dbStore);
+    const manager = new AuthAuditManager(rootDir, dbStore, policy);
     await manager.init({ seedIfEmpty: false });
     const result = await manager.resetPassword(parsed.email, password, {
       actor: CLI_RESET_ACTOR,
