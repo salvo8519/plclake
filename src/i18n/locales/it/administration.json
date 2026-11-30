@@ -22,7 +22,9 @@
       "actionsAria": "Azioni per {{email}}",
       "editUser": "Modifica Utente",
       "disableAccount": "Disabilita Account",
-      "enableAccount": "Abilita Account"
+      "enableAccount": "Abilita Account",
+      "colSessions": "Sessioni aperte",
+      "endSessions": "Chiudi sessioni"
     },
     "drawer": {
       "titleEdit": "Modifica Utente — {{email}}",
@@ -58,11 +60,14 @@
       "statusDisabledOk": "{{email}} è ora disabilitato (sessioni revocate).",
       "errSaveMatrixStatus": "Impossibile salvare i permessi dei ruoli ({{status}})",
       "errSaveMatrixGeneric": "Impossibile salvare i permessi dei ruoli",
-      "matrixSavedOk": "Matrice permessi salvata. Menu di navigazione e policy di accesso aggiornati."
+      "matrixSavedOk": "Matrice permessi salvata. Menu di navigazione e policy di accesso aggiornati.",
+      "errEndSessions": "Impossibile chiudere le sessioni.",
+      "sessionsEndedOk": "Chiuse {{count}} sessioni di {{email}}."
     },
     "pagination": {
       "accounts": "account"
-    }
+    },
+    "mustChangePassword": "Deve cambiare la password"
   },
   "roleMatrix": {
     "title": "Accessi e Permessi per Ruolo",

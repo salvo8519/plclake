@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Eye, EyeOff, KeyRound, Lock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { APP_NAME, APP_VERSION_TAG } from '../config/appMeta';
@@ -10,10 +10,15 @@ import type {
 import { ERP_INPUT_CLASS } from '../theme/tokens';
 import { apiFetch, setSessionApiKey } from '../utils/apiAuth';
 import { extractErrorMessage } from '../utils/formatters';
+import type { PublicSecurityPolicy } from '../config/securityPolicy';
+import { ChangePasswordForm } from './ChangePasswordForm';
 import { BrandMark, Button } from './ui';
 
 interface LoginScreenProps {
   authEnforced: boolean;
+  policy: PublicSecurityPolicy;
+  /** Why the user is back on this page (for example an idle sign-out), shown above the form. */
+  info?: string | null;
   onAuthenticated: (payload: {
     user: SessionUserInfo;
     permissions: RolePermissionPolicy;
@@ -28,13 +33,28 @@ const DEMO_ACCOUNTS = [
   { role: 'viewer' as const, email: 'controller@plant.local' },
 ] as const;
 
-export function LoginScreen({ authEnforced, onAuthenticated }: LoginScreenProps) {
+// Minimal permissions if the server does not send them: nothing beyond the workbench.
+const FALLBACK_PERMISSIONS: RolePermissionPolicy = {
+  allowedViews: ['workbench'],
+  canControlSimulation: false,
+  canWriteConfig: false,
+  canManageAlerts: false,
+  canManageUsers: false,
+};
+
+export function LoginScreen({ authEnforced, policy, info, onAuthenticated }: LoginScreenProps) {
   const { t } = useTranslation('common');
-  const [email, setEmail] = useState('admin@plant.local');
+  // The default admin login is suggested only on a local, unauthenticated setup.
+  const [email, setEmail] = useState(authEnforced ? '' : 'admin@plant.local');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ user: SessionUserInfo; permissions: RolePermissionPolicy } | null>(null);
+
+  useEffect(() => {
+    if (authEnforced) setEmail((prev) => (prev === 'admin@plant.local' ? '' : prev));
+  }, [authEnforced]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -59,22 +79,23 @@ export function LoginScreen({ authEnforced, onAuthenticated }: LoginScreenProps)
       }
 
       setSessionApiKey(payload.token);
-      onAuthenticated({
+      const authenticated = {
         user: {
           id: payload.user.id,
           email: payload.user.email,
           fullName: payload.user.fullName,
           role: payload.user.role,
-          authSource: 'session',
+          authSource: 'session' as const,
         },
-        permissions: payload.permissions ?? {
-          allowedViews: ['workbench', 'fleet', 'plc_catalog', 'audit'],
-          canControlSimulation: payload.user.role !== 'viewer',
-          canWriteConfig: payload.user.role === 'admin',
-          canManageAlerts: payload.user.role !== 'viewer',
-          canManageUsers: payload.user.role === 'admin',
-        },
-      });
+        permissions: payload.permissions ?? FALLBACK_PERMISSIONS,
+      };
+      if (payload.user.mustChangePassword) {
+        // The server refuses everything else until the password set by someone else is replaced.
+        setPassword('');
+        setPending(authenticated);
+        return;
+      }
+      onAuthenticated(authenticated);
     } catch (err) {
       setError(extractErrorMessage(err, t('auth.errors.unableToAuth')));
     } finally {
@@ -105,7 +126,37 @@ export function LoginScreen({ authEnforced, onAuthenticated }: LoginScreenProps)
             </p>
           </div>
 
+          {pending ? (
+            <div className="p-6">
+              <ChangePasswordForm
+                minLength={policy.passwordMinLength}
+                mandatory
+                onChanged={() => onAuthenticated(pending)}
+                onCancel={() => {
+                  void apiFetch('/api/v1/auth/logout', { method: 'POST' }).catch(() => undefined);
+                  setSessionApiKey(null);
+                  setPending(null);
+                }}
+              />
+            </div>
+          ) : (
           <form onSubmit={handleSubmit} className="p-6 space-y-4">
+            {info && (
+              <div
+                role="status"
+                className="px-3.5 py-2.5 bg-amber-50 border border-amber-200 rounded-[2px] text-xs text-amber-900"
+              >
+                {info}
+              </div>
+            )}
+            {policy.loginNotice && (
+              <div
+                data-testid="login-notice"
+                className="px-3.5 py-2.5 bg-[#f8f9fa] border border-hairline-strong rounded-[2px] text-xs text-slate-800 whitespace-pre-line"
+              >
+                {policy.loginNotice}
+              </div>
+            )}
             {error && (
               <div className="px-3.5 py-2.5 bg-red-50 border border-red-200 rounded-[2px] text-xs text-red-900">
                 {error}
@@ -204,6 +255,7 @@ export function LoginScreen({ authEnforced, onAuthenticated }: LoginScreenProps)
               </div>
             )}
           </form>
+          )}
         </div>
       </main>
 

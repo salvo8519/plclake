@@ -73,6 +73,14 @@ import type {
   SessionUserInfo,
 } from './types/pipeline';
 import { apiFetch, setSessionApiKey } from './utils/apiAuth';
+import { useIdleTimeout } from './utils/idleTimeout';
+import { ChangePasswordForm } from './components/ChangePasswordForm';
+import { SlideOverDrawer } from './components/SlideOverDrawer';
+import {
+  DEFAULT_SECURITY_POLICY,
+  type PublicSecurityPolicy,
+  toPublicSecurityPolicy,
+} from './config/securityPolicy';
 
 interface NavGroup {
   key: 'operations' | 'configuration' | 'administration';
@@ -188,6 +196,11 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<SessionUserInfo | null>(null);
   const [permissions, setPermissions] = useState<RolePermissionPolicy>(FULL_PERMISSIONS);
   const [showLoginModal, setShowLoginModal] = useState(false);
+  const [securityPolicy, setSecurityPolicy] = useState<PublicSecurityPolicy>(() =>
+    toPublicSecurityPolicy(DEFAULT_SECURITY_POLICY)
+  );
+  const [showPasswordDrawer, setShowPasswordDrawer] = useState(false);
+  const [signedOutForIdle, setSignedOutForIdle] = useState(false);
 
   const [jobConfig, setJobConfig] = useState<JobConfig>(INITIAL_JOB_CONFIG);
   const [jobConfigUpdatedAt, setJobConfigUpdatedAt] = useState<string | null>(null);
@@ -502,6 +515,12 @@ export default function App() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: boot runs once on mount; re-running it on language change would reload the workspace.
   useEffect(() => {
     const boot = async () => {
+      try {
+        const policyResp = await apiFetch('/api/v1/auth/policy');
+        if (policyResp.ok) setSecurityPolicy((await policyResp.json()) as PublicSecurityPolicy);
+      } catch {
+        // Keep the built-in defaults: the server enforces its own policy anyway.
+      }
       const auth = await refreshAuthState();
       setAuthReady(true);
       if (auth?.authEnforced && !auth.user) {
@@ -534,6 +553,7 @@ export default function App() {
     setCurrentUser(payload.user);
     setPermissions(payload.permissions);
     setShowLoginModal(false);
+    setSignedOutForIdle(false);
     setErrorMsg(null);
     if (
       payload.permissions.allowedViews.length > 0 &&
@@ -558,6 +578,11 @@ export default function App() {
     }
   };
 
+  useIdleTimeout(securityPolicy.sessionIdleMinutes, Boolean(currentUser) && currentUser?.authSource === 'session', () => {
+    setSignedOutForIdle(true);
+    void handleSignOut();
+  });
+
   if (!authReady) {
     return (
       <div className="min-h-screen bg-canvas flex items-center justify-center text-xs text-slate-600 font-mono">
@@ -577,6 +602,8 @@ export default function App() {
       >
         <LoginScreen
           authEnforced={authEnforced}
+          policy={securityPolicy}
+          info={signedOutForIdle ? t('header.signedOutIdle', { minutes: securityPolicy.sessionIdleMinutes }) : null}
           onAuthenticated={(payload) => {
             void handleAuthenticated(payload);
           }}
@@ -885,6 +912,15 @@ export default function App() {
                   </span>
                 </div>
 
+                {currentUser.authSource === 'session' && (
+                  <button
+                    type="button"
+                    onClick={() => setShowPasswordDrawer(true)}
+                    className="hidden md:inline-flex px-2.5 py-1.5 text-[11px] font-medium text-slate-700 bg-white hover:bg-[#f4f6f9] border border-hairline-strong rounded-[2px] cursor-pointer whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
+                  >
+                    {t('header.changePassword')}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setShowLoginModal(true)}
@@ -1051,6 +1087,24 @@ export default function App() {
           </Suspense>
         </main>
       </div>
+
+      <SlideOverDrawer
+        open={showPasswordDrawer}
+        onClose={() => setShowPasswordDrawer(false)}
+        title={t('header.changePassword')}
+        size="md"
+      >
+        {showPasswordDrawer && (
+          <ChangePasswordForm
+            minLength={securityPolicy.passwordMinLength}
+            onChanged={() => {
+              setShowPasswordDrawer(false);
+              setErrorMsg(null);
+            }}
+            onCancel={() => setShowPasswordDrawer(false)}
+          />
+        )}
+      </SlideOverDrawer>
     </div>
   );
 }

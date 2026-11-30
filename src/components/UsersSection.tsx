@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { MIN_USER_PASSWORD_LENGTH } from '../config/passwordPolicy.ts';
 import {
   AlertCircle,
+  LogOut,
   Pencil,
   Power,
   RefreshCw,
@@ -55,11 +56,17 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
   const [drawerError, setDrawerError] = useState<string | null>(null);
 
   const isAdminSession = !currentUser || currentUser.role === 'admin';
+  // The server policy (AUTH_PASSWORD_MIN_LENGTH) can raise the built-in floor.
+  const [minPasswordLength, setMinPasswordLength] = useState(MIN_USER_PASSWORD_LENGTH);
 
   const loadUsers = useCallback(async () => {
     setIsLoading(true);
     try {
-      const usersRes = await apiFetch('/api/v1/users');
+      const [usersRes, policyRes] = await Promise.all([apiFetch('/api/v1/users'), apiFetch('/api/v1/auth/policy')]);
+      if (policyRes.ok) {
+        const policy = (await policyRes.json()) as { passwordMinLength?: number };
+        if (typeof policy.passwordMinLength === 'number') setMinPasswordLength(policy.passwordMinLength);
+      }
       if (usersRes.ok) {
         const uData = (await usersRes.json()) as { users: UserAccountPublic[] };
         setUsers(uData.users ?? []);
@@ -127,8 +134,8 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
     }
 
     if (editingUser) {
-      if (trimmedPassword.length > 0 && trimmedPassword.length < MIN_USER_PASSWORD_LENGTH) {
-        setDrawerError(t('administration:users.messages.errResetPasswordMin', { min: MIN_USER_PASSWORD_LENGTH }));
+      if (trimmedPassword.length > 0 && trimmedPassword.length < minPasswordLength) {
+        setDrawerError(t('administration:users.messages.errResetPasswordMin', { min: minPasswordLength }));
         return;
       }
     } else {
@@ -136,8 +143,8 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
         setDrawerError(t('administration:users.messages.errEmailRequired'));
         return;
       }
-      if (trimmedPassword.length < MIN_USER_PASSWORD_LENGTH) {
-        setDrawerError(t('administration:users.messages.errInitialPasswordMin', { min: MIN_USER_PASSWORD_LENGTH }));
+      if (trimmedPassword.length < minPasswordLength) {
+        setDrawerError(t('administration:users.messages.errInitialPasswordMin', { min: minPasswordLength }));
         return;
       }
     }
@@ -153,7 +160,7 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
             fullName: trimmedName,
             role: formRole,
             active: formActive,
-            ...(trimmedPassword.length >= MIN_USER_PASSWORD_LENGTH ? { password: formPassword } : {}),
+            ...(trimmedPassword.length >= minPasswordLength ? { password: formPassword } : {}),
           }),
         });
         const payload = (await resp.json().catch(() => ({}))) as {
@@ -229,6 +236,25 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
       text: !user.active
         ? t('administration:users.messages.statusActiveOk', { email: user.email })
         : t('administration:users.messages.statusDisabledOk', { email: user.email }),
+    });
+  };
+
+  const handleEndSessions = async (user: UserAccountPublic) => {
+    setBanner(null);
+    const resp = await apiFetch(`/api/v1/users/${encodeURIComponent(user.id)}/sessions/end`, { method: 'POST' });
+    const payload = (await resp.json().catch(() => ({}))) as {
+      users?: UserAccountPublic[];
+      ended?: number;
+      error?: string;
+    };
+    if (!resp.ok) {
+      setBanner({ kind: 'err', text: payload.error || t('administration:users.messages.errEndSessions') });
+      return;
+    }
+    setUsers(payload.users ?? users);
+    setBanner({
+      kind: 'ok',
+      text: t('administration:users.messages.sessionsEndedOk', { email: user.email, count: payload.ended ?? 0 }),
     });
   };
 
@@ -315,6 +341,7 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
                 <th className="py-2.5 px-3">{t('administration:users.table.colFullName')}</th>
                 <th className="py-2.5 px-3">{t('administration:users.table.colRole')}</th>
                 <th className="py-2.5 px-3">{t('administration:users.table.colLastLogin')}</th>
+                <th className="py-2.5 px-3 text-right">{t('administration:users.table.colSessions')}</th>
                 <th className="py-2.5 px-3">{t('administration:users.table.colStatus')}</th>
                 <th className="py-2.5 px-5 text-right w-16">{t('administration:users.table.colActions')}</th>
               </tr>
@@ -322,13 +349,13 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
             <tbody className="divide-y divide-hairline">
               {isLoading && users.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 px-5 text-center text-xs text-slate-500">
+                  <td colSpan={7} className="py-8 px-5 text-center text-xs text-slate-500">
                     {t('administration:users.loading')}
                   </td>
                 </tr>
               ) : filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 px-5 text-center text-xs text-slate-600">
+                  <td colSpan={7} className="py-8 px-5 text-center text-xs text-slate-600">
                     <p>{t('administration:users.empty')}</p>
                     {isAdminSession && users.length === 0 && (
                       <Button
@@ -364,6 +391,9 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
                     <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600 tabular-nums">
                       {formatUtcTimestamp(u.lastLoginAt, t('administration:users.never'))}
                     </td>
+                    <td className="py-2.5 px-3 font-mono text-[11px] text-slate-700 tabular-nums text-right">
+                      {u.activeSessions ?? 0}
+                    </td>
                     <td className="py-2.5 px-3">
                       <span
                         className={`font-mono text-[11px] font-semibold uppercase ${
@@ -372,6 +402,11 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
                       >
                         {u.active ? t('administration:users.active') : t('administration:users.disabled')}
                       </span>
+                      {u.active && u.mustChangePassword && (
+                        <span className="block text-[10px] text-amber-800">
+                          {t('administration:users.mustChangePassword')}
+                        </span>
+                      )}
                     </td>
                     <td className="py-2.5 px-5 text-right whitespace-nowrap">
                       <RowActionMenu
@@ -384,6 +419,13 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
                             icon: <Pencil className="w-3.5 h-3.5" />,
                             onClick: () => openEditUserDrawer(u),
                             disabled: !isAdminSession,
+                          },
+                          {
+                            id: 'end-sessions',
+                            label: t('administration:users.table.endSessions'),
+                            icon: <LogOut className="w-3.5 h-3.5" />,
+                            onClick: () => void handleEndSessions(u),
+                            disabled: !isAdminSession || !u.activeSessions,
                           },
                           {
                             id: 'toggle-status',
@@ -514,8 +556,8 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
           <div>
             <label htmlFor="erp-user-password" className="block text-xs font-medium text-slate-700 mb-1">
               {editingUser
-                ? t('administration:users.drawer.resetPasswordLabel', { min: MIN_USER_PASSWORD_LENGTH })
-                : t('administration:users.drawer.initialPasswordLabel', { min: MIN_USER_PASSWORD_LENGTH })}
+                ? t('administration:users.drawer.resetPasswordLabel', { min: minPasswordLength })
+                : t('administration:users.drawer.initialPasswordLabel', { min: minPasswordLength })}
             </label>
             <input
               id="erp-user-password"
@@ -527,7 +569,7 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
               placeholder={
                 editingUser
                   ? t('administration:users.drawer.resetPasswordPlaceholder')
-                  : t('administration:users.drawer.initialPasswordPlaceholder', { min: MIN_USER_PASSWORD_LENGTH })
+                  : t('administration:users.drawer.initialPasswordPlaceholder', { min: minPasswordLength })
               }
               className={`${ERP_INPUT_CLASS} font-mono`}
             />
