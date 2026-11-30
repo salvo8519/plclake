@@ -48,6 +48,28 @@ interface ConfigEpoch {
   ignoredErrorSet: Set<string>;
 }
 
+/** Values kept per window for the p95 of a channel: a uniform sample when there are more. */
+const MAX_WINDOW_PERCENTILE_VALUES = 2500;
+/**
+ * State timeline points kept per window (time in fault, transitions): 5 minutes at 15 ms, or one
+ * hour at 180 ms. Past it the figures are extrapolated from the points kept.
+ */
+const MAX_WINDOW_TIMELINE_POINTS = 20_000;
+
+/**
+ * Reservoir sampling (algorithm R): after `seen` values the array holds a uniform random sample
+ * of at most MAX_WINDOW_PERCENTILE_VALUES of them, so a percentile reflects the whole window
+ * and not only its first readings.
+ */
+function reservoirAdd(values: number[], value: number, seen: number): void {
+  if (values.length < MAX_WINDOW_PERCENTILE_VALUES) {
+    values.push(value);
+    return;
+  }
+  const slot = Math.floor(Math.random() * seen);
+  if (slot < MAX_WINDOW_PERCENTILE_VALUES) values[slot] = value;
+}
+
 interface WindowBucket {
   key: string;
   machineId: string;
@@ -147,8 +169,11 @@ interface InternalRun {
   /** Feature rows / anomalous windows already evicted from `windowBuckets`. */
   evictedFeatureRows: number;
   evictedAnomalousWindows: number;
-  /** Newest window start already evicted: older events would re-create a counted window. */
-  evictionWatermark: string | null;
+  /**
+   * Per machine, the newest window start already folded into the cumulative counters. Kept per
+   * machine so that the traffic of other machines never makes a gateway's backlog look late.
+   */
+  evictionWatermarks: Map<string, string>;
   /** Events dropped because their window was already evicted (too late to aggregate). */
   lateEventsDropped: number;
   partitionSet: Set<string>;
@@ -568,6 +593,9 @@ export class SimulationRunManager {
   }
 
   private async persistSnapshot(run: InternalRun, snapshot: LiveRunSnapshot): Promise<void> {
+    // Data first: alert delivery can wait on a slow SMTP relay or webhook for seconds, and the
+    // database write must not sit behind it (a shutdown in that interval would lose the windows).
+    this.schedulePersist(run);
     if (this.alertEngine && snapshot.features.length > 0) {
       try {
         await this.alertEngine.evaluateFeatureRows(snapshot.features.slice(0, 40));
@@ -575,7 +603,6 @@ export class SimulationRunManager {
         // Non-fatal alert dispatch failure
       }
     }
-    this.schedulePersist(run);
     if (!this.stateFile) return;
     try {
       await atomicWriteJson(this.stateFile, snapshot, false);
@@ -734,7 +761,7 @@ export class SimulationRunManager {
       pendingEvicted: [],
       evictedFeatureRows: 0,
       evictedAnomalousWindows: 0,
-      evictionWatermark: null,
+      evictionWatermarks: new Map(),
       lateEventsDropped: 0,
       partitionSet: new Set<string>(),
       timer: null,
@@ -1397,7 +1424,8 @@ export class SimulationRunManager {
     const dt = winStart.slice(0, 10);
     const key = `${evt.machine_id}::${winStart}::${windowMinutes}`;
     let bucket = run.windowBuckets.get(key);
-    if (!bucket && run.evictionWatermark !== null && winStart <= run.evictionWatermark) {
+    const machineWatermark = run.evictionWatermarks.get(evt.machine_id);
+    if (!bucket && machineWatermark !== undefined && winStart <= machineWatermark) {
       // The window was already folded into the cumulative counters: aggregating it again
       // would count it twice. Record the drop instead of hiding it.
       run.lateEventsDropped += 1;
@@ -1486,9 +1514,7 @@ export class SimulationRunManager {
 
     bucket.primarySum += evt.primary_metric_value;
     if (evt.primary_metric_value > bucket.primaryMax) bucket.primaryMax = evt.primary_metric_value;
-    if (bucket.primaryValues.length < 2500) {
-      bucket.primaryValues.push(evt.primary_metric_value);
-    }
+    reservoirAdd(bucket.primaryValues, evt.primary_metric_value, bucket.sampleCount);
     if (evt.secondary_metric_value !== null) {
       bucket.secondaryCount += 1;
       bucket.secondarySum += evt.secondary_metric_value;
@@ -1504,9 +1530,7 @@ export class SimulationRunManager {
       bucket.vibCount += 1;
       bucket.vibSum += evt.vibration_mm_s;
       if (evt.vibration_mm_s > bucket.vibMax) bucket.vibMax = evt.vibration_mm_s;
-      if (bucket.vibValues.length < 2500) {
-        bucket.vibValues.push(evt.vibration_mm_s);
-      }
+      reservoirAdd(bucket.vibValues, evt.vibration_mm_s, bucket.vibCount);
     }
     if (evt.cycle_ms !== null) {
       bucket.cycleCount += 1;
@@ -1524,7 +1548,7 @@ export class SimulationRunManager {
         bucket.customCounts[mKey] = (bucket.customCounts[mKey] ?? 0) + 1;
       }
     }
-    if (bucket.timeline.length < 2500) {
+    if (bucket.timeline.length < MAX_WINDOW_TIMELINE_POINTS) {
       bucket.timeline.push({ tsMs, state: evt.state });
     }
   }
@@ -1608,6 +1632,13 @@ export class SimulationRunManager {
       } else {
         timeInFaultSec += intervalSec ?? 0;
       }
+    }
+    // Beyond MAX_WINDOW_TIMELINE_POINTS readings the timeline covers only part of the window:
+    // the time in fault and the transitions are extrapolated to all readings of the window.
+    if (ordered.length > 0 && n > ordered.length) {
+      const coverage = n / ordered.length;
+      timeInFaultSec = Math.min(windowSec, timeInFaultSec * coverage);
+      transitions = Math.round(transitions * coverage);
     }
     timeInFaultSec = round(timeInFaultSec, 2);
 
@@ -1694,8 +1725,9 @@ export class SimulationRunManager {
     for (const { bucket, row } of oldestFirst.slice(0, overflow)) {
       run.evictedFeatureRows += 1;
       run.evictedAnomalousWindows += row.is_anomalous_window;
-      if (run.evictionWatermark === null || bucket.windowStart > run.evictionWatermark) {
-        run.evictionWatermark = bucket.windowStart;
+      const previous = run.evictionWatermarks.get(bucket.machineId);
+      if (previous === undefined || bucket.windowStart > previous) {
+        run.evictionWatermarks.set(bucket.machineId, bucket.windowStart);
       }
       run.windowBuckets.delete(bucket.key);
       if (keepForStorage && (bucket.dirty || bucket.persistedLabel !== row.will_fail_next_window)) {
