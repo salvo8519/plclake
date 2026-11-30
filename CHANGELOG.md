@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file following [Keep 
 
 ## [Unreleased]
 
-Second hardening round, from an independent review panel and four security/reliability scouts. No new features.
+Second hardening round, from an independent review panel and four security/reliability scouts, and a correction of the data path so that stored values are measured, never invented. The only additions serve those fixes: a quarantine read endpoint and a password reset command.
 
 ### Upgrade notes
 - **Role permissions are now enforced by the server.** The role matrix (Roles & Permissions) used to affect only the console. An Operator with the default policy can no longer change connections, catalog or job configuration, nor manage users and API tokens through the API. Review the matrix before upgrading if operators relied on those actions.
@@ -20,6 +20,14 @@ Second hardening round, from an independent review panel and four security/relia
 - **ML pipeline on-prem kit**: `install-onprem.sh` generates every secret into `deploy/on-premise/.env`; ports bind to loopback; containers run as uid 10001 (the installer hands existing volumes over).
 - **Edge gateway**: OPC UA `x509-cert` connections need `EDGE_OPCUA_SERVER_CERT_PATH` (the server certificate is pinned); missing OPC UA or MQTT credentials fail explicitly instead of falling back to anonymous; Modbus unit ids must be 0-255.
 - **Releases**: the `latest` image tag is no longer published; use the version tag.
+- **Data path (behaviour change)**: an event must carry the primary channel of its machine type (for example `cycle_ms`, `flow_nm3_h`, `power_kw`); `temp_c` and `state` are optional. Events without the primary channel, previously accepted with the temperature in its place, are now quarantined with reason `missing_primary_metric`. Optional channels that are missing are stored as NULL instead of 0, 1000 or the catalog nominal value, and availability is NULL when no reading carries a state. The schema migration adds per-channel sample counts and `is_simulated` at startup.
+- **Edge gateway state**: the gateway no longer sends `state=RUNNING` by default. Bind the machine state (and optionally the error code) to a tag with a value map in the console, otherwise availability and fault KPIs stay empty for that machine.
+- **Audit log and user management**: viewing the audit log needs the Audit Log view of the role (the default matrix no longer gives it to viewers); user, role and API token management is reserved to the admin role.
+- **Connection test** ("send test batch") checks the envelope against the ingestion rules but no longer stores it.
+- **`AUTH_ADMIN_PASSWORD`** is needed in production only to create the first accounts on an empty installation; when set, it must still be at least 12 characters.
+- **Edge spool cap**: `EDGE_SPOOL_MAX_MB` set in the gateway environment now pins the cap, like `EDGE_INGEST_URL`. Bundles generated before this release set it explicitly: comment the line out to keep following the console.
+- **`npm run dev`** loads `.env` when it exists; variables already exported win.
+- **ML pipeline kit**: `S3_ML_BUCKET`, `ENV` and `SERVICE_NAME` are removed (no code read them; the builder uses `S3_COLD_BUCKET`); `SIM_MACHINES` now reaches the simulator. The development stack starts the builder with `--mark-simulated`, so its rows are flagged as simulated.
 
 ### Security
 - Admin API routes check the capability the role matrix grants (`canWriteConfig`, `canManageUsers`, `canManageAlerts`, `canControlSimulation`) for sessions, OIDC-proxy users and personal tokens. Rotating the admin machine key also needs `canManageUsers`.
@@ -34,7 +42,20 @@ Second hardening round, from an independent review panel and four security/relia
 - Helm pods run with a read-only root filesystem and no service-account token; an optional NetworkPolicy is enabled in production. Images run as non-root users.
 - Releases run the full CI first, check that the tag matches every versioned file, and limit `packages: write` to the push job.
 
+### Added
+- `GET /api/v1/ingest/quarantine` (read scope) lists quarantined events with `limit`, `offset`, `reason` and `since`.
+- `npm run admin:reset-password` resets a password, reactivates the account and writes an audit entry.
+- Edge gateway: device credentials per connection (`VAR__CONNECTION_ID`); state and error code from tag bindings with a value map; `sample_interval_ms` on every event.
+
 ### Fixed
+- Data path: every changed or evicted feature window is persisted and merged with the stored row after a restart (previously only the latest 360 were written and partial rows overwrote complete ones); shutdown waits for the queued windows; completeness uses `sample_interval_ms`; Job Configuration applies to the live stream at the next window boundary; quarantine is persisted for 30 days; `/ba/kpi` is paginated and no longer falls back silently to memory when PostgreSQL is configured.
+- Aggregates of optional channels are computed over the readings that carry them; a window without vibration is no longer flagged anomalous for vibration; the temperature mean is no longer diluted by readings without temperature.
+- `telemetry_plant_oee_availability_pct` is computed from known-state readings only and omitted when none is known, instead of reporting 100 %.
+- Ingested data lives in its own run; simulated rows are flagged and excluded from views and KPIs.
+- The dataset builder of the ML kit validates channels with the same rules as the server, and its PostgreSQL schema matches the server migration.
+- Compacted Parquet files no longer embed the partition columns, so pandas reads them.
+- The install bundle never ships an empty gateway token silently and mounts `./certs`; no demo connections are created on new stores or in production.
+- Quick-start `.env.example`: SMTP and Mailpit values no longer point the server container at itself, breaking alert email.
 - Audit trail: logout, password changes and token self-revocation are recorded under the real actor; login attempts record the email tried; anonymous 401/404 noise is not recorded, so it cannot push real entries out of the local log.
 - Ingestion: oversized fields and timestamps more than 5 minutes in the future are quarantined in every validation tier (a burst of future timestamps no longer makes later valid events disappear); the response reports `lateDropped`.
 - Live streams are capped and skip snapshots while a client is slow; a malformed language cookie no longer returns 500; CSV exports keep negative numbers numeric; client request ids are bounded.
@@ -43,6 +64,8 @@ Second hardening round, from an independent review panel and four security/relia
 - On-prem stack: starts without the Grafana password when monitoring is off; Prometheus scrapes the right service with credentials; backups are verified and never pruned after a failed dump; restore and upgrade scripts run as documented; the deploy bundle generated by the console works on a clean host.
 
 ### Documentation
+- Every variable in both `.env.example` files has its own description, checked against the code; the Italian descriptions of the generated tables are locked to the English text they were reviewed against, and `check:docs` reports any that went stale. A table column without a description also fails the check.
+- New PLC rack mark; the documentation header shows the PLCLake name only.
 - The documentation site is rebuilt: English source with a separate Italian edition under `/it/`, sections for getting started, guides, data (collection, catalog, extraction, joining, Grafana and Power BI starters, datasets), concepts, reference and project decisions. Old `/en/...` and `/it/...` URLs redirect to the new pages.
 - Reference tables (API endpoints with scope and role permission, role policy, configuration variables, PLC types, telemetry envelope and dataset schema, Prometheus metrics) are generated from the code.
 - The OpenAPI specification now lists the 9 routes it was missing and states the scope each route actually enforces (5 summaries declared `read` for admin routes).
