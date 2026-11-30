@@ -153,6 +153,7 @@ services:
       context: ./src
       dockerfile: Dockerfile
     container_name: machine-dataset-builder
+    # This stack feeds the builder with the kit simulator: its PostgreSQL rows are flagged as simulated.
     command:
       [
         "python",
@@ -186,7 +187,8 @@ services:
         "--watch-interval-sec",
         "${BUILDER_WATCH_INTERVAL_SEC:-30}",
         "--upload-s3",
-        "--write-postgres"
+        "--write-postgres",
+        "--mark-simulated"
       ]
     environment:
       S3_ENDPOINT: http://rustfs:9000

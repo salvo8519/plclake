@@ -44,10 +44,17 @@ Parquet files and the raw readings:
 
 - its edge gateway writes every reading to local JSONL files (it does not push to the PLCLake
   server);
-- the dataset builder reads them incrementally every 30 seconds, quarantines invalid lines,
-  computes the same windows (5 minutes, label horizon 1) and writes Parquet partitions.
-  Readings without a machine state (no `state` tag binding on the connection) are kept with an
-  empty state: they do not count as faults, degraded readings or state transitions;
+- the dataset builder reads them incrementally every 30 seconds, quarantines invalid lines with
+  the same reasons as the server (plus `json_decode_error` for a line that is not JSON),
+  computes the same windows (5 minutes, label horizon 1) and writes Parquet partitions. As on
+  the server, only the primary channel of the machine type is required: temperature, the
+  secondary channel, vibration and cycle time are aggregated over the readings that carry them
+  (`temp_sample_count`, `secondary_sample_count`, `vibration_sample_count`,
+  `cycle_sample_count`) and are empty when no reading of the window has them, never filled
+  with a default. Readings without a machine state (no `state` tag binding on the connection)
+  are kept with an empty state: they do not count as faults, degraded readings or state
+  transitions, and `availability_pct` is computed over the readings with a known state only
+  (empty when none has one);
 - it uploads the partitions to an S3-compatible bucket (Garage, `machine-ml-cold`) and writes the
   rows to its own PostgreSQL database (`machine_logs`).
 
@@ -62,16 +69,20 @@ Set with `BUILDER_PARTITION_LAYOUT` in the `.env` of the kit:
 | Layout | Path of a file | Notes |
 | --- | --- | --- |
 | `domain/dt` (default) | `domain=<domain>/dt=<YYYY-MM-DD>/part-compacted-00000.parquet` | The kit compacts the batches of a partition into one file per cycle |
+| `dt/machine_id` | `dt=<YYYY-MM-DD>/machine_id=<id>/part-00000.parquet` | One file per machine and day, merged on each cycle |
 
 In both layouts the partition values (`domain`, `dt`, `machine_id`) are only in the folder
 names, not inside the files: readers rebuild them from the path.
-| `dt/machine_id` | `dt=<YYYY-MM-DD>/machine_id=<id>/part-00000.parquet` | One file per machine and day, merged on each cycle |
 
 Files are written with ZSTD compression (`BUILDER_PARQUET_COMPRESSION`: `zstd`, `snappy` or
 `gzip`) under `/var/log/machines/ml_dataset` in the builder container, and uploaded under the
 prefix `lakehouse/<dataset version>/` of the bucket (`v1` unless the builder is started with
 `--dataset-version`). The Parquet columns are those of `ml_machine_features` without
-`custom_metrics_json`, `site_id` and `updated_at`.
+`custom_metrics_json`, `site_id`, `is_simulated` and `updated_at`; a missing channel is a null
+value, which pandas reads as `NaN` and DuckDB as `NULL`. In its PostgreSQL table the builder
+writes `is_simulated = false` for plant data; the development kit, which feeds it with the
+simulator, starts it with `--mark-simulated` so those rows stay out of the views. The server rule
+applies: a simulated row never replaces a real one.
 
 To copy the files from the container:
 

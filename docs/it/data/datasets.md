@@ -1,6 +1,6 @@
 ---
 source: data/datasets.md
-source_hash: 749e6f35a6e3
+source_hash: 1efbe353baa4
 ---
 # Dataset
 
@@ -52,10 +52,16 @@ Parquet e le letture grezze:
 
 - il suo edge gateway scrive ogni lettura in file JSONL locali (non invia al server PLCLake);
 - il dataset builder li legge in modo incrementale ogni 30 secondi, mette in quarantena le righe
-  non valide, calcola le stesse finestre (5 minuti, orizzonte dell'etichetta 1) e scrive
-  partizioni Parquet. Le letture senza stato macchina (nessuna voce `state` nella mappatura della
-  connessione) vengono conservate con lo stato vuoto: non contano come guasti, letture degradate
-  o cambi di stato;
+  non valide con gli stessi motivi del server (più `json_decode_error` per una riga che non è
+  JSON), calcola le stesse finestre (5 minuti, orizzonte dell'etichetta 1) e scrive partizioni
+  Parquet. Come sul server, è obbligatorio solo il canale primario del tipo di macchina:
+  temperatura, canale secondario, vibrazione e tempo ciclo sono aggregati sulle letture che li
+  contengono (`temp_sample_count`, `secondary_sample_count`, `vibration_sample_count`,
+  `cycle_sample_count`) e restano vuoti quando nessuna lettura della finestra li ha, senza mai
+  essere riempiti con un valore predefinito. Le letture senza stato macchina (nessuna voce
+  `state` nella mappatura della connessione) vengono conservate con lo stato vuoto: non contano
+  come guasti, letture degradate o cambi di stato, e `availability_pct` è calcolata solo sulle
+  letture con uno stato noto (vuota quando nessuna ne ha uno);
 - carica le partizioni in un bucket compatibile S3 (Garage, `machine-ml-cold`) e scrive le righe
   in un proprio database PostgreSQL (`machine_logs`).
 
@@ -79,7 +85,11 @@ I file sono scritti con compressione ZSTD (`BUILDER_PARQUET_COMPRESSION`: `zstd`
 `gzip`) in `/var/log/machines/ml_dataset` nel container del builder e caricati sotto il prefisso
 `lakehouse/<versione del dataset>/` del bucket (`v1` se il builder non viene avviato con
 `--dataset-version`). Le colonne Parquet sono quelle di `ml_machine_features` senza
-`custom_metrics_json`, `site_id` e `updated_at`.
+`custom_metrics_json`, `site_id`, `is_simulated` e `updated_at`; un canale mancante è un valore
+nullo, che pandas legge come `NaN` e DuckDB come `NULL`. Nella sua tabella PostgreSQL il builder
+scrive `is_simulated = false` per i dati di impianto; il kit di sviluppo, che lo alimenta con il
+simulatore, lo avvia con `--mark-simulated` perché quelle righe restino fuori dalle viste. Vale la
+regola del server: una riga simulata non sostituisce mai una riga reale.
 
 Per copiare i file dal container:
 

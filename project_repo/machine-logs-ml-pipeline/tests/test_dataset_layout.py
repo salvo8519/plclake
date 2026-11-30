@@ -109,7 +109,7 @@ def test_builder_accepts_events_without_state_and_keeps_it_unknown(tmp_path: Pat
     assert pd.isna(by_id.loc["e-nostate", "state"])
     assert pd.isna(by_id.loc["e-null-state", "state"])
     assert by_id.loc["e-fault", "state"] == "FAULT"
-    assert [r["error_reason"] for r in result.quarantine_records] == ["invalid_state"]
+    assert [r["error_reason"] for r in result.quarantine_records] == ["missing_or_invalid_envelope"]
 
     features = build_ml_features(result.valid_df, window_minutes=5)
     assert int(features["fault_count"].sum()) == 1
