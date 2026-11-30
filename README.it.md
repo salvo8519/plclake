@@ -1,4 +1,4 @@
-<!-- i18n source: README.md source_hash: b1aaf85547d5 -->
+<!-- i18n source: README.md source_hash: 2c725305fc1d -->
 <div align="center">
 
 <a href="https://salvo8519.github.io/plclake/it/">
@@ -126,7 +126,9 @@ le regole del progetto sono in [GOVERNANCE.md](GOVERNANCE.md) e nel
 
 Le vulnerabilità vanno segnalate in privato, come descritto in [SECURITY.md](SECURITY.md), mai
 in una issue pubblica. Il modo in cui PLCLake protegge accessi e dati è spiegato nel
-[modello di sicurezza](https://salvo8519.github.io/plclake/it/concepts/security-model/).
+[modello di sicurezza](https://salvo8519.github.io/plclake/it/concepts/security-model/); la
+[mappatura rispetto a IEC 62443](https://salvo8519.github.io/plclake/it/concepts/iec-62443/) è
+un'autovalutazione di che cosa copre la piattaforma, non una certificazione.
 
 ## Licenza
 

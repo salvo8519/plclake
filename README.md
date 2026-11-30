@@ -121,7 +121,9 @@ project rules are in [GOVERNANCE.md](GOVERNANCE.md) and the
 
 Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md), never in a
 public issue. How PLCLake protects access and data is explained in the
-[security model](https://salvo8519.github.io/plclake/concepts/security-model/).
+[security model](https://salvo8519.github.io/plclake/concepts/security-model/); the
+[IEC 62443 capability mapping](https://salvo8519.github.io/plclake/concepts/iec-62443/) is a
+self-assessment of what the platform covers, not a certification.
 
 ## License
 

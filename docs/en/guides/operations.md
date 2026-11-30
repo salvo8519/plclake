@@ -266,6 +266,14 @@ The current version changes behaviour in ways an upgrade can notice:
   UA or MQTT credentials fail instead of falling back to anonymous; Modbus unit ids must be 0 to
   255.
 - Images: the `latest` tag is no longer published; use the version tag.
+- Users created by an administrator, or whose password an administrator or `admin-reset-password`
+  set, must choose a new password at the next sign-in; until then the API refuses their other
+  requests with code `password_change_required`.
+- The console signs out after 30 minutes without input (`AUTH_SESSION_IDLE_MINUTES`, 0 turns it
+  off), which matters for a console left on a wall display; Grafana is better suited to that.
+- Sign-in, sessions, passwords, audit retention and optional functions have new settings,
+  described in the [configuration reference](../reference/configuration.md); a value out of range
+  stops the server at start.
 
 ## Routine checks
 
@@ -277,3 +285,32 @@ The current version changes behaviour in ways an upgrade can notice:
 | Gateways are delivering | The **Ingested** counter of each connection grows; the gateway log shows `remaining_spool` near 0 |
 | Certificates | Caddy renews its certificates itself; check `docker compose logs proxy` after a network change |
 | Disk space | Database volume growth and the free space of the backup destination |
+
+## Decommission an installation
+
+Removing PLCLake from a plant leaves no usable data or credentials behind only if every copy is
+handled. Follow the plant's record-keeping policy first: some data or the audit log may have to
+be kept.
+
+1. **Keep what must be kept.** Export the data and the audit log (CSV from the console or
+   `GET /api/v1/audit/logs?format=csv`) that the policy requires, and store them under the
+   plant's control.
+2. **Revoke the credentials.** In **API Tokens** revoke the personal keys, and rotate the
+   machine keys (edge, read, admin), so that copies left on gateways, BI tools or scripts stop
+   working even if a machine is not wiped.
+3. **Stop the edge gateways.** On each gateway stop the service and delete the spool
+   (`EDGE_SPOOL_DB`, by default `/var/spool/edge-gateway/spool.db`) and its environment file,
+   which holds the edge key and any PLC credentials.
+4. **Delete the platform data.** On premise, in `deploy/onprem`, run `docker compose down
+   --volumes`: it removes the database, the backup volume, the application state and the proxy
+   certificates. On Kubernetes, uninstall the release, then delete its persistent volume claims
+   and the database it used.
+5. **Delete the copies.** Remove the backups that left the server and any exported files, as
+   the policy allows.
+6. **Destroy the secrets.** Delete `.env` and the `secrets/` directory, and remove the entries
+   from the password manager. Without `SECRETS_ENCRYPTION_KEY` the encrypted secrets of any
+   leftover copy cannot be read.
+7. **Release the disks safely.** Deleting a volume does not overwrite the disk. A disk that
+   leaves the plant must be securely erased with the tools of its vendor or destroyed, unless it
+   was fully encrypted and its key is destroyed.
+

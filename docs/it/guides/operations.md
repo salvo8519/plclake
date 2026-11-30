@@ -1,6 +1,6 @@
 ---
 source: guides/operations.md
-source_hash: 575e274bd348
+source_hash: 203daaf232a9
 ---
 # Gestione operativa
 
@@ -282,6 +282,14 @@ La versione corrente cambia comportamenti che un aggiornamento può notare:
   credenziali OPC UA o MQTT mancanti producono un errore invece di ripiegare sull'accesso
   anonimo; gli unit id Modbus devono essere fra 0 e 255.
 - Immagini: il tag `latest` non viene più pubblicato; usa il tag di versione.
+- Gli utenti creati da un amministratore, o la cui password è stata impostata da un amministratore
+  o da `admin-reset-password`, devono scegliere una nuova password all'accesso successivo; fino ad
+  allora l'API rifiuta le loro altre richieste con codice `password_change_required`.
+- La console disconnette dopo 30 minuti senza attività (`AUTH_SESSION_IDLE_MINUTES`, 0 la
+  disattiva): conta per una console lasciata su uno schermo a parete, per cui Grafana è più adatto.
+- Accesso, sessioni, password, conservazione dell'audit e funzioni facoltative hanno nuove
+  impostazioni, descritte nel [riferimento di configurazione](../reference/configuration.md); un
+  valore fuori dall'intervallo ammesso ferma il server all'avvio.
 
 ## Controlli periodici
 
@@ -293,3 +301,32 @@ La versione corrente cambia comportamenti che un aggiornamento può notare:
 | I gateway consegnano | Il contatore **Acquisiti** di ogni connessione cresce; il log del gateway mostra `remaining_spool` vicino a 0 |
 | Certificati | Caddy rinnova da solo i suoi certificati; controlla `docker compose logs proxy` dopo un cambiamento di rete |
 | Spazio su disco | La crescita del volume del database e lo spazio libero della destinazione dei backup |
+
+## Dismettere un'installazione
+
+Togliere PLCLake da un impianto non lascia dati o credenziali utilizzabili solo se ogni copia
+viene gestita. Seguite prima la politica di conservazione dei registri dell'impianto: alcuni
+dati o il registro audit potrebbero dover essere conservati.
+
+1. **Conservate ciò che va conservato.** Esportate i dati e il registro audit (CSV dalla console
+   o `GET /api/v1/audit/logs?format=csv`) richiesti dalla politica e custoditeli sotto il
+   controllo dell'impianto.
+2. **Revocate le credenziali.** In **Token API** revocate le chiavi personali e ruotate le chiavi
+   macchina (edge, read, admin), così le copie rimaste su gateway, strumenti BI o script smettono
+   di funzionare anche se una macchina non viene ripulita.
+3. **Fermate gli edge gateway.** Su ogni gateway fermate il servizio e cancellate lo spool
+   (`EDGE_SPOOL_DB`, per impostazione predefinita `/var/spool/edge-gateway/spool.db`) e il suo
+   file di ambiente, che contiene la chiave edge ed eventuali credenziali dei PLC.
+4. **Cancellate i dati della piattaforma.** On-premise, in `deploy/onprem`, eseguite
+   `docker compose down --volumes`: rimuove il database, il volume dei backup, lo stato
+   dell'applicazione e i certificati del proxy. Su Kubernetes disinstallate la release, poi
+   cancellate i persistent volume claim e il database che usava.
+5. **Cancellate le copie.** Eliminate i backup usciti dal server e i file esportati, come
+   consente la politica.
+6. **Distruggete i segreti.** Cancellate `.env` e la cartella `secrets/`, e togliete le voci dal
+   password manager. Senza `SECRETS_ENCRYPTION_KEY` i segreti cifrati di un'eventuale copia
+   rimasta non sono leggibili.
+7. **Rilasciate i dischi in sicurezza.** Cancellare un volume non sovrascrive il disco. Un disco
+   che lascia l'impianto va cancellato in modo sicuro con gli strumenti del produttore o
+   distrutto, a meno che non fosse interamente cifrato e la sua chiave venga distrutta.
+

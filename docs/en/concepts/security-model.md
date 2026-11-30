@@ -12,7 +12,7 @@ caller first, then checks what it may do.
 
 | Caller | Credential | Acts as |
 | --- | --- | --- |
-| Person in the console | Session token `sess_...`, after login, valid 12 hours, kept in memory by the browser and the server | The user and the current role |
+| Person in the console | Session token `sess_...`, after login, valid 12 hours by default, kept in memory by the browser and the server | The user and the current role |
 | Person through a single sign-on proxy | Identity headers from an authenticating proxy, accepted only with the shared proxy secret | The user with that e-mail, or a new viewer |
 | Integration owned by a person | Personal API key `pat_live_...` with one or more scopes | The owner, limited to the key's scopes and the owner's current role |
 | Machine integration | Machine key: `adm_live_...` (admin), `bi_live_...` (read), `gw_live_...` (edge), created in the console or set in the environment | Its scope only |
@@ -79,6 +79,24 @@ API keys have an optional expiry and are rotated or revoked from the console; no
 them automatically. Login is limited to 20 attempts per minute per client address, and failed
 logins against one account are slowed down with an increasing delay; there is no permanent
 lock-out.
+
+Each plant can align the sign-in rules with its own policy, through settings validated at start
+([configuration](../reference/configuration.md)):
+
+- a notice shown on the sign-in page (`AUTH_LOGIN_NOTICE`);
+- the console signs out after a period without input (`AUTH_SESSION_IDLE_MINUTES`, 30 minutes by
+  default) and every session ends after `AUTH_SESSION_TTL_HOURS`;
+- the minimum password length (`AUTH_PASSWORD_MIN_LENGTH`, never below 12) and the thresholds of
+  the login delay (`AUTH_LOGIN_FREE_ATTEMPTS`, `AUTH_LOGIN_MAX_DELAY_SEC`).
+
+Users change their own password from the console, and the other sessions of the account end. A
+password set by someone else (an administrator, the reset command, the first start) must be
+replaced at the next sign-in: until then the server refuses every other request. Administrators
+see the open sessions of each user and can end them.
+
+Functions a plant does not need can be switched off with `PLCLAKE_DISABLED_FEATURES`: the live
+simulation and the Mailpit test mailbox. Release images are signed and carry a build provenance
+and a software bill of materials ([verify a release image](../guides/verify-release.md)).
 
 ## Production fails closed
 
@@ -181,9 +199,10 @@ the `read` and `edge` machine keys are refused. Passwords reset from the server 
   client addresses; viewers do not. Remove the view from operators if they must not see them.
 - Login sessions live in the server's memory, so a password reset from the server takes effect,
   and ends the open sessions, only when the server restarts.
-- PLCLake is not certified to IEC 62443 or to any other security standard. Network
-  segmentation, TLS certificates and the protection of the host stay with the operator; see
-  the [disclaimer](../disclaimer.md).
+- PLCLake is not certified to IEC 62443 or to any other security standard. The
+  [IEC 62443 capability mapping](iec-62443.md) shows, as a self-assessment, what the platform
+  covers and what stays with the plant. Network segmentation, TLS certificates and the
+  protection of the host stay with the operator; see the [disclaimer](../disclaimer.md).
 
 Vulnerabilities are reported privately, as described in the
 [security policy](https://github.com/salvo8519/plclake/blob/main/SECURITY.md).

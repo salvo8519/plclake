@@ -1,6 +1,6 @@
 ---
 source: concepts/security-model.md
-source_hash: 6cfc38fabf5e
+source_hash: 94bf094d048c
 ---
 # Modello di sicurezza
 
@@ -16,7 +16,7 @@ identifica il chiamante, poi verifica cosa gli è consentito.
 
 | Chiamante | Credenziale | Agisce come |
 | --- | --- | --- |
-| Persona nella console | Token di sessione `sess_...`, dopo il login, valido 12 ore, tenuto in memoria dal browser e dal server | L'utente con il suo ruolo attuale |
+| Persona nella console | Token di sessione `sess_...`, dopo il login, valido 12 ore per impostazione predefinita, tenuto in memoria dal browser e dal server | L'utente con il suo ruolo attuale |
 | Persona tramite un proxy di single sign-on | Header di identità inviati da un proxy di autenticazione, accettati solo insieme al segreto condiviso del proxy | L'utente con quell'e-mail, oppure un nuovo viewer |
 | Integrazione intestata a una persona | Chiave API personale `pat_live_...` con uno o più scope | Il titolare, entro gli scope della chiave e il ruolo attuale del titolare |
 | Integrazione macchina | Chiave macchina: `adm_live_...` (admin), `bi_live_...` (read), `gw_live_...` (edge), creata nella console o impostata nell'ambiente | Solo il suo scope |
@@ -88,6 +88,25 @@ Le chiavi API hanno una scadenza facoltativa e si ruotano o revocano dalla conso
 meccanismo le ruota in automatico. Il login è limitato a 20 tentativi al minuto per indirizzo
 client, e i login falliti su uno stesso account vengono rallentati con un ritardo crescente;
 non c'è un blocco permanente.
+
+Ogni impianto può allineare le regole di accesso alla propria politica, con impostazioni
+controllate all'avvio ([configurazione](../reference/configuration.md)):
+
+- un avviso mostrato nella pagina di accesso (`AUTH_LOGIN_NOTICE`);
+- la console disconnette dopo un periodo senza attività (`AUTH_SESSION_IDLE_MINUTES`, 30 minuti
+  per impostazione predefinita) e ogni sessione termina dopo `AUTH_SESSION_TTL_HOURS`;
+- la lunghezza minima delle password (`AUTH_PASSWORD_MIN_LENGTH`, mai sotto 12) e le soglie del
+  ritardo di accesso (`AUTH_LOGIN_FREE_ATTEMPTS`, `AUTH_LOGIN_MAX_DELAY_SEC`).
+
+Gli utenti cambiano la propria password dalla console, e le altre sessioni dell'account
+terminano. Una password impostata da altri (un amministratore, il comando di reset, il primo
+avvio) va sostituita all'accesso successivo: fino ad allora il server rifiuta ogni altra
+richiesta. Gli amministratori vedono le sessioni aperte di ogni utente e possono chiuderle.
+
+Le funzioni che un impianto non usa si possono spegnere con `PLCLAKE_DISABLED_FEATURES`: la
+simulazione dal vivo e la casella di prova Mailpit. Le immagini di rilascio sono firmate e
+portano la provenienza della build e una distinta dei componenti software
+([verificare un'immagine di rilascio](../guides/verify-release.md)).
 
 ## La produzione fallisce in modo sicuro
 
@@ -197,9 +216,11 @@ l'attore `cli:admin-reset`.
   non devono vederli.
 - Le sessioni di login vivono nella memoria del server, quindi una password reimpostata dal
   server ha effetto, e chiude le sessioni aperte, solo al riavvio del server.
-- PLCLake non è certificato secondo la IEC 62443 né secondo altre norme di sicurezza.
-  Segmentazione della rete, certificati TLS e protezione dell'host restano a carico di chi
-  gestisce l'impianto; vedi le [avvertenze](../disclaimer.md).
+- PLCLake non è certificato secondo la IEC 62443 né secondo altre norme di sicurezza. La
+  [mappatura rispetto a IEC 62443](iec-62443.md) mostra, come autovalutazione, che cosa copre
+  la piattaforma e che cosa resta all'impianto. Segmentazione della rete, certificati TLS e
+  protezione dell'host restano a carico di chi gestisce l'impianto; vedi le
+  [avvertenze](../disclaimer.md).
 
 Le vulnerabilità si segnalano in privato, come descritto nella
 [politica di sicurezza](https://github.com/salvo8519/plclake/blob/main/SECURITY.md).
