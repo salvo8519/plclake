@@ -28,8 +28,21 @@ the service waits for pending writes before stopping.
 the API, not only in the console. Managing users, roles and API tokens is reserved to
 administrators, and an administrator password can be reset from the command line.
 
+**Sign-in that follows the plant's policy.** The sign-in page can show the plant's notice, the
+console signs out after a period without use, and password length and login delays can be set
+to the plant's rules. A password set by an administrator must be replaced at the first sign-in,
+users change their own password, and administrators can end the sessions of a user.
+
 **Safer defaults.** Stronger password and TLS rules, protected metrics in production, hardened
-installation bundles and container images.
+installation bundles and container images. Functions a plant does not use, such as the
+simulation, can be switched off, and the audit log can be kept for a set period.
+
+**Verifiable releases.** Every image is signed and lists the components it contains, so it can
+be checked before installation.
+
+**Security documentation.** A threat model, a decommissioning procedure and a mapping of the
+platform's capabilities to the IEC 62443-4-2 requirements, written as a self-assessment of what
+PLCLake covers and what stays with the plant. PLCLake is not certified.
 
 **Documentation.** A new documentation site in English and Italian, with reference tables
 generated from the code, and a new PLC rack mark.

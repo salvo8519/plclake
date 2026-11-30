@@ -5,6 +5,7 @@ import { AlertEngine } from './src/alertEngine.ts';
 import { AuthAuditManager } from './src/authAudit.ts';
 import { ConnectionManager } from './src/connectionManager.ts';
 import { DatabaseStore } from './src/db.ts';
+import { resolveSecurityPolicy } from './src/config/securityPolicy.ts';
 import { createHttpLoggerMiddleware, logger, resolveSiteId } from './src/logger.ts';
 import { PlcCatalogManager } from './src/machineCatalog.ts';
 import { metricsRegistry } from './src/observability.ts';
@@ -49,6 +50,10 @@ export async function createApp(options: CreateAppOptions = {}) {
   if (productionConfigErrors.length > 0) {
     throw new Error(`Refusing to start with insecure production configuration:\n- ${productionConfigErrors.join('\n- ')}`);
   }
+  const { policy: securityPolicy, errors: securityPolicyErrors } = resolveSecurityPolicy();
+  if (securityPolicyErrors.length > 0) {
+    throw new Error(`Refusing to start with an invalid security policy:\n- ${securityPolicyErrors.join('\n- ')}`);
+  }
   if (isProductionRuntime() && process.env.API_ENFORCE_AUTH === 'false') {
     logger.warn('security', 'API_ENFORCE_AUTH=false is ignored in production: authentication stays enforced', {
       event: 'auth.enforcement_override_ignored',
@@ -58,7 +63,7 @@ export async function createApp(options: CreateAppOptions = {}) {
   const dbStore = options.dbStore ?? new DatabaseStore();
   await dbStore.init();
 
-  const authAuditManager = new AuthAuditManager(rootDir, dbStore);
+  const authAuditManager = new AuthAuditManager(rootDir, dbStore, securityPolicy);
   const alertEngine = new AlertEngine(rootDir, dbStore);
   const runManager = new SimulationRunManager(rootDir, dbStore, alertEngine);
   const connectionManager = new ConnectionManager(rootDir, dbStore);
@@ -95,7 +100,7 @@ export async function createApp(options: CreateAppOptions = {}) {
   const runCreateRateLimit = createRateLimiter({ windowMs: 60_000, maxRequests: 30, keyPrefix: 'run-create' });
   const loginRateLimit = createRateLimiter({ windowMs: 60_000, maxRequests: 20, keyPrefix: 'login' });
 
-  const { resolveActor, requireScope } = createAuthGuards({ authAuditManager, connectionManager });
+  const { resolveActor, requireScope, requireFeature } = createAuthGuards({ authAuditManager, connectionManager });
 
   const ctx: HttpContext = {
     dbStore,
@@ -107,6 +112,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     jobConfig,
     resolveActor,
     requireScope,
+    requireFeature,
     probeRateLimit,
     keyRotateRateLimit,
     ingestRateLimit,

@@ -8,9 +8,11 @@ ROUTER /^\/?(?=\/|$)/i
   GET /readyz  [anonymous]
   GET /version  [anonymous]
   GET /metrics  [anonymous]
+USE feature(api-docs) /^\/api\/v1\/docs\/?(?=\/|$)/i
 USE <anonymous> /^\/api\/v1\/docs\/?(?=\/|$)/i
+USE feature(api-docs) /^\/api\/docs\/?(?=\/|$)/i
 USE <anonymous> /^\/api\/docs\/?(?=\/|$)/i
-GET /docs  [<anonymous>]
+GET /docs  [feature(api-docs) > <anonymous>]
 ROUTER /^\/api\/v1\/?(?=\/|$)/i
   USE anonymous /^\/?(?=\/|$)/i
   GET /openapi.json  [anonymous]
@@ -18,6 +20,8 @@ ROUTER /^\/api\/v1\/?(?=\/|$)/i
   GET /health  [anonymous]
   GET /auth/whoami  [anonymous]
   POST /auth/login  [rateLimit(login) > anonymous]
+  GET /auth/policy  [anonymous]
+  POST /auth/password  [rateLimit(login) > anonymous]
   POST /auth/logout  [anonymous]
   GET /auth/me  [anonymous]
   GET /roles/permissions  [requireScope(read) > anonymous]
@@ -25,9 +29,10 @@ ROUTER /^\/api\/v1\/?(?=\/|$)/i
   GET /users  [requireScope(admin, canManageUsers) > anonymous]
   POST /users  [requireScope(admin, canManageUsers) > anonymous]
   PATCH /users/:id  [requireScope(admin, canManageUsers) > anonymous]
+  POST /users/:id/sessions/end  [requireScope(admin, canManageUsers) > anonymous]
   GET /tokens  [requireScope(admin, canManageUsers) > anonymous]
   POST /tokens  [rateLimit(key-rotate) > requireScope(admin, canManageUsers) > anonymous]
-  POST /tokens/sandbox  [rateLimit(login) > anonymous]
+  POST /tokens/sandbox  [rateLimit(login) > feature(sandbox-keys) > anonymous]
   POST /tokens/:id/rotate  [rateLimit(key-rotate) > requireScope(admin, canManageUsers) > anonymous]
   DELETE /tokens/:id  [requireScope(admin, canManageUsers) > anonymous]
   GET /audit/logs  [requireScope(read, view:audit) > anonymous]
@@ -41,10 +46,10 @@ ROUTER /^\/api\/v1\/?(?=\/|$)/i
   PATCH /alerts/events/:id/note  [requireScope(admin, canManageAlerts) > anonymous]
   POST /alerts/smtp/verify  [rateLimit(probe) > requireScope(admin, canManageAlerts) > anonymous]
   POST /alerts/smtp/send-test  [rateLimit(probe) > requireScope(admin, canManageAlerts) > anonymous]
-  GET /alerts/mailpit/status  [requireScope(admin, canManageAlerts) > anonymous]
-  GET /alerts/mailpit/messages  [requireScope(admin, canManageAlerts) > anonymous]
-  GET /alerts/mailpit/messages/:id  [requireScope(admin, canManageAlerts) > anonymous]
-  DELETE /alerts/mailpit/messages  [requireScope(admin, canManageAlerts) > anonymous]
+  GET /alerts/mailpit/status  [feature(mail-inbox) > requireScope(admin, canManageAlerts) > anonymous]
+  GET /alerts/mailpit/messages  [feature(mail-inbox) > requireScope(admin, canManageAlerts) > anonymous]
+  GET /alerts/mailpit/messages/:id  [feature(mail-inbox) > requireScope(admin, canManageAlerts) > anonymous]
+  DELETE /alerts/mailpit/messages  [feature(mail-inbox) > requireScope(admin, canManageAlerts) > anonymous]
   GET /catalog/machines  [requireScope(read) > anonymous]
   GET /catalog/machines/:typeId  [requireScope(read) > anonymous]
   POST /catalog/machines  [requireScope(admin, canWriteConfig) > anonymous]
@@ -66,12 +71,12 @@ ROUTER /^\/api\/v1\/?(?=\/|$)/i
   GET /connections/deploy-bundle  [requireScope(admin, canWriteConfig) > anonymous]
   GET /ba/kpi  [requireScope(read) > anonymous]
   GET /pipeline/runs/latest  [requireScope(read) > anonymous]
-  POST /pipeline/runs  [rateLimit(run-create) > requireScope(admin, canControlSimulation) > anonymous]
+  POST /pipeline/runs  [rateLimit(run-create) > feature(simulation) > requireScope(admin, canControlSimulation) > anonymous]
   GET /pipeline/runs/:id  [requireScope(read) > anonymous]
   GET /pipeline/runs/:id/stream  [requireScope(read) > anonymous]
-  POST /pipeline/runs/:id/pause  [requireScope(admin, canControlSimulation) > anonymous]
-  POST /pipeline/runs/:id/resume  [requireScope(admin, canControlSimulation) > anonymous]
-  POST /pipeline/runs/:id/stop  [requireScope(admin, canControlSimulation) > anonymous]
+  POST /pipeline/runs/:id/pause  [feature(simulation) > requireScope(admin, canControlSimulation) > anonymous]
+  POST /pipeline/runs/:id/resume  [feature(simulation) > requireScope(admin, canControlSimulation) > anonymous]
+  POST /pipeline/runs/:id/stop  [feature(simulation) > requireScope(admin, canControlSimulation) > anonymous]
   GET /metrics  [anonymous]
   USE anonymous /^\/?(?=\/|$)/i
 USE <anonymous> /^\/api\/?(?=\/|$)/i

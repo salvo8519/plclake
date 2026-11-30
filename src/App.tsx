@@ -21,7 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { BrandMark, LanguageSwitcher } from './components/ui';
+import { BrandMark, LanguageSwitcher, StatusBanner } from './components/ui';
 import { WorkbenchSection } from './components/WorkbenchSection';
 import {
   APP_CHANNEL,
@@ -73,6 +73,14 @@ import type {
   SessionUserInfo,
 } from './types/pipeline';
 import { apiFetch, setSessionApiKey } from './utils/apiAuth';
+import { useIdleTimeout } from './utils/idleTimeout';
+import { ChangePasswordForm } from './components/ChangePasswordForm';
+import { SlideOverDrawer } from './components/SlideOverDrawer';
+import {
+  DEFAULT_SECURITY_POLICY,
+  type PublicSecurityPolicy,
+  toPublicSecurityPolicy,
+} from './config/securityPolicy';
 
 interface NavGroup {
   key: 'operations' | 'configuration' | 'administration';
@@ -188,6 +196,12 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<SessionUserInfo | null>(null);
   const [permissions, setPermissions] = useState<RolePermissionPolicy>(FULL_PERMISSIONS);
   const [showLoginModal, setShowLoginModal] = useState(false);
+  const [securityPolicy, setSecurityPolicy] = useState<PublicSecurityPolicy>(() =>
+    toPublicSecurityPolicy(DEFAULT_SECURITY_POLICY)
+  );
+  const [showPasswordDrawer, setShowPasswordDrawer] = useState(false);
+  const [signedOutForIdle, setSignedOutForIdle] = useState(false);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
   const [jobConfig, setJobConfig] = useState<JobConfig>(INITIAL_JOB_CONFIG);
   const [jobConfigUpdatedAt, setJobConfigUpdatedAt] = useState<string | null>(null);
@@ -502,12 +516,23 @@ export default function App() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: boot runs once on mount; re-running it on language change would reload the workspace.
   useEffect(() => {
     const boot = async () => {
+      let simulationAvailable = true;
+      try {
+        const policyResp = await apiFetch('/api/v1/auth/policy');
+        if (policyResp.ok) {
+          const policy = (await policyResp.json()) as PublicSecurityPolicy;
+          setSecurityPolicy(policy);
+          simulationAvailable = !policy.disabledFeatures?.includes('simulation');
+        }
+      } catch {
+        // Keep the built-in defaults: the server enforces its own policy anyway.
+      }
       const auth = await refreshAuthState();
       setAuthReady(true);
       if (auth?.authEnforced && !auth.user) {
         return;
       }
-      await loadWorkspaceData(Boolean(auth?.permissions.canControlSimulation ?? true));
+      await loadWorkspaceData(simulationAvailable && Boolean(auth?.permissions.canControlSimulation ?? true));
     };
     void boot();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -534,6 +559,7 @@ export default function App() {
     setCurrentUser(payload.user);
     setPermissions(payload.permissions);
     setShowLoginModal(false);
+    setSignedOutForIdle(false);
     setErrorMsg(null);
     if (
       payload.permissions.allowedViews.length > 0 &&
@@ -551,12 +577,24 @@ export default function App() {
       // Ignore logout network error
     }
     setSessionApiKey(null);
+    setShowPasswordDrawer(false);
+    setInfoMsg(null);
     closeStream();
     const nextAuth = await refreshAuthState();
     if (nextAuth?.authEnforced) {
       setShowLoginModal(true);
     }
   };
+
+  // A plant can switch the simulation off (PLCLAKE_DISABLED_FEATURES): the controls then behave as
+  // for a role without the permission.
+  const canRunSimulation =
+    permissions.canControlSimulation && !securityPolicy.disabledFeatures.includes('simulation');
+
+  useIdleTimeout(securityPolicy.sessionIdleMinutes, Boolean(currentUser) && currentUser?.authSource === 'session', () => {
+    setSignedOutForIdle(true);
+    void handleSignOut();
+  });
 
   if (!authReady) {
     return (
@@ -577,6 +615,8 @@ export default function App() {
       >
         <LoginScreen
           authEnforced={authEnforced}
+          policy={securityPolicy}
+          info={signedOutForIdle ? t('header.signedOutIdle', { minutes: securityPolicy.sessionIdleMinutes }) : null}
           onAuthenticated={(payload) => {
             void handleAuthenticated(payload);
           }}
@@ -669,7 +709,8 @@ export default function App() {
         );
       })}
 
-      {/* Direct synchronized bilingual Scalar API Documentation link */}
+      {/* Direct synchronized bilingual Scalar API Documentation link (hidden when switched off) */}
+      {!securityPolicy.disabledFeatures.includes('api-docs') && (
       <div className={expanded ? 'pt-3 border-t border-chrome-border space-y-0.5' : 'pt-2.5 border-t border-chrome-border'}>
         {expanded && (
           <div className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.09em] text-[#7c90a6] whitespace-nowrap">
@@ -692,6 +733,7 @@ export default function App() {
           {expanded && <ExternalLink className="w-3 h-3 text-[#7c90a6] shrink-0" />}
         </a>
       </div>
+      )}
     </nav>
   );
 
@@ -885,6 +927,15 @@ export default function App() {
                   </span>
                 </div>
 
+                {currentUser.authSource === 'session' && (
+                  <button
+                    type="button"
+                    onClick={() => setShowPasswordDrawer(true)}
+                    className="hidden md:inline-flex px-2.5 py-1.5 text-[11px] font-medium text-slate-700 bg-white hover:bg-[#f4f6f9] border border-hairline-strong rounded-[2px] cursor-pointer whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
+                  >
+                    {t('header.changePassword')}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setShowLoginModal(true)}
@@ -922,6 +973,9 @@ export default function App() {
         </header>
 
         <main className="flex-1 min-w-0 p-4 sm:p-6 max-w-[1600px] w-full mx-auto">
+          {infoMsg && (
+            <StatusBanner kind="ok" message={infoMsg} onDismiss={() => setInfoMsg(null)} className="mb-4" />
+          )}
           {errorMsg && (
             <div className="mb-4 px-4 py-3 bg-red-50 border border-red-200 rounded-[2px] text-xs text-red-900 flex items-center justify-between gap-4">
               <span>{errorMsg}</span>
@@ -948,7 +1002,7 @@ export default function App() {
                 jobConfig={jobConfig}
                 plcCatalog={plcCatalog}
                 isSimulating={isSimulating}
-                canControlSimulation={permissions.canControlSimulation}
+                canControlSimulation={canRunSimulation}
                 initialSelectedPlcType={selectedCatalogPlc}
                 onStartLiveRun={(cfg) => startLiveRun(cfg)}
                 onControlLiveRun={controlLiveRun}
@@ -973,7 +1027,7 @@ export default function App() {
                 onUseInSimulation={(typeId) => {
                   setSelectedCatalogPlc(typeId);
                   setActiveView('workbench');
-                  if (permissions.canControlSimulation) {
+                  if (canRunSimulation) {
                     void startLiveRun({
                       durationMinutes: 15,
                       eventsPerSec: 10,
@@ -1051,6 +1105,25 @@ export default function App() {
           </Suspense>
         </main>
       </div>
+
+      <SlideOverDrawer
+        open={showPasswordDrawer}
+        onClose={() => setShowPasswordDrawer(false)}
+        title={t('header.changePassword')}
+        size="md"
+      >
+        {showPasswordDrawer && (
+          <ChangePasswordForm
+            minLength={securityPolicy.passwordMinLength}
+            onChanged={() => {
+              setShowPasswordDrawer(false);
+              setErrorMsg(null);
+              setInfoMsg(t('password.changedOk'));
+            }}
+            onCancel={() => setShowPasswordDrawer(false)}
+          />
+        )}
+      </SlideOverDrawer>
     </div>
   );
 }

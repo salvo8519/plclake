@@ -5,11 +5,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthAuditManager } from '../src/authAudit.ts';
 import type { DatabaseStore } from '../src/db.ts';
 import { logger } from '../src/logger.ts';
+import { metricsRegistry } from '../src/observability.ts';
 
 /**
- * With PostgreSQL active, users and the role matrix are read from the database at start: a
- * failed write there loses the change at the next restart, so it must be logged, never ignored.
+ * With PostgreSQL active, users, the role matrix and the audit log live in the database: a
+ * failed write there must be logged and counted in /metrics, never ignored.
  */
+const GAUGES = {
+  dbConnected: true,
+  activeConnectionsCount: 0,
+  featureRowsStored: 0,
+  plantFaultWindows: 0,
+  plantOeeAvailabilityPct: null,
+};
+
 describe('auth state persistence', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -34,6 +43,25 @@ describe('auth state persistence', () => {
 
     expect(errors).toContain('Reading auth_users from PostgreSQL failed: using the local file');
     expect(errors).toContain('Saving auth_users to PostgreSQL failed: the change is not durable');
+    const metrics = metricsRegistry.renderPrometheusText(GAUGES);
+    expect(metrics).toMatch(/telemetry_persistence_failures_total\{[^}]*store="auth_users"[^}]*\} [1-9]/);
+
+    // An audit entry that cannot reach PostgreSQL is reported too.
+    await manager.recordAudit({
+      actor: 'admin@plant.local',
+      actorRole: 'admin',
+      action: 'TEST_ACTION',
+      resource: '/test',
+      status: 'ok',
+      requestId: 'req-test',
+      details: {},
+    });
+    expect(errorSpy.mock.calls.map(([, msg]) => msg)).toContain(
+      'Writing an audit entry to PostgreSQL failed: kept in the local file only'
+    );
+    expect(metricsRegistry.renderPrometheusText(GAUGES)).toMatch(
+      /telemetry_persistence_failures_total\{[^}]*store="audit_log"[^}]*\} [1-9]/
+    );
     // The local mirror is still written.
     await expect(fs.stat(path.join(rootDir, '.state', 'users.json'))).resolves.toBeTruthy();
   });

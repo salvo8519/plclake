@@ -129,6 +129,9 @@
     "PATCH /api/v1/alerts/events/{id}/note": "Update the operator note of an alert event (scope: admin)",
     "POST /api/v1/auth/logout": "Revoke the current session token",
     "GET /api/v1/auth/me": "Current session user, auth enforcement flag and role permissions",
+    "GET /api/v1/auth/policy": "Sign-in notice, idle timeout and minimum password length (public)",
+    "POST /api/v1/auth/password": "Change the password of the signed-in user (console session)",
+    "POST /api/v1/users/{id}/sessions/end": "End every console session of a user (scope: admin)",
     "PATCH /api/v1/users/{id}": "Update the role, status, name or password of a user (scope: admin)"
   }
 }

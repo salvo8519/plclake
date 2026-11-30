@@ -5,11 +5,13 @@ import { getOpenApiLocale } from '../../apiSchemas.ts';
 import { LANGUAGE_COOKIE_NAME, type SupportedLanguage } from '../../i18n/types.ts';
 import { buildScalarTopBarHtml, WHITE_LABEL_EDITORIAL_CSS } from '../../serverConfig.ts';
 import { resolveRequestLanguage } from '../requestInput.ts';
+import { OPTIONAL_FEATURES } from '../../config/features.ts';
 import type { HttpContext } from '../context.ts';
 
 /** Bilingual (EN/IT) Scalar API reference at /api/v1/docs, its legacy alias and the /docs redirect. */
 export function registerDocsRoutes(app: Express, ctx: HttpContext): void {
-  const { connectionManager } = ctx;
+  const { connectionManager, requireFeature } = ctx;
+  const apiDocsEnabled = requireFeature(OPTIONAL_FEATURES.apiDocs);
 
   // Bilingual White-label Editorial Finance Scalar OpenAPI 3.1 Reference UI
   const scalarCdnOverride = process.env.SCALAR_CDN_URL?.trim() || undefined;
@@ -73,9 +75,9 @@ export function registerDocsRoutes(app: Express, ctx: HttpContext): void {
     scalarHandlers[lang](req, res, next);
   };
 
-  app.use('/api/v1/docs', serveBilingualScalar('/api/v1/docs'));
-  app.use('/api/docs', serveBilingualScalar('/api/v1/docs'));
-  app.get('/docs', (req, res) => {
+  app.use('/api/v1/docs', apiDocsEnabled, serveBilingualScalar('/api/v1/docs'));
+  app.use('/api/docs', apiDocsEnabled, serveBilingualScalar('/api/v1/docs'));
+  app.get('/docs', apiDocsEnabled, (req, res) => {
     const lang = resolveRequestLanguage(req);
     res.redirect(`/api/v1/docs?lang=${lang}`);
   });

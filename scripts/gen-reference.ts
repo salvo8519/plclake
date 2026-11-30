@@ -57,6 +57,7 @@ import { BOOTSTRAP_DDL } from '../src/db.ts';
 import { AVAILABLE_OUTPUT_FIELDS, BUILTIN_MACHINE_CATALOG } from '../src/machineCatalog.ts';
 import { PlatformMetricsRegistry } from '../src/observability.ts';
 import type { UserRole } from '../src/types/pipeline.ts';
+import YAML from 'yaml';
 import { DOCS_DIR, listPages, loadItalianConfig, ROOT_DIR } from './lib/docs-i18n.ts';
 
 type Lang = 'en' | 'it';
@@ -458,6 +459,8 @@ function metricFamilies(): MetricFamily[] {
   registry.recordHttpRequest('GET', '/api/v1/health', 200, 1);
   registry.recordAlertDelivery('email', 'sent');
   registry.recordIngestionBatch(1, 1);
+  registry.recordPersistenceFailure('audit_log');
+  registry.setAuditLogEntries(1);
   const text = registry.renderPrometheusText({
     dbConnected: true,
     activeConnectionsCount: 1,
@@ -760,6 +763,10 @@ export function describedItems(): Map<string, string> {
     items.set(`envelope.${name}`, prop.description ?? '');
   }
   for (const m of metricFamilies()) items.set(`metric.${m.name}`, m.help);
+  for (const r of loadIecAssessment().requirements) {
+    items.set(`iec62443.${iecSlug(r.id)}.title`, r.title);
+    items.set(`iec62443.${iecSlug(r.id)}.note`, r.note);
+  }
   for (const file of [SERVER_ENV_EXAMPLE, EDGE_ENV_EXAMPLE]) {
     for (const section of parseEnvExample(file)) {
       if (section.intro) items.set(envSectionId(file, section.title), section.intro);
@@ -918,6 +925,112 @@ function checkViewComments(): string[] {
 }
 
 // ---------------------------------------------------------------------------------------------
+// IEC 62443-4-2 self-assessment (docs/assessments/iec62443-4-2.yaml)
+
+const IEC_FILE = 'docs/assessments/iec62443-4-2.yaml';
+const IEC_PAGE = 'concepts/iec-62443.md';
+const IEC_STATUSES = {
+  supported: 'Supported',
+  partial: 'Partial',
+  deployment: 'Plant infrastructure',
+  'not-supported': 'Not supported',
+  'not-applicable': 'Not applicable',
+} as const;
+type IecStatus = keyof typeof IEC_STATUSES;
+
+interface IecRequirement {
+  id: string;
+  title: string;
+  sl: number;
+  status: IecStatus;
+  evidence: string[];
+  note: string;
+}
+
+interface IecAssessment {
+  assessed_on: string;
+  standard: string;
+  requirements: IecRequirement[];
+}
+
+function loadIecAssessment(): IecAssessment {
+  return YAML.parse(fs.readFileSync(path.join(ROOT_DIR, IEC_FILE), 'utf-8')) as IecAssessment;
+}
+
+const iecSlug = (id: string) => id.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+
+/** Link to an evidence: a page of the same documentation site (relative, so each language links to its own page), or a repository file. */
+function iecEvidenceLink(evidence: string): string {
+  if (evidence.startsWith('docs:')) {
+    const page = evidence.slice('docs:'.length);
+    const fromPage = path.posix.relative(path.posix.dirname(IEC_PAGE), page);
+    return `[${path.posix.basename(page, '.md')}](${fromPage})`;
+  }
+  return `[${path.posix.basename(evidence)}](https://github.com/salvo8519/plclake/blob/main/${evidence})`;
+}
+
+function renderIecSummary(lang: Lang): string {
+  const { requirements, assessed_on, standard } = loadIecAssessment();
+  const rows = (Object.keys(IEC_STATUSES) as IecStatus[]).map((status) => [
+    t(lang, IEC_STATUSES[status]),
+    String(requirements.filter((r) => r.status === status).length),
+  ]);
+  rows.push([t(lang, 'Total'), String(requirements.length)]);
+  return [
+    `${t(lang, 'Assessed on')} ${assessed_on} · PLCLake ${APP_META.version} · ${standard}`,
+    '',
+    table([t(lang, 'Status'), t(lang, 'Requirements')], rows),
+  ].join('\n');
+}
+
+function renderIecRequirements(lang: Lang): string {
+  const { requirements } = loadIecAssessment();
+  // Four columns keep the table readable on a laptop: the evidence closes the note it supports.
+  return table(
+    [t(lang, 'Requirement'), 'SL', t(lang, 'Status'), t(lang, 'How PLCLake addresses it')],
+    requirements.map((r) => {
+      const note = describe(lang, `iec62443.${iecSlug(r.id)}.note`, r.note);
+      const evidence = r.evidence.map((e) => iecEvidenceLink(e)).join(', ');
+      return [
+        `${r.id} ${describe(lang, `iec62443.${iecSlug(r.id)}.title`, r.title)}`,
+        String(r.sl),
+        t(lang, IEC_STATUSES[r.status] ?? r.status),
+        evidence ? `${note} ${t(lang, 'Evidence')}: ${evidence}.` : note,
+      ];
+    })
+  );
+}
+
+/**
+ * The self-assessment stays honest only if every claim points to something that exists: known
+ * statuses, unique identifiers, an evidence for each supported or partial row, and every
+ * evidence still present in the repository.
+ */
+export function checkIecAssessment(): string[] {
+  const errors: string[] = [];
+  const { requirements } = loadIecAssessment();
+  const seen = new Set<string>();
+  for (const r of requirements) {
+    const where = `${IEC_FILE}: ${r.id}`;
+    if (seen.has(r.id)) errors.push(`${where} is listed twice.`);
+    seen.add(r.id);
+    if (!(r.status in IEC_STATUSES)) {
+      errors.push(`${where} has status "${r.status}"; use one of ${Object.keys(IEC_STATUSES).join(', ')}.`);
+    }
+    if (!Number.isInteger(r.sl) || r.sl < 1 || r.sl > 4) errors.push(`${where} needs a security level from 1 to 4.`);
+    if ((r.status === 'supported' || r.status === 'partial') && r.evidence.length === 0) {
+      errors.push(`${where} is "${r.status}" without evidence: link the page, test or file that proves it.`);
+    }
+    if (!r.note?.trim()) errors.push(`${where} has no note.`);
+    for (const e of r.evidence) {
+      const file = e.startsWith('docs:') ? path.join(DOCS_DIR, 'en', e.slice('docs:'.length)) : path.join(ROOT_DIR, e);
+      if (!fs.existsSync(file)) errors.push(`${where}: evidence "${e}" does not exist.`);
+    }
+  }
+  return errors;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Registry
 
 interface Generator {
@@ -940,6 +1053,8 @@ export const GENERATORS: Record<string, Generator> = {
   metrics: { home: 'reference/observability.md', render: renderMetrics },
   version: { home: null, render: () => APP_META.version },
   'api-operation-count': { home: null, render: renderOperationCount },
+  'iec62443-summary': { home: IEC_PAGE, render: renderIecSummary },
+  'iec62443-requirements': { home: IEC_PAGE, render: renderIecRequirements },
 };
 
 function fillBlocks(text: string, lang: Lang, file: string, errors: string[]): string {
@@ -1006,6 +1121,7 @@ export function runGenerators(
   errors.push(...checkEnvCoverage());
   errors.push(...checkEnvDescriptions());
   errors.push(...checkColumnDescriptions());
+  errors.push(...checkIecAssessment());
   errors.push(...checkViewComments());
   const descriptions = checkItalianDescriptions();
   errors.push(...descriptions.errors);

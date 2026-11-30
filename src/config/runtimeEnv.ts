@@ -6,7 +6,11 @@
  * environment variable asks for them.
  */
 
-export const MIN_ADMIN_PASSWORD_LENGTH = 12;
+import { MIN_USER_PASSWORD_LENGTH } from './passwordPolicy.ts';
+import { resolveSecurityPolicy } from './securityPolicy.ts';
+
+/** Floor of the admin password length; AUTH_PASSWORD_MIN_LENGTH can raise it. */
+export const MIN_ADMIN_PASSWORD_LENGTH = MIN_USER_PASSWORD_LENGTH;
 
 export function isProductionRuntime(): boolean {
   return process.env.NODE_ENV === 'production';
@@ -31,10 +35,9 @@ export function collectProductionConfigErrors(env: NodeJS.ProcessEnv = process.e
   // Used only to create the first administrator on an empty installation (checked there); once
   // set it must be strong, but it can be removed from the environment after the first boot.
   const adminPassword = env.AUTH_ADMIN_PASSWORD ?? '';
-  if (adminPassword !== '' && adminPassword.length < MIN_ADMIN_PASSWORD_LENGTH) {
-    errors.push(
-      `AUTH_ADMIN_PASSWORD must be at least ${MIN_ADMIN_PASSWORD_LENGTH} characters in production.`
-    );
+  const minLength = resolveSecurityPolicy(env).policy.passwordMinLength;
+  if (adminPassword !== '' && adminPassword.length < minLength) {
+    errors.push(`AUTH_ADMIN_PASSWORD must be at least ${minLength} characters in production.`);
   }
   if (!env.SECRETS_ENCRYPTION_KEY?.trim()) {
     errors.push(

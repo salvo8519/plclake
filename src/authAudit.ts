@@ -16,7 +16,7 @@ import {
   isProductionRuntime,
   PROXY_AUTH_SECRET_HEADER,
 } from './config/runtimeEnv.ts';
-import { MIN_USER_PASSWORD_LENGTH } from './config/passwordPolicy.ts';
+import { DEFAULT_SECURITY_POLICY, type SecurityPolicy } from './config/securityPolicy.ts';
 import {
   ADMIN_FULL_POLICY,
   ALL_APP_VIEWS,
@@ -25,6 +25,7 @@ import {
   findForbiddenViews,
 } from './config/rolePolicy.ts';
 import { logger } from './logger.ts';
+import { metricsRegistry } from './observability.ts';
 import { LoginThrottle } from './loginThrottle.ts';
 import { atomicWriteJson } from './utils/persistence.ts';
 import {
@@ -144,15 +145,18 @@ function dropForbiddenGrants(role: 'operator' | 'viewer', policy: RolePermission
 interface StoredUserAccount extends UserAccountPublic {
   passwordHash: string;
   passwordSalt: string;
+  /** When someone else last set this account's password (absent: never reset by others). */
+  passwordResetAt?: string;
 }
 
 interface ActiveSession {
   tokenHash: string;
   userId: string;
   expiresAtMs: number;
+  /** Last request made with the session: it expires after the idle timeout without use. */
+  lastSeenMs: number;
 }
 
-const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const MAX_LOCAL_AUDIT_ENTRIES = 2000;
 export { MIN_USER_PASSWORD_LENGTH } from './config/passwordPolicy.ts';
 
@@ -203,6 +207,7 @@ function toPublicUser(u: StoredUserAccount): UserAccountPublic {
     active: u.active,
     createdAt: u.createdAt,
     lastLoginAt: u.lastLoginAt,
+    mustChangePassword: u.mustChangePassword === true,
   };
 }
 
@@ -321,8 +326,16 @@ export class AuthAuditManager {
   private readonly inFlight = new Set<Promise<unknown>>();
   private readonly secretEventBus = new SecretManagementEventBus();
 
-  constructor(rootDir: string, dbStore?: DatabaseStore) {
+  private readonly policy: SecurityPolicy;
+  private readonly loginThrottle: LoginThrottle;
+
+  constructor(rootDir: string, dbStore?: DatabaseStore, policy: SecurityPolicy = DEFAULT_SECURITY_POLICY) {
     this.rootDir = rootDir;
+    this.policy = policy;
+    this.loginThrottle = new LoginThrottle({
+      freeAttempts: policy.loginFreeAttempts,
+      maxDelaySec: policy.loginMaxDelaySec,
+    });
     this.usersFile = path.resolve(rootDir, '.state', 'users.json');
     this.auditFile = path.resolve(rootDir, '.state', 'audit-log.json');
     this.rolePermissionsFile = path.resolve(rootDir, '.state', 'role-permissions.json');
@@ -349,6 +362,7 @@ export class AuthAuditManager {
     this.masterKey = await resolveSecretsMasterKey(this.rootDir);
     await this.loadUsers();
     await this.loadAuditLogs();
+    await this.maintainAuditLog();
     await this.loadRolePermissions();
     await this.loadApiTokens();
 
@@ -384,7 +398,11 @@ export class AuthAuditManager {
       password: string
     ): Promise<StoredUserAccount> => {
       const salt = crypto.randomBytes(16).toString('hex');
+      // A generated password sits in a file: it must be replaced at the first sign-in. A password
+      // from the environment was chosen by whoever installs the plant and is kept.
+      const generatedHere = generated.some((line) => line.startsWith(`${email}  `));
       return {
+        mustChangePassword: generatedHere,
         id: spec.id,
         email,
         fullName: spec.fullName,
@@ -477,6 +495,7 @@ export class AuthAuditManager {
       try {
         await this.dbStore.saveState(key, payload);
       } catch (err) {
+        metricsRegistry.recordPersistenceFailure(key);
         logger.error('database', `Saving ${key} to PostgreSQL failed: the change is not durable`, {
           error: err instanceof Error ? err.message : String(err),
         });
@@ -485,7 +504,10 @@ export class AuthAuditManager {
     try {
       await atomicWriteJson(file, payload, true, mode);
     } catch (err) {
-      logger.warn('database', `Writing the local copy of ${key} failed`, {
+      // Without PostgreSQL the file is the only store: the change is lost at the next restart.
+      const isPrimary = !this.dbStore?.isPostgresActive();
+      if (isPrimary) metricsRegistry.recordPersistenceFailure(`${key}_file`);
+      logger[isPrimary ? 'error' : 'warn']('database', `Writing the local copy of ${key} failed`, {
         error: err instanceof Error ? err.message : String(err),
       });
     }
@@ -521,8 +543,13 @@ export class AuthAuditManager {
         this.auditPersistQueued = false;
         try {
           await atomicWriteJson(this.auditFile, this.auditLogs.slice(0, MAX_LOCAL_AUDIT_ENTRIES), false);
-        } catch {
-          // Non-fatal in ephemeral containers
+        } catch (err) {
+          // Without PostgreSQL this file is the audit log itself; with it, only a local copy.
+          const isPrimary = !this.dbStore?.isPostgresActive();
+          if (isPrimary) metricsRegistry.recordPersistenceFailure('audit_log_file');
+          logger[isPrimary ? 'error' : 'warn']('database', 'Writing the local audit file failed', {
+            error: err instanceof Error ? err.message : String(err),
+          });
         }
       } while (this.auditPersistQueued);
     };
@@ -594,7 +621,8 @@ export class AuthAuditManager {
   }
 
   listUsers(): UserAccountPublic[] {
-    return this.users.map(toPublicUser);
+    const nowMs = Date.now();
+    return this.users.map((u) => ({ ...toPublicUser(u), activeSessions: this.countActiveSessions(u.id, nowMs) }));
   }
 
   async createUser(input: {
@@ -607,9 +635,7 @@ export class AuthAuditManager {
     if (!email?.includes('@')) {
       throw new Error('Valid email address is required.');
     }
-    if (!input.password || input.password.length < MIN_USER_PASSWORD_LENGTH) {
-      throw new Error(`Password must be at least ${MIN_USER_PASSWORD_LENGTH} characters long.`);
-    }
+    this.assertPasswordStrength(input.password);
     if (this.users.some((u) => u.email === email)) {
       throw new Error(`User with email '${email}' already exists.`);
     }
@@ -626,6 +652,8 @@ export class AuthAuditManager {
       active: true,
       createdAt: new Date().toISOString(),
       lastLoginAt: null,
+      // The administrator knows this initial password: the user replaces it at the first sign-in.
+      mustChangePassword: true,
       passwordSalt: salt,
       passwordHash: await hashPasswordScrypt(input.password, salt),
     };
@@ -642,9 +670,7 @@ export class AuthAuditManager {
     const target = this.users.find((u) => u.id === userId);
     if (!target) return null;
     // Validate before mutating anything, so a rejected patch leaves the account untouched.
-    if (patch.password !== undefined && patch.password.length < MIN_USER_PASSWORD_LENGTH) {
-      throw new Error(`Password must be at least ${MIN_USER_PASSWORD_LENGTH} characters long.`);
-    }
+    if (patch.password !== undefined) this.assertPasswordStrength(patch.password);
 
     const losesAdmin =
       target.role === 'admin' &&
@@ -688,6 +714,10 @@ export class AuthAuditManager {
       const salt = crypto.randomBytes(16).toString('hex');
       target.passwordSalt = salt;
       target.passwordHash = await hashPasswordScrypt(patch.password, salt);
+      // A password set by someone else (an administrator, the reset command) is temporary, and
+      // the personal keys created before it are suspended until the owner chooses a new one.
+      target.mustChangePassword = context?.actor !== target.email;
+      target.passwordResetAt = target.mustChangePassword ? new Date().toISOString() : undefined;
       // A password change invalidates every existing session of that account.
       this.revokeSessionsForUser(target.id);
     }
@@ -738,7 +768,15 @@ export class AuthAuditManager {
     return { user, reactivated };
   }
 
-  private readonly loginThrottle = new LoginThrottle();
+  getSecurityPolicy(): SecurityPolicy {
+    return this.policy;
+  }
+
+  private assertPasswordStrength(password: string | undefined): void {
+    if (!password || password.length < this.policy.passwordMinLength) {
+      throw new Error(`Password must be at least ${this.policy.passwordMinLength} characters long.`);
+    }
+  }
 
   /**
    * Login with per-account throttling: after repeated failures for one email, further attempts
@@ -794,8 +832,8 @@ export class AuthAuditManager {
 
     const token = `sess_${crypto.randomBytes(24).toString('hex')}`;
     const tokenHash = sha256(token);
-    const expiresAtMs = Date.now() + SESSION_TTL_MS;
-    this.sessions.set(tokenHash, { tokenHash, userId: user.id, expiresAtMs });
+    const expiresAtMs = Date.now() + this.policy.sessionTtlHours * 60 * 60 * 1000;
+    this.sessions.set(tokenHash, { tokenHash, userId: user.id, expiresAtMs, lastSeenMs: Date.now() });
 
     user.lastLoginAt = new Date().toISOString();
     await this.persistUsers();
@@ -807,16 +845,127 @@ export class AuthAuditManager {
     };
   }
 
-  private revokeSessionsForUser(userId: string): void {
+  private revokeSessionsForUser(userId: string, keepTokenHash?: string): number {
+    let revoked = 0;
     for (const [key, sess] of this.sessions.entries()) {
-      if (sess.userId === userId) this.sessions.delete(key);
+      if (sess.userId === userId && key !== keepTokenHash) {
+        this.sessions.delete(key);
+        revoked += 1;
+      }
     }
+    return revoked;
   }
 
-  /** Drops expired sessions so the in-memory map stays bounded by active sessions only. */
+  /** Active console sessions of one user (expired ones are not counted). */
+  countActiveSessions(userId: string, nowMs = Date.now()): number {
+    let count = 0;
+    for (const sess of this.sessions.values()) {
+      if (sess.userId === userId && nowMs <= sess.expiresAtMs && !this.isSessionIdle(sess, nowMs)) count += 1;
+    }
+    return count;
+  }
+
+  /**
+   * Ends every console session of a user, from another administrator's console (remote session
+   * termination). API keys are not touched: they are revoked from the key list. Returns null for
+   * an unknown user.
+   */
+  async endUserSessions(
+    userId: string,
+    context: { actor: string; actorRole: string; requestId: string }
+  ): Promise<{ user: UserAccountPublic; ended: number } | null> {
+    const target = this.users.find((u) => u.id === userId);
+    if (!target) return null;
+    const ended = this.revokeSessionsForUser(target.id);
+    await this.recordAudit({
+      actor: context.actor,
+      actorRole: context.actorRole,
+      action: 'user.sessions_ended',
+      resource: `user:${target.id}`,
+      status: 'ok',
+      requestId: context.requestId,
+      details: { email: target.email, ended },
+    });
+    return { user: toPublicUser(target), ended };
+  }
+
+  /**
+   * A signed-in user replaces their own password. The current password is checked again, the
+   * other sessions of the account end, and the session making the change stays open.
+   */
+  async changeOwnPassword(
+    sessionToken: string,
+    currentPassword: string,
+    newPassword: string,
+    context: { requestId: string }
+  ): Promise<
+    | { status: 'ok' }
+    | { status: 'invalid_session' | 'wrong_password' | 'same_password' }
+    | { status: 'weak'; error: string }
+    | { status: 'throttled'; retryAfterSec: number }
+  > {
+    if (!sessionToken.startsWith('sess_')) return { status: 'invalid_session' };
+    const tokenHash = sha256(sessionToken);
+    const session = this.resolveSessionToken(sessionToken);
+    const target = session ? this.users.find((u) => u.id === session.id && u.active) : undefined;
+    if (!target) return { status: 'invalid_session' };
+    // Guessing the current password from a stolen session costs the same as guessing it at login.
+    const retryAfterSec = this.loginThrottle.retryAfterSec(target.email);
+    if (retryAfterSec > 0) return { status: 'throttled', retryAfterSec };
+    const currentHash = await hashPasswordScrypt(currentPassword, target.passwordSalt);
+    if (!timingSafeStringEqual(currentHash, target.passwordHash)) {
+      this.loginThrottle.recordFailure(target.email);
+      await this.recordAudit({
+        actor: target.email,
+        actorRole: target.role,
+        action: 'user.password_change',
+        resource: `user:${target.id}`,
+        status: 'denied',
+        requestId: context.requestId,
+        details: { reason: 'wrong_current_password' },
+      });
+      return { status: 'wrong_password' };
+    }
+    try {
+      this.assertPasswordStrength(newPassword);
+    } catch (err) {
+      return { status: 'weak', error: err instanceof Error ? err.message : String(err) };
+    }
+    this.loginThrottle.recordSuccess(target.email);
+    if (newPassword === currentPassword) return { status: 'same_password' };
+    const salt = crypto.randomBytes(16).toString('hex');
+    target.passwordSalt = salt;
+    target.passwordHash = await hashPasswordScrypt(newPassword, salt);
+    target.mustChangePassword = false;
+    target.passwordResetAt = undefined;
+    const ended = this.revokeSessionsForUser(target.id, tokenHash);
+    await this.persistUsers();
+    await this.recordAudit({
+      actor: target.email,
+      actorRole: target.role,
+      action: 'user.password_change',
+      resource: `user:${target.id}`,
+      status: 'ok',
+      requestId: context.requestId,
+      details: { otherSessionsEnded: ended },
+    });
+    return { status: 'ok' };
+  }
+
+  /**
+   * A session nobody has used for AUTH_SESSION_IDLE_MINUTES ends on the server too (a closed
+   * browser, a token copied elsewhere and left unused). The console signs out on its own after
+   * the same time without input, even while it keeps polling.
+   */
+  private isSessionIdle(sess: ActiveSession, nowMs: number): boolean {
+    const idleMinutes = this.policy.sessionIdleMinutes;
+    return idleMinutes > 0 && nowMs - sess.lastSeenMs > idleMinutes * 60_000;
+  }
+
+  /** Drops expired and idle sessions so the in-memory map stays bounded by active sessions only. */
   private pruneExpiredSessions(nowMs = Date.now()): void {
     for (const [key, sess] of this.sessions.entries()) {
-      if (nowMs > sess.expiresAtMs) this.sessions.delete(key);
+      if (nowMs > sess.expiresAtMs || this.isSessionIdle(sess, nowMs)) this.sessions.delete(key);
     }
   }
 
@@ -830,10 +979,12 @@ export class AuthAuditManager {
     const tokenHash = sha256(token);
     const sess = this.sessions.get(tokenHash);
     if (!sess) return null;
-    if (Date.now() > sess.expiresAtMs) {
+    const nowMs = Date.now();
+    if (nowMs > sess.expiresAtMs || this.isSessionIdle(sess, nowMs)) {
       this.sessions.delete(tokenHash);
       return null;
     }
+    sess.lastSeenMs = nowMs;
     const user = this.users.find((u) => u.id === sess.userId && u.active);
     if (!user) {
       this.sessions.delete(tokenHash);
@@ -845,6 +996,7 @@ export class AuthAuditManager {
       fullName: user.fullName,
       role: user.role,
       authSource: 'session',
+      mustChangePassword: user.mustChangePassword === true,
     };
   }
 
@@ -902,6 +1054,50 @@ export class AuthAuditManager {
     }
   }
 
+  private lastAuditMaintenanceMs = 0;
+
+  /**
+   * Applies AUDIT_RETENTION_DAYS and refreshes the telemetry_audit_log_entries gauge. Runs at start
+   * and then at most once an hour, when a new entry is written. A purge is itself recorded.
+   */
+  private async maintainAuditLog(): Promise<void> {
+    this.lastAuditMaintenanceMs = Date.now();
+    const days = this.policy.auditRetentionDays;
+    try {
+      let deleted = 0;
+      if (days > 0) {
+        const cutoffMs = Date.now() - days * 24 * 60 * 60 * 1000;
+        const before = this.auditLogs.length;
+        this.auditLogs = this.auditLogs.filter((e) => Date.parse(e.timestamp) >= cutoffMs);
+        deleted = await (this.dbStore?.pruneAuditLog(days) ?? Promise.resolve(0));
+        if (this.auditLogs.length !== before) await this.persistAuditLogs();
+        deleted = Math.max(deleted, before - this.auditLogs.length);
+      }
+      metricsRegistry.setAuditLogEntries((await this.dbStore?.countAuditLog()) ?? this.auditLogs.length);
+      if (deleted > 0) {
+        logger.info('security', 'Audit entries older than the retention period deleted', {
+          event: 'audit.retention_purge',
+          deleted,
+          retentionDays: days,
+        });
+        await this.writeAuditEntry({
+          actor: 'system:audit-retention',
+          actorRole: 'system',
+          action: 'audit.retention_purge',
+          resource: 'audit_log',
+          status: 'ok',
+          requestId: 'audit-retention',
+          details: { deleted, retentionDays: days },
+        });
+      }
+    } catch (err) {
+      metricsRegistry.recordPersistenceFailure('audit_retention');
+      logger.error('database', 'Audit log maintenance failed', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
   recordAudit(entry: Omit<AuditLogEntry, 'id' | 'timestamp'>): Promise<AuditLogEntry> {
     return this.track(this.writeAuditEntry(entry));
   }
@@ -920,14 +1116,24 @@ export class AuthAuditManager {
       this.auditLogs.length = MAX_LOCAL_AUDIT_ENTRIES;
     }
 
-    try {
-      if (this.dbStore?.isPostgresActive()) {
+    if (this.dbStore?.isPostgresActive()) {
+      try {
         await this.dbStore.insertAuditLog(fullEntry);
+      } catch (err) {
+        // The request is not refused for this, but the entry is missing from the table the
+        // console and the export read: report it so that an alert can fire.
+        metricsRegistry.recordPersistenceFailure('audit_log');
+        logger.error('database', 'Writing an audit entry to PostgreSQL failed: kept in the local file only', {
+          action: fullEntry.action,
+          requestId: fullEntry.requestId,
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
-    } catch {
-      // Non-fatal fallback to file audit log
     }
     await this.persistAuditLogs();
+    if (Date.now() - this.lastAuditMaintenanceMs >= 60 * 60 * 1000) {
+      void this.track(this.maintainAuditLog());
+    }
     return fullEntry;
   }
 
@@ -963,23 +1169,7 @@ export class AuthAuditManager {
   }
 
   private async loadApiTokens(): Promise<void> {
-    let loaded: StoredApiToken[] | null = null;
-    try {
-      if (this.dbStore?.isPostgresActive()) {
-        loaded = await this.dbStore.getState<StoredApiToken[]>('api_tokens');
-      }
-    } catch {
-      // Fallback to local file
-    }
-    if (!loaded) {
-      try {
-        const raw = await fs.readFile(this.apiTokensFile, 'utf-8');
-        const parsed = JSON.parse(raw) as StoredApiToken[];
-        if (Array.isArray(parsed)) loaded = parsed;
-      } catch {
-        // Fresh workspace
-      }
-    }
+    const loaded = await this.loadMirroredState<StoredApiToken[]>('api_tokens', this.apiTokensFile);
     if (!Array.isArray(loaded)) {
       this.apiTokens = [];
       return;
@@ -1004,19 +1194,8 @@ export class AuthAuditManager {
   }
 
   private async persistApiTokens(): Promise<void> {
-    const serialized = this.apiTokens.map(stripRuntimeToken);
-    try {
-      if (this.dbStore?.isPostgresActive()) {
-        await this.dbStore.saveState('api_tokens', serialized);
-      }
-    } catch {
-      // Mirror to local atomic file
-    }
-    try {
-      await atomicWriteJson(this.apiTokensFile, serialized, true, 0o600);
-    } catch {
-      // Non-fatal in ephemeral containers
-    }
+    // A lost revocation would bring a revoked key back at the next restart: failures are reported.
+    await this.persistMirroredState('api_tokens', this.apiTokensFile, this.apiTokens.map(stripRuntimeToken), 0o600);
   }
 
   listApiTokens(): {
@@ -1300,6 +1479,8 @@ export class AuthAuditManager {
         fullName: owner.fullName,
         role: owner.role,
         authSource: 'session',
+        mustChangePassword: owner.mustChangePassword === true,
+        keysSuspendedBefore: owner.mustChangePassword ? owner.passwordResetAt : undefined,
       },
     };
   }

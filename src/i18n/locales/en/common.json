@@ -50,7 +50,9 @@
     "signOut": "Sign Out",
     "signIn": "Sign In",
     "localDevUnauth": "Local Dev · Unauthenticated",
-    "language": "Language"
+    "language": "Language",
+    "changePassword": "Change password",
+    "signedOutIdle": "You were signed out after {{minutes}} minutes without activity."
   },
   "actions": {
     "dismiss": "Dismiss",
@@ -114,5 +116,25 @@
     "saveJobConfig": "Unable to save job configuration",
     "saveJobConfigStatus": "Failed to save job configuration ({{status}})",
     "initWorkspace": "Failed to initialize telemetry workspace"
+  },
+  "password": {
+    "intro": "Choose a new password for your account.",
+    "mandatoryIntro": "Your password was set by an administrator. Choose your own before you continue.",
+    "rules": "At least {{min}} characters. The other sessions of your account will be ended.",
+    "current": "Current password",
+    "new": "New password",
+    "confirm": "Confirm new password",
+    "submit": "Change password",
+    "saving": "Saving...",
+    "cancel": "Cancel",
+    "errors": {
+      "tooShort": "The new password must have at least {{min}} characters.",
+      "mismatch": "The two new passwords do not match.",
+      "wrong_password": "The current password is not correct.",
+      "same_password": "Choose a password different from the current one.",
+      "failed": "Unable to change the password."
+    },
+    "changedOk": "Your password has been changed. Your other sessions were ended.",
+    "mandatoryTitle": "Choose a new password"
   }
 }

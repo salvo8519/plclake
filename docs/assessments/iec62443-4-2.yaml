@@ -1,0 +1,336 @@
+# Maintainers' self-assessment of PLCLake against the requirement titles of IEC 62443-4-2:2019
+# (component requirements), rendered in docs/<lang>/concepts/iec-62443.md by npm run docs:gen.
+#
+# This is NOT a certification or a statement of conformity. Keep it conservative:
+# - supported: the platform provides the capability as described, and an evidence proves it;
+# - partial: part of the requirement is met; the note says what is missing;
+# - deployment: met by the plant's own infrastructure (network, host, proxy), not by PLCLake;
+# - not-supported: not provided;
+# - not-applicable: does not apply to a software application that only reads from PLCs.
+# Evidence: "docs:<page under docs/en>" or a repository path (src/, tests/, .github/...). The
+# docs checks fail when an evidence disappears, when a supported or partial row has none, or
+# when a status is unknown. Italian notes live in i18n/it.yaml (iec62443.<id>.note).
+# Requirement text is copyright IEC: only identifiers and short titles are written here.
+
+assessed_on: 2026-11-30
+standard: IEC 62443-4-2:2019
+
+requirements:
+  - id: CR 1.1
+    title: Human user identification and authentication
+    sl: 1
+    status: supported
+    evidence: [docs:concepts/security-model.md, tests/admin_authorization.test.ts]
+    note: Every person signs in with an own account; sessions are revocable; single sign-on through an authenticating proxy with a shared secret.
+  - id: CR 1.2
+    title: Software process and device identification and authentication
+    sl: 2
+    status: partial
+    evidence: [docs:reference/credentials-and-scopes.md, tests/api_tokens.test.ts]
+    note: "Gateways and integrations use keys limited to a scope, and the edge key can only send readings; there is one edge key per installation, so gateways are not identified one by one unless each gets its own personal key."
+  - id: CR 1.3
+    title: Account management
+    sl: 1
+    status: supported
+    evidence: [docs:guides/api-keys-and-users.md, tests/role_capabilities.test.ts]
+    note: Accounts are created, disabled and changed by administrators; disabling revokes sessions and keys; the last administrator cannot be removed.
+  - id: CR 1.4
+    title: Identifier management
+    sl: 1
+    status: partial
+    evidence: [docs:guides/api-keys-and-users.md]
+    note: "One account per e-mail address and an owner for every personal key; machine keys are shared within their scope."
+  - id: CR 1.5
+    title: Authenticator management
+    sl: 1
+    status: supported
+    evidence: [docs:concepts/security-model.md, tests/security_policy.test.ts]
+    note: "Passwords are stored as salted scrypt hashes and keys as hashes. A password set by someone else must be replaced at the next sign-in: until then the sessions and sandbox keys of the account are refused, and the personal keys created before a reset are suspended. The administrator created from AUTH_ADMIN_PASSWORD keeps the password chosen at installation."
+  - id: CR 1.6
+    title: Wireless access management
+    sl: 1
+    status: not-applicable
+    evidence: []
+    note: PLCLake has no wireless interface of its own.
+  - id: CR 1.7
+    title: Strength of password-based authentication
+    sl: 1
+    status: partial
+    evidence: [docs:reference/configuration.md, tests/security_policy.test.ts]
+    note: The minimum length is configurable (AUTH_PASSWORD_MIN_LENGTH, at least 12); there are no character-class rules and no password lifetime.
+  - id: CR 1.8
+    title: Public key infrastructure certificates
+    sl: 2
+    status: partial
+    evidence: [docs:guides/edge-gateway.md]
+    note: The OPC UA server certificate is pinned and TLS certificates are verified; issuing and renewing certificates is left to the plant.
+  - id: CR 1.9
+    title: Strength of public key-based authentication
+    sl: 2
+    status: deployment
+    evidence: [docs:guides/deploy-on-premise.md]
+    note: TLS is terminated by the reverse proxy of the installation.
+  - id: CR 1.10
+    title: Authenticator feedback
+    sl: 1
+    status: supported
+    evidence: [src/components/LoginScreen.tsx]
+    note: Passwords are masked; a failed sign-in gives the same message for an unknown account and a wrong password.
+  - id: CR 1.11
+    title: Unsuccessful login attempts
+    sl: 1
+    status: supported
+    evidence: [docs:reference/configuration.md, tests/login_throttle.test.ts]
+    note: After a configurable number of failures each attempt on the account must wait longer, up to a configurable limit; 20 attempts per minute per address.
+  - id: CR 1.12
+    title: System use notification
+    sl: 1
+    status: supported
+    evidence: [docs:reference/configuration.md, tests/security_policy.test.ts]
+    note: The sign-in page shows the text set in AUTH_LOGIN_NOTICE.
+  - id: CR 1.14
+    title: Strength of symmetric key-based authentication
+    sl: 2
+    status: supported
+    evidence: [docs:concepts/security-model.md, tests/secrets_encryption.test.ts]
+    note: 256-bit keys, AES-256-GCM for stored secrets, HMAC-SHA256 signatures on webhooks.
+  - id: CR 2.1
+    title: Authorization enforcement
+    sl: 1
+    status: supported
+    evidence: [docs:reference/credentials-and-scopes.md, tests/role_capabilities.test.ts]
+    note: Scopes and role capabilities are checked by the server on every request; the role matrix can be changed by administrators.
+  - id: CR 2.2
+    title: Wireless use control
+    sl: 1
+    status: not-applicable
+    evidence: []
+    note: PLCLake has no wireless interface of its own.
+  - id: CR 2.3
+    title: Use control for portable and mobile devices
+    sl: 1
+    status: not-applicable
+    evidence: []
+    note: No component-level requirement; device policy belongs to the plant.
+  - id: SAR 2.4
+    title: Mobile code
+    sl: 1
+    status: partial
+    evidence: [docs:concepts/security-model.md]
+    note: "A Content Security Policy limits the console to its own scripts and uploaded content is never executed; the interactive API reference loads its viewer from a CDN without that policy, and can be switched off (api-docs)."
+  - id: CR 2.5
+    title: Session lock
+    sl: 1
+    status: supported
+    evidence: [docs:reference/configuration.md, tests/idle_timeout.test.ts]
+    note: "The console signs out after AUTH_SESSION_IDLE_MINUTES without input (default 30) and the server ends a session left unused for that time; every session ends after AUTH_SESSION_TTL_HOURS."
+  - id: CR 2.6
+    title: Remote session termination
+    sl: 2
+    status: partial
+    evidence: [docs:guides/api-keys-and-users.md, tests/security_policy.test.ts]
+    note: "Administrators can end the console sessions of a user, and a password change ends the other sessions of the account; API keys are revoked separately, and single sign-on sessions end at the identity provider."
+  - id: CR 2.7
+    title: Concurrent session control
+    sl: 3
+    status: not-supported
+    evidence: []
+    note: The number of sessions per account is not limited; open sessions are shown to administrators.
+  - id: CR 2.8
+    title: Auditable events
+    sl: 1
+    status: partial
+    evidence: [docs:concepts/security-model.md, tests/admin_authorization.test.ts]
+    note: "Every change made through the API (POST, PUT, PATCH, DELETE), refused ones included, and every failed sign-in is recorded with actor, role, outcome and request id; refused reads and anonymous refusals are not recorded."
+  - id: CR 2.9
+    title: Audit storage capacity
+    sl: 1
+    status: supported
+    evidence: [docs:reference/observability.md, tests/data_path_postgres.test.ts]
+    note: "Retention is configurable (AUDIT_RETENTION_DAYS) and the telemetry_audit_log_entries gauge allows an alert on growth; without PostgreSQL the local file keeps the latest 2,000 entries."
+  - id: CR 2.10
+    title: Response to audit processing failures
+    sl: 1
+    status: supported
+    evidence: [docs:reference/observability.md, tests/auth_persistence.test.ts]
+    note: "A failed audit write, in PostgreSQL or in the local file, is logged and counted in telemetry_persistence_failures_total; the service keeps running."
+  - id: CR 2.11
+    title: Timestamps
+    sl: 1
+    status: supported
+    evidence: [docs:reference/dataset-schema.md]
+    note: UTC ISO 8601 timestamps on audit entries and readings; clock synchronization belongs to the host.
+  - id: CR 2.12
+    title: Non-repudiation
+    sl: 3
+    status: partial
+    evidence: [docs:concepts/security-model.md]
+    note: Every entry names actor and role, but database administrators can change the audit table.
+  - id: CR 2.13
+    title: Use of physical diagnostic and test interfaces
+    sl: 2
+    status: not-applicable
+    evidence: []
+    note: Software component without physical interfaces.
+  - id: CR 3.1
+    title: Communication integrity
+    sl: 1
+    status: deployment
+    evidence: [docs:guides/deploy-on-premise.md]
+    note: HTTPS through the reverse proxy of the installation; webhooks are signed; the evaluation stack uses plain HTTP on 127.0.0.1.
+  - id: SAR 3.2
+    title: Protection from malicious code
+    sl: 1
+    status: deployment
+    evidence: [docs:concepts/security-model.md]
+    note: Host protection belongs to the plant; PLCLake never executes the content it receives.
+  - id: CR 3.3
+    title: Security functionality verification
+    sl: 1
+    status: partial
+    evidence: [.github/workflows/ci.yml]
+    note: Security tests run on every change; there is no self-test while running beyond the health probes.
+  - id: CR 3.4
+    title: Software and information integrity
+    sl: 1
+    status: partial
+    evidence: [docs:guides/verify-release.md, .github/workflows/release.yml]
+    note: "Release images of the platform are signed and carry a build provenance, checked at installation, not while running; the edge gateway image is built locally and is not signed."
+  - id: CR 3.5
+    title: Input validation
+    sl: 1
+    status: partial
+    evidence: [docs:concepts/telemetry-envelope.md, tests/ingestion_limits.test.ts]
+    note: "Readings, configuration and run creation are validated against schemas, and invalid readings are quarantined; the other routes check their fields in code."
+  - id: CR 3.6
+    title: Deterministic output
+    sl: 1
+    status: not-applicable
+    evidence: []
+    note: PLCLake reads from PLCs and never writes commands or outputs to them.
+  - id: CR 3.7
+    title: Error handling
+    sl: 1
+    status: supported
+    evidence: [docs:concepts/security-model.md, tests/request_hygiene.test.ts]
+    note: Errors return a generic message with a request id; details stay in the log, with credentials redacted.
+  - id: CR 3.8
+    title: Session integrity
+    sl: 2
+    status: supported
+    evidence: [docs:concepts/security-model.md]
+    note: Random session tokens sent as a header, no authentication cookies, revocation on sign-out.
+  - id: CR 3.9
+    title: Protection of audit information
+    sl: 2
+    status: partial
+    evidence: [docs:concepts/security-model.md, tests/admin_authorization.test.ts]
+    note: Reading the audit log needs the Audit Log view; the table is not tamper-proof for database administrators.
+  - id: CR 3.10
+    title: Support for updates
+    sl: 1
+    status: supported
+    evidence: [docs:guides/operations.md]
+    note: Versioned images, automatic schema migration, documented upgrade and rollback.
+  - id: CR 3.11
+    title: Physical tamper resistance and detection
+    sl: 2
+    status: not-applicable
+    evidence: []
+    note: Software component; physical protection belongs to the host.
+  - id: CR 3.12
+    title: Provisioning product supplier roots of trust
+    sl: 2
+    status: not-applicable
+    evidence: []
+    note: Hardware and host requirement.
+  - id: CR 3.13
+    title: Provisioning asset owner roots of trust
+    sl: 2
+    status: not-applicable
+    evidence: []
+    note: Hardware and host requirement.
+  - id: CR 3.14
+    title: Integrity of the boot process
+    sl: 1
+    status: not-applicable
+    evidence: []
+    note: Hardware and host requirement.
+  - id: CR 4.1
+    title: Information confidentiality
+    sl: 1
+    status: partial
+    evidence: [docs:concepts/security-model.md]
+    note: Stored secrets are encrypted; readings at rest rely on the disk encryption of the host.
+  - id: CR 4.2
+    title: Information persistence
+    sl: 2
+    status: deployment
+    evidence: [docs:guides/operations.md]
+    note: A documented decommissioning procedure erases volumes, backups and the encryption key; it is carried out on the host.
+  - id: CR 4.3
+    title: Use of cryptography
+    sl: 1
+    status: supported
+    evidence: [docs:concepts/security-model.md]
+    note: Standard algorithms of the Node.js runtime (scrypt, AES-256-GCM, SHA-256, HMAC); no custom cryptography.
+  - id: CR 5.1
+    title: Network segmentation
+    sl: 1
+    status: deployment
+    evidence: [docs:concepts/ot-it-topology.md, docs/en/project/adr/0005-edge-store-and-forward-outbound-only.md]
+    note: Segmentation belongs to the plant; the design supports it (edge gateway with outbound connections only, no database credentials on it).
+  - id: CR 6.1
+    title: Audit log accessibility
+    sl: 1
+    status: supported
+    evidence: [docs:concepts/security-model.md]
+    note: Read-only access through the API and CSV export.
+  - id: CR 6.2
+    title: Continuous monitoring
+    sl: 2
+    status: supported
+    evidence: [docs:reference/observability.md]
+    note: "Prometheus metrics, health probes and Grafana dashboards; alert rules on these metrics are left to the plant."
+  - id: CR 7.1
+    title: Denial of service protection
+    sl: 1
+    status: partial
+    evidence: [docs:concepts/security-model.md, tests/ingestion_limits.test.ts]
+    note: Rate limits on sensitive routes, 4 MB request bodies, store-and-forward at the edge; no global request limit.
+  - id: CR 7.2
+    title: Resource management
+    sl: 1
+    status: partial
+    evidence: [docs:guides/edge-gateway.md]
+    note: Bounded spool, paginated queries and a database pool limit; no quota per client.
+  - id: CR 7.3
+    title: Control system backup
+    sl: 1
+    status: supported
+    evidence: [docs:guides/operations.md]
+    note: Verified scheduled backups in the on-premise stack; on Kubernetes they belong to the plant.
+  - id: CR 7.4
+    title: Control system recovery and reconstitution
+    sl: 1
+    status: supported
+    evidence: [docs:guides/operations.md]
+    note: "Documented restore; with DATABASE_URL set, the service does not start without its database."
+  - id: CR 7.6
+    title: Network and security configuration settings
+    sl: 1
+    status: supported
+    evidence: [docs:reference/configuration.md, docs/en/project/adr/0006-fail-closed-production-baseline.md]
+    note: Every setting is documented; production refuses insecure settings instead of falling back.
+  - id: CR 7.7
+    title: Least functionality
+    sl: 1
+    status: partial
+    evidence: [docs:reference/configuration.md, tests/security_policy.test.ts]
+    note: "Demo accounts are never created in production; the optional functions (simulation, test mailbox, interactive API reference, sandbox keys) are on by default and can be switched off with PLCLAKE_DISABLED_FEATURES."
+  - id: CR 7.8
+    title: Control system component inventory
+    sl: 2
+    status: partial
+    evidence: [docs:guides/verify-release.md]
+    note: "Every release image of the platform carries a software bill of materials (SPDX); the edge gateway image is built locally and has none."

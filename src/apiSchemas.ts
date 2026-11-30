@@ -1,3 +1,4 @@
+import { MIN_USER_PASSWORD_LENGTH } from './config/passwordPolicy.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1896,6 +1897,52 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
 
   registry.registerPath({
     method: 'get',
+    path: '/api/v1/auth/policy',
+    tags: ['Users, RBAC & Audit Log'],
+    summary: 'Sign-in notice, idle timeout and minimum password length (public)',
+    responses: {
+      200: {
+        description: 'The part of the security policy the sign-in page needs',
+        content: {
+          'application/json': {
+            schema: z.object({
+              loginNotice: z.string(),
+              sessionIdleMinutes: z.number().int(),
+              passwordMinLength: z.number().int(),
+              disabledFeatures: z.array(z.enum(['simulation', 'mail-inbox', 'api-docs', 'sandbox-keys'])),
+            }),
+          },
+        },
+      },
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/auth/password',
+    tags: ['Users, RBAC & Audit Log'],
+    summary: 'Change the password of the signed-in user (console session)',
+    security: allAuthSecurity,
+    request: {
+      body: {
+        required: true,
+        content: {
+          'application/json': {
+            schema: z.object({ currentPassword: z.string().min(1), newPassword: z.string().min(MIN_USER_PASSWORD_LENGTH) }),
+          },
+        },
+      },
+    },
+    responses: {
+      200: { description: 'Password changed; the other sessions of the account are ended', content: { 'application/json': { schema: z.object({ changed: z.boolean() }) } } },
+      400: { description: 'New password too short or equal to the current one', content: { 'application/json': { schema: ApiErrorSchema } } },
+      401: { description: 'No console session', content: { 'application/json': { schema: ApiErrorSchema } } },
+      403: { description: 'Current password not correct', content: { 'application/json': { schema: ApiErrorSchema } } },
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
     path: '/api/v1/auth/me',
     tags: ['Users, RBAC & Audit Log'],
     summary: 'Current session user, auth enforcement flag and role permissions',
@@ -1952,7 +1999,8 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
               email: z.string().email(),
               fullName: z.string(),
               role: z.enum(['admin', 'operator', 'viewer']),
-              password: z.string().min(8),
+              // AUTH_PASSWORD_MIN_LENGTH can raise this floor.
+              password: z.string().min(MIN_USER_PASSWORD_LENGTH),
             }),
           },
         },
@@ -1989,6 +2037,19 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
       200: { description: 'Updated user and user list', content: { 'application/json': { schema: z.record(z.string(), z.unknown()) } } },
       400: { description: 'Invalid user update', content: { 'application/json': { schema: ApiErrorSchema } } },
       403: { description: 'Only administrators can update user accounts', content: { 'application/json': { schema: ApiErrorSchema } } },
+      404: { description: 'User not found', content: { 'application/json': { schema: ApiErrorSchema } } },
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/users/{id}/sessions/end',
+    tags: ['Users, RBAC & Audit Log'],
+    summary: 'End every console session of a user (scope: admin)',
+    security: allAuthSecurity,
+    request: { params: z.object({ id: z.string() }) },
+    responses: {
+      200: { description: 'Number of sessions ended and the updated user list', content: { 'application/json': { schema: z.record(z.string(), z.unknown()) } } },
       404: { description: 'User not found', content: { 'application/json': { schema: ApiErrorSchema } } },
     },
   });

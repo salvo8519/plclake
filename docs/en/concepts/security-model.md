@@ -12,7 +12,7 @@ caller first, then checks what it may do.
 
 | Caller | Credential | Acts as |
 | --- | --- | --- |
-| Person in the console | Session token `sess_...`, after login, valid 12 hours, kept in memory by the browser and the server | The user and the current role |
+| Person in the console | Session token `sess_...`, after login, valid 12 hours by default, kept in memory by the browser and the server | The user and the current role |
 | Person through a single sign-on proxy | Identity headers from an authenticating proxy, accepted only with the shared proxy secret | The user with that e-mail, or a new viewer |
 | Integration owned by a person | Personal API key `pat_live_...` with one or more scopes | The owner, limited to the key's scopes and the owner's current role |
 | Machine integration | Machine key: `adm_live_...` (admin), `bi_live_...` (read), `gw_live_...` (edge), created in the console or set in the environment | Its scope only |
@@ -80,6 +80,30 @@ them automatically. Login is limited to 20 attempts per minute per client addres
 logins against one account are slowed down with an increasing delay; there is no permanent
 lock-out.
 
+Each plant can align the sign-in rules with its own policy, through settings validated at start
+([configuration](../reference/configuration.md)):
+
+- a notice shown on the sign-in page (`AUTH_LOGIN_NOTICE`);
+- the console signs out after a period without input (`AUTH_SESSION_IDLE_MINUTES`, 30 minutes by
+  default), the server ends a session left unused for that time, and every session ends after
+  `AUTH_SESSION_TTL_HOURS`;
+- the minimum password length (`AUTH_PASSWORD_MIN_LENGTH`, never below 12) and the thresholds of
+  the login delay (`AUTH_LOGIN_FREE_ATTEMPTS`, `AUTH_LOGIN_MAX_DELAY_SEC`).
+
+Users change their own password from the console, and the other sessions of the account end. A
+password set by someone else (an administrator, the reset command, a password generated at the
+first start outside production) must be replaced at the next sign-in: until then the server
+refuses every other request of that account through its sessions and sandbox keys, and the
+personal API keys created before the reset are suspended until then. The administrator created from `AUTH_ADMIN_PASSWORD` keeps the password
+chosen at installation. Administrators see the open console sessions of each user and can end
+them; API keys are revoked separately, and single sign-on sessions end at the identity
+provider.
+
+Functions a plant does not need can be switched off with `PLCLAKE_DISABLED_FEATURES`: the live
+simulation, the Mailpit test mailbox, the interactive API reference (which loads its viewer from
+a CDN) and the sandbox keys used to try the API. They are on by default. Release images are signed and carry a build provenance
+and a software bill of materials ([verify a release image](../guides/verify-release.md)).
+
 ## Production fails closed
 
 With `NODE_ENV=production`, which every deployment of this repository sets, the platform
@@ -88,7 +112,7 @@ refuses insecure settings instead of falling back to convenient defaults.
 | Rule | Behaviour in production |
 | --- | --- |
 | Authentication | Always required on the API. `API_ENFORCE_AUTH=false` and the console option for an unauthenticated trusted LAN have no effect; the option is shown locked. |
-| Administrator password | `AUTH_ADMIN_PASSWORD` of at least 12 characters is required; the platform does not start without it. It is applied only when the user list is empty. |
+| Administrator password | `AUTH_ADMIN_PASSWORD` creates the first administrator when the user list is empty, and is required then; once set it must have at least 12 characters, otherwise the platform does not start. After the first start it can be removed from the environment. |
 | Encryption key | `SECRETS_ENCRYPTION_KEY` is required. |
 | Demo accounts | Never created. |
 | Single sign-on headers | `TRUST_PROXY_AUTH_HEADERS=true` requires `TRUST_PROXY_AUTH_SECRET` (at least 32 characters); otherwise the platform does not start. |
@@ -163,6 +187,9 @@ anonymous requests refused as unauthenticated or aimed at unknown routes. The lo
 `audit_log` table in PostgreSQL; without a database, a local file keeps the latest 2,000
 entries. It can be exported as CSV from the console or with `GET /api/v1/audit/logs`.
 Database administrators can edit the table: the log records activity, it is not tamper-proof.
+When an entry cannot be written to PostgreSQL the request still completes, the entry stays in
+the local file, and the failure is logged and counted in `telemetry_persistence_failures_total`,
+so an alert can be set on it.
 
 The log contains user e-mails and client addresses, so reading it needs the **Audit Log** view
 in the role matrix (for a personal API token, in its owner's role) or the `admin` machine key;
@@ -174,13 +201,14 @@ the `read` and `edge` machine keys are refused. Passwords reset from the server 
 - Sessions and rate-limit counters are kept in the memory of one process: a restart signs
   everyone out, and the platform runs as a single replica
   ([ADR 0007](../project/adr/0007-single-replica-in-memory-sessions.md)).
-- By default the operator and viewer roles have the **Audit Log** view and therefore see user
-  e-mails and client addresses; remove the view from roles that must not see them.
+- By default the operator role has the **Audit Log** view and therefore sees user e-mails and
+  client addresses; viewers do not. Remove the view from operators if they must not see them.
 - Login sessions live in the server's memory, so a password reset from the server takes effect,
   and ends the open sessions, only when the server restarts.
-- PLCLake is not certified to IEC 62443 or to any other security standard. Network
-  segmentation, TLS certificates and the protection of the host stay with the operator; see
-  the [disclaimer](../disclaimer.md).
+- PLCLake is not certified to IEC 62443 or to any other security standard. The
+  [IEC 62443 capability mapping](iec-62443.md) shows, as a self-assessment, what the platform
+  covers and what stays with the plant. Network segmentation, TLS certificates and the
+  protection of the host stay with the operator; see the [disclaimer](../disclaimer.md).
 
 Vulnerabilities are reported privately, as described in the
 [security policy](https://github.com/salvo8519/plclake/blob/main/SECURITY.md).

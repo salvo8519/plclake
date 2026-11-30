@@ -5,7 +5,7 @@ source_hash: a5dbd830ce85
 # Riferimento API
 
 Tutte le operazioni dell'API HTTP di PLCLake, dal documento OpenAPI 3.1
-(<!-- BEGIN GENERATED: api-operation-count -->61<!-- END GENERATED --> operazioni), con la
+(<!-- BEGIN GENERATED: api-operation-count -->64<!-- END GENERATED --> operazioni), con la
 credenziale che ciascuna richiede. Per esempi pratici vedi [Estrazione](../data/extraction.md) e
 [Chiavi API e utenti](../guides/api-keys-and-users.md).
 
@@ -156,11 +156,14 @@ uno scope perché la sua protezione dipende da `METRICS_AUTH_REQUIRED` (vedi
 | DELETE | `/api/v1/alerts/mailpit/messages` | `admin` | `canManageAlerts` |  | Svuota tutti i messaggi catturati nella casella Mailpit (scope: admin) |
 | GET | `/api/v1/alerts/mailpit/messages/{id}` | `admin` | `canManageAlerts` |  | Ispeziona corpo, HTML e intestazioni di un singolo messaggio Mailpit (scope: admin) |
 | POST | `/api/v1/auth/logout` | nessuno |  |  | Revoca il token di sessione corrente |
+| GET | `/api/v1/auth/policy` | nessuno |  |  | Avviso di accesso, timeout di inattività e lunghezza minima della password (pubblico) |
+| POST | `/api/v1/auth/password` | nessuno |  | `login` | Cambia la password dell'utente collegato (sessione della console) |
 | GET | `/api/v1/auth/me` | nessuno |  |  | Utente della sessione corrente, obbligo di autenticazione e permessi del ruolo |
 | POST | `/api/v1/auth/login` | nessuno |  | `login` | Autentica operatore con email e password per emettere un token di sessione revocabile |
 | GET | `/api/v1/users` | `admin` | `canManageUsers` |  | Elenca gli account operatori RBAC (scope: admin) |
 | POST | `/api/v1/users` | `admin` | `canManageUsers` |  | Crea un nuovo utente RBAC (admin / operator / viewer) (scope: admin) |
 | PATCH | `/api/v1/users/{id}` | `admin` | `canManageUsers` |  | Aggiorna ruolo, stato, nome o password di un utente (scope: admin) |
+| POST | `/api/v1/users/{id}/sessions/end` | `admin` | `canManageUsers` |  | Chiude tutte le sessioni della console di un utente (scope: admin) |
 | GET | `/api/v1/audit/logs` | `read` | `view:audit` |  | Interroga il registro di audit (JSON o CSV) (scope: read) |
 | GET | `/api/v1/roles/permissions` | `read` |  |  | Ottiene la matrice dei permessi dei ruoli configurabile (viste di menu e capacità per ruolo) (scope: read) |
 | PUT | `/api/v1/roles/permissions` | `admin` | `canManageUsers` |  | Aggiorna la matrice dei permessi per i ruoli operator e viewer (admin resta bloccato su accesso completo) (scope: admin) |

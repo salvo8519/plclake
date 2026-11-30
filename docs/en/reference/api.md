@@ -1,7 +1,7 @@
 # API reference
 
 Every operation of the PLCLake HTTP API, from the OpenAPI 3.1 document
-(<!-- BEGIN GENERATED: api-operation-count -->61<!-- END GENERATED --> operations), with the
+(<!-- BEGIN GENERATED: api-operation-count -->64<!-- END GENERATED --> operations), with the
 credential each one needs. For worked examples see [Extraction](../data/extraction.md) and
 [API keys and users](../guides/api-keys-and-users.md).
 
@@ -151,11 +151,14 @@ group. `GET /api/v1/metrics` shows no scope because its protection depends on
 | DELETE | `/api/v1/alerts/mailpit/messages` | `admin` | `canManageAlerts` |  | Clear all captured messages in Mailpit inbox (scope: admin) |
 | GET | `/api/v1/alerts/mailpit/messages/{id}` | `admin` | `canManageAlerts` |  | Inspect a single Mailpit message body, HTML, and headers (scope: admin) |
 | POST | `/api/v1/auth/logout` | none |  |  | Revoke the current session token |
+| GET | `/api/v1/auth/policy` | none |  |  | Sign-in notice, idle timeout and minimum password length (public) |
+| POST | `/api/v1/auth/password` | none |  | `login` | Change the password of the signed-in user (console session) |
 | GET | `/api/v1/auth/me` | none |  |  | Current session user, auth enforcement flag and role permissions |
 | POST | `/api/v1/auth/login` | none |  | `login` | Authenticate operator with email & password to issue revocable session token |
 | GET | `/api/v1/users` | `admin` | `canManageUsers` |  | List RBAC operator accounts (scope: admin) |
 | POST | `/api/v1/users` | `admin` | `canManageUsers` |  | Create a new RBAC user (admin / operator / viewer) (scope: admin) |
 | PATCH | `/api/v1/users/{id}` | `admin` | `canManageUsers` |  | Update the role, status, name or password of a user (scope: admin) |
+| POST | `/api/v1/users/{id}/sessions/end` | `admin` | `canManageUsers` |  | End every console session of a user (scope: admin) |
 | GET | `/api/v1/audit/logs` | `read` | `view:audit` |  | Query the audit log (JSON or CSV) (scope: read) |
 | GET | `/api/v1/roles/permissions` | `read` |  |  | Get the configurable role permissions matrix (menu views & capabilities per role) (scope: read) |
 | PUT | `/api/v1/roles/permissions` | `admin` | `canManageUsers` |  | Update the role permissions matrix for operator and viewer roles (admin stays locked to full access) (scope: admin) |

@@ -81,6 +81,8 @@ Ogni metrica ha l'etichetta `site_id`, presa da `PLANT_SITE_ID`. Note per la let
 | `telemetry_plant_fault_windows_total` | gauge | `site_id` | Ultime finestre di feature anomale o in guasto osservate |
 | `telemetry_events_ingested_total` | counter | `site_id` | Totale degli eventi di telemetria validi acquisiti tramite API |
 | `telemetry_events_quarantined_total` | counter | `site_id` | Totale degli eventi di telemetria malformati messi in quarantena |
+| `telemetry_audit_log_entries` | gauge | `site_id` | Voci di audit conservate (tabella PostgreSQL, o il file locale senza database), aggiornate al massimo ogni ora |
+| `telemetry_persistence_failures_total` | counter | `site_id`, `store` | Scritture durevoli fallite, per archivio (audit_log, audit_retention, auth_users, role_permissions, api_tokens; con il suffisso _file per i file locali che sono l'unico archivio senza PostgreSQL); i dati possono andare persi |
 | `telemetry_alerts_dispatched_total` | counter | `site_id`, `channel`, `status` | Totale degli invii di notifica tentati, per canale e stato |
 | `telemetry_http_requests_total` | counter | `site_id`, `method`, `route`, `status_class` | Totale delle richieste HTTP gestite, per metodo, route e classe di stato |
 | `telemetry_http_request_duration_ms` | histogram | `site_id`, `le` | Istogramma della latenza delle richieste HTTP, in millisecondi |

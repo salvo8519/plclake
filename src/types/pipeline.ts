@@ -448,6 +448,10 @@ export interface UserAccountPublic {
   active: boolean;
   createdAt: string;
   lastLoginAt: string | null;
+  /** The password was set by someone else and must be replaced at the next sign-in. */
+  mustChangePassword?: boolean;
+  /** Open console sessions (listed for administrators only). */
+  activeSessions?: number;
 }
 
 export interface SessionUserInfo {
@@ -456,6 +460,9 @@ export interface SessionUserInfo {
   fullName: string;
   role: UserRole;
   authSource: 'session' | 'oidc-proxy';
+  mustChangePassword?: boolean;
+  /** Personal keys created before this time are suspended (password reset by someone else). */
+  keysSuspendedBefore?: string;
 }
 
 export interface AuditLogEntry {

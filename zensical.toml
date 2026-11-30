@@ -29,6 +29,7 @@ nav = [
     "guides/plant-connections.md",
     "guides/api-keys-and-users.md",
     "guides/operations.md",
+    "guides/verify-release.md",
     "guides/troubleshooting.md",
   ] },
   { "Data" = [
@@ -46,6 +47,8 @@ nav = [
     "concepts/telemetry-envelope.md",
     "concepts/hot-cold-storage.md",
     "concepts/security-model.md",
+    "concepts/threat-model.md",
+    "concepts/iec-62443.md",
   ] },
   { "Reference" = [
     "reference/api.md",

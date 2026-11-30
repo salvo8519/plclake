@@ -5955,6 +5955,148 @@
         }
       }
     },
+    "/api/v1/auth/policy": {
+      "get": {
+        "tags": [
+          "Utenti, RBAC & Registro Audit"
+        ],
+        "summary": "Avviso di accesso, timeout di inattività e lunghezza minima della password (pubblico)",
+        "responses": {
+          "200": {
+            "description": "The part of the security policy the sign-in page needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "loginNotice": {
+                      "type": "string"
+                    },
+                    "sessionIdleMinutes": {
+                      "type": "integer"
+                    },
+                    "passwordMinLength": {
+                      "type": "integer"
+                    },
+                    "disabledFeatures": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "simulation",
+                          "mail-inbox",
+                          "api-docs",
+                          "sandbox-keys"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "loginNotice",
+                    "sessionIdleMinutes",
+                    "passwordMinLength",
+                    "disabledFeatures"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/password": {
+      "post": {
+        "tags": [
+          "Utenti, RBAC & Registro Audit"
+        ],
+        "summary": "Cambia la password dell'utente collegato (sessione della console)",
+        "security": [
+          {
+            "GatewayBearerAuth": []
+          },
+          {
+            "ApiKeyHeaderAuth": []
+          },
+          {
+            "GatewayHeaderAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "currentPassword": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "newPassword": {
+                    "type": "string",
+                    "minLength": 12
+                  }
+                },
+                "required": [
+                  "currentPassword",
+                  "newPassword"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Password changed; the other sessions of the account are ended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "changed": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "changed"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "New password too short or equal to the current one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No console session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Current password not correct",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/me": {
       "get": {
         "tags": [
@@ -6113,7 +6255,7 @@
                   },
                   "password": {
                     "type": "string",
-                    "minLength": 8
+                    "minLength": 12
                   }
                 },
                 "required": [
@@ -6225,6 +6367,58 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "User not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/users/{id}/sessions/end": {
+      "post": {
+        "tags": [
+          "Utenti, RBAC & Registro Audit"
+        ],
+        "summary": "Chiude tutte le sessioni della console di un utente (scope: admin)",
+        "security": [
+          {
+            "GatewayBearerAuth": []
+          },
+          {
+            "ApiKeyHeaderAuth": []
+          },
+          {
+            "GatewayHeaderAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Number of sessions ended and the updated user list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
                 }
               }
             }

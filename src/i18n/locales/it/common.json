@@ -50,7 +50,9 @@
     "signOut": "Esci",
     "signIn": "Accedi",
     "localDevUnauth": "Sviluppo Locale · Non Autenticato",
-    "language": "Lingua"
+    "language": "Lingua",
+    "changePassword": "Cambia password",
+    "signedOutIdle": "Sei stato disconnesso dopo {{minutes}} minuti senza attività."
   },
   "actions": {
     "dismiss": "Chiudi",
@@ -114,5 +116,25 @@
     "saveJobConfig": "Impossibile salvare la configurazione job",
     "saveJobConfigStatus": "Errore nel salvataggio della configurazione job ({{status}})",
     "initWorkspace": "Errore nell'inizializzazione del workspace telemetrico"
+  },
+  "password": {
+    "intro": "Scegli una nuova password per il tuo account.",
+    "mandatoryIntro": "La tua password è stata impostata da un amministratore. Scegline una tua prima di continuare.",
+    "rules": "Almeno {{min}} caratteri. Le altre sessioni del tuo account verranno chiuse.",
+    "current": "Password attuale",
+    "new": "Nuova password",
+    "confirm": "Conferma la nuova password",
+    "submit": "Cambia password",
+    "saving": "Salvataggio...",
+    "cancel": "Annulla",
+    "errors": {
+      "tooShort": "La nuova password deve avere almeno {{min}} caratteri.",
+      "mismatch": "Le due nuove password non coincidono.",
+      "wrong_password": "La password attuale non è corretta.",
+      "same_password": "Scegli una password diversa da quella attuale.",
+      "failed": "Impossibile cambiare la password."
+    },
+    "changedOk": "La password è stata cambiata. Le altre sessioni sono state chiuse.",
+    "mandatoryTitle": "Scegli una nuova password"
   }
 }

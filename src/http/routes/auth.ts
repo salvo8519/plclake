@@ -1,14 +1,17 @@
 import type { Router } from 'express';
 import { ADMIN_FULL_POLICY, RolePermissionsValidationError, roleToApiScope } from '../../authAudit.ts';
+import { OPTIONAL_FEATURES } from '../../config/features.ts';
+import { toPublicSecurityPolicy } from '../../config/securityPolicy.ts';
 import { logger } from '../../logger.ts';
 import { type ApiAuthScope, extractRequestCredential } from '../../security.ts';
 import { sanitizeCsvCell } from '../../utils/persistence.ts';
+import { sendPasswordChangeRequired } from '../authGuards.ts';
 import { getRequestContext } from '../requestInput.ts';
 import type { HttpContext } from '../context.ts';
 
 /** Identity and access: login and sessions, roles, users, managed API tokens and the audit log. */
 export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
-  const { authAuditManager, connectionManager, resolveActor, requireScope, keyRotateRateLimit, loginRateLimit } = ctx;
+  const { authAuditManager, connectionManager, resolveActor, requireScope, requireFeature, keyRotateRateLimit, loginRateLimit } = ctx;
 
   apiRouter.get('/auth/whoami', (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
@@ -136,6 +139,44 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
     });
   });
 
+  // Public: the sign-in page shows the notice and applies the idle timeout before anyone logs in.
+  apiRouter.get('/auth/policy', (_req, res) => {
+    res.json(toPublicSecurityPolicy(authAuditManager.getSecurityPolicy()));
+  });
+
+  apiRouter.post('/auth/password', loginRateLimit, async (req, res) => {
+    const { requestId, tier } = getRequestContext(req, res);
+    const credential = extractRequestCredential(req);
+    const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
+    const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+    const outcome = await authAuditManager.changeOwnPassword(credential, currentPassword, newPassword, { requestId });
+    switch (outcome.status) {
+      case 'ok':
+        res.json({ changed: true });
+        return;
+      case 'invalid_session':
+        res.status(401).json({ error: 'Sign in with a console session to change your password.', tier, requestId });
+        return;
+      case 'wrong_password':
+        res.status(403).json({ error: 'The current password is not correct.', code: 'wrong_password', tier, requestId });
+        return;
+      case 'throttled':
+        res.setHeader('Retry-After', String(outcome.retryAfterSec));
+        res.status(429).json({
+          error: 'Too many failed attempts for this account; retry later.',
+          retryAfterSec: outcome.retryAfterSec,
+          tier,
+          requestId,
+        });
+        return;
+      case 'same_password':
+        res.status(400).json({ error: 'Choose a password different from the current one.', code: 'same_password', tier, requestId });
+        return;
+      default:
+        res.status(400).json({ error: outcome.error, code: 'weak_password', tier, requestId });
+    }
+  });
+
   apiRouter.post('/auth/logout', (req, res) => {
     const credential = extractRequestCredential(req);
     const revoked = authAuditManager.revokeSessionToken(credential);
@@ -238,6 +279,17 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
     res.json({ user: updated, users: authAuditManager.listUsers() });
   });
 
+  apiRouter.post('/users/:id/sessions/end', requireScope('admin', 'canManageUsers'), async (req, res) => {
+    const { requestId, tier } = getRequestContext(req, res);
+    const { actor, actorRole } = resolveActor(req);
+    const outcome = await authAuditManager.endUserSessions(req.params.id, { actor, actorRole, requestId });
+    if (!outcome) {
+      res.status(404).json({ error: 'User not found', tier, requestId });
+      return;
+    }
+    res.json({ user: outcome.user, ended: outcome.ended, users: authAuditManager.listUsers() });
+  });
+
   // Managed API Keys (X-API-Key / Bearer, AES-256-GCM encrypted SHA-256 hashes at rest)
   apiRouter.get('/tokens', requireScope('admin', 'canManageUsers'), (_req, res) => {
     const listing = authAuditManager.listApiTokens();
@@ -304,7 +356,7 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
   });
 
   // Short-lived (1h) Sandbox Test API Key for Scalar interactive testing
-  apiRouter.post('/tokens/sandbox', loginRateLimit, async (req, res) => {
+  apiRouter.post('/tokens/sandbox', loginRateLimit, requireFeature(OPTIONAL_FEATURES.sandboxKeys), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     const { actor, sessionUser } = resolveActor(req);
     const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
@@ -347,9 +399,16 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
       }
       // Revoke the throwaway login session immediately; caller gets a bounded 1h pat_live_ sandbox key
       authAuditManager.revokeSessionToken(loginRes.token);
+      if (loginRes.user.mustChangePassword) {
+        sendPasswordChangeRequired(res, tier, requestId);
+        return;
+      }
       targetOwnerEmail = loginRes.user.email;
       targetRole = loginRes.user.role;
       issuerActor = loginRes.user.email;
+    } else if (sessionUser?.mustChangePassword) {
+      sendPasswordChangeRequired(res, tier, requestId);
+      return;
     } else if (sessionUser && sessionUser.role === 'admin') {
       const requestedRole =
         req.body?.role === 'admin' || req.body?.role === 'operator' || req.body?.role === 'viewer'

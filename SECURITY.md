@@ -29,4 +29,7 @@ behaves in production is described in the documentation:
 [Credentials and scopes](https://salvo8519.github.io/plclake/reference/credentials-and-scopes/).
 
 PLCLake is a data-collection connector. It is not a control system or a safety system and is
-not certified to IEC 62443; see the [disclaimer](DISCLAIMER.md).
+not certified to IEC 62443; see the [disclaimer](DISCLAIMER.md). The
+[IEC 62443 capability mapping](https://salvo8519.github.io/plclake/concepts/iec-62443/) is the
+maintainers' self-assessment of what the platform covers. Release images are signed; see
+[verify a release image](https://salvo8519.github.io/plclake/guides/verify-release/).

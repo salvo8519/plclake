@@ -224,4 +224,25 @@ describe.skipIf(!url)('PostgreSQL data path (real database)', () => {
     expect(recent.map((q) => q.quarantine_id)).toEqual(['aaaaaaaaaaaaaaaa']);
     expect(await store.queryQuarantine({ since: new Date(Date.now() + 60_000).toISOString() })).toEqual([]);
   });
+
+  it('deletes audit entries older than the retention and counts the rest', async () => {
+    await admin.query('DELETE FROM audit_log');
+    const entry = (id: string, timestamp: string) => ({
+      id,
+      timestamp,
+      actor: 'admin@plant.local',
+      actorRole: 'admin',
+      action: 'TEST',
+      resource: '/test',
+      status: 'ok' as const,
+      requestId: id,
+      details: {},
+    });
+    await store.insertAuditLog(entry('aud-recent', new Date().toISOString()));
+    await store.insertAuditLog(entry('aud-old', '2020-01-01T00:00:00Z'));
+    expect(await store.pruneAuditLog(0)).toBe(0);
+    expect(await store.countAuditLog()).toBe(2);
+    expect(await store.pruneAuditLog(30)).toBe(1);
+    expect(await store.countAuditLog()).toBe(1);
+  });
 });

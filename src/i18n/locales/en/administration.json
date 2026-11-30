@@ -22,7 +22,9 @@
       "actionsAria": "Actions for {{email}}",
       "editUser": "Edit User",
       "disableAccount": "Disable Account",
-      "enableAccount": "Enable Account"
+      "enableAccount": "Enable Account",
+      "colSessions": "Open sessions",
+      "endSessions": "End Sessions"
     },
     "drawer": {
       "titleEdit": "Edit User — {{email}}",
@@ -58,11 +60,15 @@
       "statusDisabledOk": "{{email}} is now disabled (sessions revoked).",
       "errSaveMatrixStatus": "Failed to save role permissions ({{status}})",
       "errSaveMatrixGeneric": "Unable to save role permissions",
-      "matrixSavedOk": "Role permissions matrix saved. Navigation menus and access policies updated."
+      "matrixSavedOk": "Role permissions matrix saved. Navigation menus and access policies updated.",
+      "errEndSessions": "Unable to end the sessions.",
+      "sessionsEndedOk": "Ended {{count}} session(s) of {{email}}.",
+      "confirmEndSessions": "End every console session of {{email}}? The user will have to sign in again."
     },
     "pagination": {
       "accounts": "accounts"
-    }
+    },
+    "mustChangePassword": "Must change password"
   },
   "roleMatrix": {
     "title": "Role Access & Permissions",
