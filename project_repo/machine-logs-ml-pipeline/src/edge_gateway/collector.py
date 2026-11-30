@@ -284,7 +284,7 @@ def normalize_raw_sample(
         elif binding.target_metric == ERROR_CODE_TARGET:
             derived_error = _resolve_error_code(binding, value)
         else:
-            add_metric(binding.source_tag, binding.target_metric, binding.scale_factor, 4)
+            add_metric(binding.source_tag, binding.target_metric, binding.scale_factor, 6)
 
     if (
         "temp_c" not in metrics
