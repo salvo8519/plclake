@@ -662,6 +662,10 @@ class MqttSubscriptionBuffer:
         # Reason the broker gave for refusing the last connection attempt (bad credentials, not
         # authorised), reported by every poll until a connection succeeds.
         self._refused_by_conn: dict[str, str] = {}
+        # Newest payload timestamp collected per connection. The broker sends its retained message
+        # again at every reconnection: without this check the same reading would be published
+        # once more each time (the event_id is new, so the server cannot tell it is a repeat).
+        self._last_payload_ts_by_conn: dict[str, datetime] = {}
 
     def ingest_payload(
         self,
@@ -682,11 +686,16 @@ class MqttSubscriptionBuffer:
                 readings[binding.source_tag] = val
         if not readings and isinstance(payload.get("metrics"), dict):
             readings = dict(payload["metrics"])
-        measured = parse_source_timestamp(payload.get("timestamp")) or received_at
+        payload_ts = parse_source_timestamp(payload.get("timestamp"))
+        measured = payload_ts or received_at
         if readings and measured is not None:
             readings[SOURCE_TIMESTAMP_KEY] = measured
         with self._lock:
             self._latest_by_conn[conn_id] = readings
+            if readings and payload_ts is not None:
+                previous = self._last_payload_ts_by_conn.get(conn_id)
+                if previous is None or payload_ts > previous:
+                    self._last_payload_ts_by_conn[conn_id] = payload_ts
         return readings
 
     @staticmethod
@@ -748,6 +757,7 @@ class MqttSubscriptionBuffer:
             self._stop(conn_id)
             with self._lock:
                 self._bindings_by_conn.pop(conn_id, None)
+                self._last_payload_ts_by_conn.pop(conn_id, None)
 
     def ensure_started(self, conn: Any) -> None:
         with self._lock:
@@ -810,15 +820,22 @@ class MqttSubscriptionBuffer:
                 if not isinstance(payload, dict):
                     self._record_drop(conn_id, str(msg.topic), "JSON payload is not an object")
                     return
-                if getattr(msg, "retain", False) and (
-                    parse_source_timestamp(payload.get("timestamp")) is None
-                ):
-                    # A retained message is the broker's last stored value, of unknown age:
-                    # publishing it as a fresh reading would fake current data.
-                    self._record_drop(
-                        conn_id, str(msg.topic), "retained message without timestamp (age unknown)"
-                    )
-                    return
+                if getattr(msg, "retain", False):
+                    retained_ts = parse_source_timestamp(payload.get("timestamp"))
+                    if retained_ts is None:
+                        # A retained message is the broker's last stored value, of unknown age:
+                        # publishing it as a fresh reading would fake current data.
+                        self._record_drop(
+                            conn_id,
+                            str(msg.topic),
+                            "retained message without timestamp (age unknown)",
+                        )
+                        return
+                    with self._lock:
+                        last = self._last_payload_ts_by_conn.get(conn_id)
+                    if last is not None and retained_ts <= last:
+                        # Sent again by the broker after a reconnection: already collected.
+                        return
                 with self._lock:
                     bindings = self._bindings_by_conn.get(conn_id, [])
                 self.ingest_payload(conn_id, payload, bindings, received_at=datetime.now(UTC))

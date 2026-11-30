@@ -1,6 +1,6 @@
 ---
 source: data/datasets.md
-source_hash: 1efbe353baa4
+source_hash: 50a1d674aaaf
 ---
 # Dataset
 
@@ -15,9 +15,11 @@ Una riga per macchina e finestra, con le colonne di `ml_machine_features` descri
 [schema del dataset](../reference/dataset-schema.md): statistiche dei canali nella finestra,
 conteggi di guasti e stati, `is_anomalous_window` (la finestra stessa) e
 `will_fail_next_window` (l'indicatore di anomalia della stessa macchina da una a tre finestre
-dopo, impostato da **Orizzonte Preavviso Anti-Leakage** in Configurazione Job). L'etichetta è
-vuota per le ultime finestre, il cui futuro non è ancora noto: scartare quelle righe prima
-dell'addestramento.
+dopo, impostato da **Orizzonte Preavviso Anti-Leakage** in Configurazione Job). La finestra
+futura è cercata nel tempo (quella che inizia quel numero di finestre dopo), non nell'ordine
+delle righe: dopo un buco, per esempio una macchina ferma o un gateway offline, l'etichetta resta
+vuota invece di puntare a una finestra di ore dopo. L'etichetta è vuota anche per le ultime
+finestre, il cui futuro non è ancora noto: scartare quelle righe prima dell'addestramento.
 
 `dataset_version` è un'etichetta, non una versione dello schema: le colonne sono le stesse per
 ogni valore. Cambiarla (**Versione Schema Dataset** in Configurazione Job) ogni volta che si

@@ -265,19 +265,33 @@ export default function App() {
       if (pollTimerRef.current) {
         clearInterval(pollTimerRef.current);
       }
+      // A paused run changes only when someone resumes it: it is checked every 5 s, not every second.
+      let paused = false;
+      let tick = 0;
+      const stopPolling = () => {
+        if (pollTimerRef.current) {
+          clearInterval(pollTimerRef.current);
+          pollTimerRef.current = null;
+        }
+      };
       pollTimerRef.current = setInterval(async () => {
         if (activeRunIdRef.current !== runId) {
-          if (pollTimerRef.current) {
-            clearInterval(pollTimerRef.current);
-            pollTimerRef.current = null;
-          }
+          stopPolling();
           return;
         }
+        tick += 1;
+        if (paused && tick % 5 !== 0) return;
         try {
           const resp = await apiFetch(`/api/v1/pipeline/runs/${encodeURIComponent(runId)}`);
+          if (resp.status === 401 || resp.status === 403) {
+            // The session ended or changed (sign-out, Switch User): the next sign-in reattaches.
+            stopPolling();
+            return;
+          }
           if (!resp.ok) return;
           const snap = (await resp.json()) as LiveRunSnapshot;
           if (activeRunIdRef.current !== runId || snap.runId !== runId) return;
+          paused = snap.status === 'paused';
           setLiveRun(snap);
           if (snap.status === 'completed' || snap.status === 'stopped') {
             closeStream();

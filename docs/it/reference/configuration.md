@@ -240,6 +240,8 @@ Opzioni del servizio dataset-builder, passate da docker-compose.yml come opzioni
 | `BUILDER_WINDOW_MINUTES` | `5` | Durata di una finestra di feature in minuti (predefinita 5). |
 | `BUILDER_WATERMARK_LOOKBACK_MIN` | `15` | Minuti prima dell'ultimo evento elaborato che ogni esecuzione ricalcola, così gli eventi in ritardo aggiornano le loro finestre (predefinito 15). |
 | `BUILDER_HORIZON_WINDOWS` | `1` | Numero di finestre in avanti considerate dall'etichetta will_fail_next_window (predefinito 1). |
+| `BUILDER_TEMP_ANOMALY_C` | `82` | Limite di temperatura in °C delle finestre manifatturiere: un massimo superiore rende la finestra anomala, come Soglia Anomalia Termica nella Configurazione Job del server (predefinito 82); gli altri domini usano il limite del catalogo per il tipo di macchina. |
+| `BUILDER_VIB_P95_THRESHOLD` | `3.5` | Limite di vibrazione p95 in mm/s delle finestre manifatturiere: un valore superiore rende la finestra anomala, come Soglia Vibrazioni p95 nella Configurazione Job del server (predefinito 3.5). |
 | `BUILDER_WATCH_INTERVAL_SEC` | `30` | Secondi tra due esecuzioni del builder (predefinito in docker-compose.yml: 30); 0 esegue una sola volta e termina. |
 | `BUILDER_PARTITION_LAYOUT` | `domain/dt` | Struttura delle cartelle dell'output Parquet: `domain/dt` produce `domain=<domain>/dt=<date>` (predefinita); qualsiasi altro valore produce `dt=<date>/machine_id=<machine>`. |
 | `BUILDER_PARQUET_COMPRESSION` | `zstd` | Codec di compressione Parquet, ad esempio zstd (predefinito) o snappy. |

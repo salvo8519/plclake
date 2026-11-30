@@ -221,6 +221,7 @@ def _server_builtin_catalog() -> dict[str, dict[str, str]]:
     profiles: dict[str, dict[str, str]] = {}
     for chunk in re.split(r"\n  '[a-z0-9-]+': \{", block)[1:]:
         fields = dict(re.findall(r"^    (\w+): '([^']*)',$", chunk, re.MULTILINE))
+        fields.update(re.findall(r"^    (\w+): (-?[0-9.]+),$", chunk, re.MULTILINE))
         profiles[fields["typeId"]] = fields
     return profiles
 
@@ -243,6 +244,35 @@ def test_machine_specs_match_the_server_builtin_catalog() -> None:
             k: profile[k]
             for k in ("domain", "primaryKey", "primaryUnit", "secondaryKey", "secondaryUnit")
         }, type_id
+
+
+@pytest.mark.skipif(not SERVER_CATALOG_TS.exists(), reason="server sources not available")
+def test_anomaly_thresholds_match_the_server() -> None:
+    """Same thresholds as the server, so both flag the same windows as anomalous (issue #18).
+
+    The kit simulator generates values around the same nominals, so its fault scenarios cross
+    the same limits.
+    """
+    from simulator.main import MACHINE_SPECS as SIMULATOR_SPECS
+
+    server = _server_builtin_catalog()
+    for type_id, profile in server.items():
+        spec = MACHINE_SPECS[type_id]
+        assert spec["primary_fault"] == float(profile["primaryFaultThreshold"]), type_id
+        assert spec["temp_fault_c"] == float(profile["tempFaultThresholdC"]), type_id
+        sim = SIMULATOR_SPECS.get(type_id)
+        if sim is not None:
+            assert sim["primary_nominal"] == float(profile["primaryNominal"]), type_id
+            assert sim["primary_fault"] == float(profile["primaryFaultThreshold"]), type_id
+            assert sim["temp_nominal_c"] == float(profile["tempNominalC"]), type_id
+            assert sim["temp_fault_c"] == float(profile["tempFaultThresholdC"]), type_id
+
+    server_config = (REPO_ROOT / "src" / "serverConfig.ts").read_text(encoding="utf-8")
+    temp_default = re.search(r"^  tempAnomalyThresholdC: ([0-9.]+),$", server_config, re.MULTILINE)
+    vib_default = re.search(r"^  vibrationP95Threshold: ([0-9.]+),$", server_config, re.MULTILINE)
+    assert temp_default and vib_default
+    assert build_dataset.MANUFACTURING_TEMP_ANOMALY_C == float(temp_default.group(1))
+    assert build_dataset.VIB_P95_ANOMALY_MM_S == float(vib_default.group(1))
 
 
 @pytest.mark.skipif(not SERVER_CATALOG_TS.exists(), reason="server sources not available")

@@ -291,6 +291,8 @@ descriptions:
   env.edge.BUILDER_WINDOW_MINUTES: "Durata di una finestra di feature in minuti (predefinita 5)."
   env.edge.BUILDER_WATERMARK_LOOKBACK_MIN: "Minuti prima dell'ultimo evento elaborato che ogni esecuzione ricalcola, così gli eventi in ritardo aggiornano le loro finestre (predefinito 15)."
   env.edge.BUILDER_HORIZON_WINDOWS: "Numero di finestre in avanti considerate dall'etichetta will_fail_next_window (predefinito 1)."
+  env.edge.BUILDER_TEMP_ANOMALY_C: "Limite di temperatura in °C delle finestre manifatturiere: un massimo superiore rende la finestra anomala, come Soglia Anomalia Termica nella Configurazione Job del server (predefinito 82); gli altri domini usano il limite del catalogo per il tipo di macchina."
+  env.edge.BUILDER_VIB_P95_THRESHOLD: "Limite di vibrazione p95 in mm/s delle finestre manifatturiere: un valore superiore rende la finestra anomala, come Soglia Vibrazioni p95 nella Configurazione Job del server (predefinito 3.5)."
   env.edge.BUILDER_WATCH_INTERVAL_SEC: "Secondi tra due esecuzioni del builder (predefinito in docker-compose.yml: 30); 0 esegue una sola volta e termina."
   env.edge.BUILDER_PARTITION_LAYOUT: "Struttura delle cartelle dell'output Parquet: `domain/dt` produce `domain=<domain>/dt=<date>` (predefinita); qualsiasi altro valore produce `dt=<date>/machine_id=<machine>`."
   env.edge.BUILDER_PARQUET_COMPRESSION: "Codec di compressione Parquet, ad esempio zstd (predefinito) o snappy."
