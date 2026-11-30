@@ -203,8 +203,8 @@ the `read` and `edge` machine keys are refused. Passwords reset from the server 
   ([ADR 0007](../project/adr/0007-single-replica-in-memory-sessions.md)).
 - By default the operator role has the **Audit Log** view and therefore sees user e-mails and
   client addresses; viewers do not. Remove the view from operators if they must not see them.
-- Login sessions live in the server's memory, so a password reset from the server takes effect,
-  and ends the open sessions, only when the server restarts.
+- A password reset from the server (`admin-reset-password`) reaches the running server at the
+  next sign-in, and ends the open sessions of the account within 10 seconds.
 - PLCLake is not certified to IEC 62443 or to any other security standard. The
   [IEC 62443 capability mapping](iec-62443.md) shows, as a self-assessment, what the platform
   covers and what stays with the plant. Network segmentation, TLS certificates and the

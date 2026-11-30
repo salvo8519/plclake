@@ -1,6 +1,6 @@
 ---
 source: concepts/security-model.md
-source_hash: 221aa6410cab
+source_hash: 6f5bdd28c3d0
 ---
 # Modello di sicurezza
 
@@ -221,8 +221,8 @@ l'attore `cli:admin-reset`.
 - Per impostazione predefinita il ruolo operator ha la vista **Registro Audit** e vede quindi
   e-mail degli utenti e indirizzi dei client; i viewer no. Togliete la vista agli operator se
   non devono vederli.
-- Le sessioni di login vivono nella memoria del server, quindi una password reimpostata dal
-  server ha effetto, e chiude le sessioni aperte, solo al riavvio del server.
+- Una password reimpostata dal server (`admin-reset-password`) arriva al server in funzione al
+  successivo accesso, e chiude le sessioni aperte dell'account entro 10 secondi.
 - PLCLake non è certificato secondo la IEC 62443 né secondo altre norme di sicurezza. La
   [mappatura rispetto a IEC 62443](iec-62443.md) mostra, come autovalutazione, che cosa copre
   la piattaforma e che cosa resta all'impianto. Segmentazione della rete, certificati TLS e

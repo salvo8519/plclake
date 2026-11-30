@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { AuthAuditManager } from '../src/authAudit.ts';
+import { AuthAuditManager, UserStoreConflictError } from '../src/authAudit.ts';
 import {
   CLI_RESET_ACTOR,
   EXIT_NOT_FOUND,
@@ -127,8 +127,45 @@ describe('admin password reset CLI', () => {
     expect(await run(['--email', 'admin@plant.local', '--force'])).toBe(EXIT_USAGE);
   });
 
-  it('tells the operator to restart a server that is running on the same host', async () => {
-    expect(await run(['--email', 'admin@plant.local'], true)).toBe(EXIT_OK);
-    expect(err.join('\n')).toMatch(/Restart it now/);
+  it('works while the server runs: the server applies the reset without a restart', async () => {
+    const server = await reload();
+    // A known password and an open session of the account on the running server.
+    const other = await reload();
+    await other.resetPassword('admin@plant.local', 'Temporary-Admin-2026!', { actor: 't', actorRole: 'system', requestId: 'r0' });
+    await other.flush();
+    expect(await server.syncUsersFromStore()).toBe(true);
+    const login = await server.authenticateLogin('admin@plant.local', 'Temporary-Admin-2026!');
+    expect(login).not.toBeNull();
+
+    // The reset from the command line, while the server keeps running.
+    stdin = 'Recovered-Admin-2026!\n';
+    expect(await run(['--email', 'admin@plant.local', '--stdin'], true)).toBe(EXIT_OK);
+    expect(out.join('\n')).toMatch(/no restart is needed/);
+    // The sign-in reloads the accounts first: the new password works at once, the session
+    // opened with the old one is ended.
+    expect(await server.authenticateLogin('admin@plant.local', 'Recovered-Admin-2026!')).not.toBeNull();
+    expect(server.resolveSessionToken(login?.token ?? '')).toBeNull();
+    server.stopWatchingUserStore();
+  });
+
+  it('refuses a write made on accounts changed by someone else meanwhile, instead of erasing it', async () => {
+    const server = await reload();
+    const other = await reload();
+    const admin = other.listUsers().find((u) => u.email === 'admin@plant.local');
+    // The server starts creating a user (hashing its password takes a while); meanwhile the other
+    // writer saves its change. The server's save is refused, not written over the other change.
+    const pending = server.createUser({
+      email: 'late@plant.local',
+      fullName: 'Late',
+      role: 'viewer',
+      password: 'Late-Viewer-2026!',
+    });
+    await other.updateUser(admin!.id, { fullName: 'Renamed Admin' });
+    await expect(pending).rejects.toBeInstanceOf(UserStoreConflictError);
+    // Retried, on the reloaded accounts: both changes are kept.
+    await server.createUser({ email: 'late@plant.local', fullName: 'Late', role: 'viewer', password: 'Late-Viewer-2026!' });
+    const stored = await reload();
+    expect(stored.listUsers().find((u) => u.email === 'admin@plant.local')?.fullName).toBe('Renamed Admin');
+    expect(stored.listUsers().some((u) => u.email === 'late@plant.local')).toBe(true);
   });
 });

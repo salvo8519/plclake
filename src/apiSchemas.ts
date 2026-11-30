@@ -1941,6 +1941,7 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
       400: { description: 'New password too short or equal to the current one', content: { 'application/json': { schema: ApiErrorSchema } } },
       401: { description: 'No console session', content: { 'application/json': { schema: ApiErrorSchema } } },
       403: { description: 'Current password not correct', content: { 'application/json': { schema: ApiErrorSchema } } },
+      409: { description: 'The user accounts were changed outside this server meanwhile (admin-reset-password): nothing was saved, retry', content: { 'application/json': { schema: ApiErrorSchema } } },
     },
   });
 
@@ -2011,6 +2012,8 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
     },
     responses: {
       201: { description: 'User created', content: { 'application/json': { schema: z.record(z.string(), z.unknown()) } } },
+      400: { description: 'Invalid e-mail, weak password or e-mail already in use', content: { 'application/json': { schema: ApiErrorSchema } } },
+      409: { description: 'The user accounts were changed outside this server meanwhile (admin-reset-password): nothing was saved, retry', content: { 'application/json': { schema: ApiErrorSchema } } },
     },
   });
 
@@ -2041,6 +2044,7 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
       400: { description: 'Invalid user update', content: { 'application/json': { schema: ApiErrorSchema } } },
       403: { description: 'Only administrators can update user accounts', content: { 'application/json': { schema: ApiErrorSchema } } },
       404: { description: 'User not found', content: { 'application/json': { schema: ApiErrorSchema } } },
+      409: { description: 'The user accounts were changed outside this server meanwhile (admin-reset-password): nothing was saved, retry', content: { 'application/json': { schema: ApiErrorSchema } } },
     },
   });
 

@@ -163,6 +163,9 @@ CREATE TABLE IF NOT EXISTS control_plane_state (
   payload_json JSONB NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+-- Write counter of each document: a writer that read version N saves only while it is still N,
+-- so two writers (the server and admin-reset-password) cannot overwrite each other unnoticed.
+ALTER TABLE control_plane_state ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS audit_log (
   id TEXT PRIMARY KEY,
@@ -562,13 +565,63 @@ export class DatabaseStore {
   async saveState(stateKey: string, payload: unknown): Promise<boolean> {
     if (!this.isPostgresActive()) return false;
     await this.pool!.query(
-      `INSERT INTO control_plane_state (state_key, payload_json, updated_at)
-       VALUES ($1, $2::jsonb, NOW())
+      `INSERT INTO control_plane_state (state_key, payload_json, updated_at, version)
+       VALUES ($1, $2::jsonb, NOW(), 1)
        ON CONFLICT (state_key)
-       DO UPDATE SET payload_json = EXCLUDED.payload_json, updated_at = NOW()`,
+       DO UPDATE SET payload_json = EXCLUDED.payload_json, updated_at = NOW(),
+                     version = control_plane_state.version + 1`,
       [stateKey, JSON.stringify(payload)]
     );
     return true;
+  }
+
+  /** A state document with its write counter (0 = never written). */
+  async getStateWithVersion<T>(stateKey: string): Promise<{ payload: T | null; version: number }> {
+    if (!this.isPostgresActive()) return { payload: null, version: 0 };
+    const res = await this.pool!.query<{ payload_json: T; version: string }>(
+      'SELECT payload_json, version FROM control_plane_state WHERE state_key = $1',
+      [stateKey]
+    );
+    const row = res.rows[0];
+    return row ? { payload: row.payload_json, version: Number(row.version) } : { payload: null, version: 0 };
+  }
+
+  /** Write counter of a state document (0 = never written). */
+  async getStateVersion(stateKey: string): Promise<number> {
+    if (!this.isPostgresActive()) return 0;
+    const res = await this.pool!.query<{ version: string }>(
+      'SELECT version FROM control_plane_state WHERE state_key = $1',
+      [stateKey]
+    );
+    return res.rows[0] ? Number(res.rows[0].version) : 0;
+  }
+
+  /**
+   * Saves a state document only if its write counter is still `expectedVersion` (compare and
+   * set). Returns the new counter, or null when someone else wrote it in between.
+   */
+  async saveStateIfVersion(stateKey: string, payload: unknown, expectedVersion: number): Promise<number | null> {
+    if (!this.isPostgresActive()) return null;
+    const updated = await this.pool!.query<{ version: string }>(
+      `UPDATE control_plane_state
+          SET payload_json = $2::jsonb, updated_at = NOW(), version = version + 1
+        WHERE state_key = $1 AND version = $3
+        RETURNING version`,
+      [stateKey, JSON.stringify(payload), expectedVersion]
+    );
+    // Version 0 is also a document saved before the counter existed (1.2 and earlier), hence
+    // the UPDATE first; a document that does not exist yet is created.
+    const res =
+      updated.rows.length === 0 && expectedVersion === 0
+        ? await this.pool!.query<{ version: string }>(
+            `INSERT INTO control_plane_state (state_key, payload_json, updated_at, version)
+             VALUES ($1, $2::jsonb, NOW(), 1)
+             ON CONFLICT (state_key) DO NOTHING
+             RETURNING version`,
+            [stateKey, JSON.stringify(payload)]
+          )
+        : updated;
+    return res.rows[0] ? Number(res.rows[0].version) : null;
   }
 
   /**

@@ -109,3 +109,38 @@ jobs:
         env:
           PYTHONPATH: project_repo/machine-logs-ml-pipeline/src
         run: pytest -v project_repo/machine-logs-ml-pipeline/tests
+
+  ml-kit-cold-tier:
+    # Starts Garage from the kit's development stack, prepares it with scripts/dev-up.sh (the same
+    # bootstrap as install-onprem.sh) and uploads through the dataset builder's own code.
+    name: ML kit cold tier (Garage bootstrap and upload)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: project_repo/machine-logs-ml-pipeline
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install locked Python dependencies (hash-verified)
+        run: pip install --no-cache-dir --require-hashes -r src/requirements-lock.txt
+
+      - name: Start Garage and bootstrap it
+        run: scripts/dev-up.sh garage-cold
+
+      - name: Bootstrap again (must be idempotent)
+        run: scripts/garage-bootstrap.sh .env docker compose --env-file .env -f docker-compose.yml
+
+      - name: Upload a dataset and a quarantine file to the cold tier
+        env:
+          PYTHONPATH: src
+        run: python scripts/check_cold_tier.py
+
+      - name: Garage logs on failure
+        if: failure()
+        run: docker compose --env-file .env -f docker-compose.yml logs garage-cold

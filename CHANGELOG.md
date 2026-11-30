@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file following [Keep 
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- **Password reset with the server running**: `admin-reset-password` no longer needs the server to be stopped or restarted. Run it in the running app container (`docker compose exec`, `kubectl exec`); the server applies the new password at the next sign-in and ends the sessions of the account within 10 seconds. A server of 1.2 or earlier still needs the restart.
+- **ML kit development stack**: start it with `make up` (or `scripts/dev-up.sh`), which generates the secrets left empty in `.env` and prepares the Garage cold tier. `docker-compose.yml` no longer has the invalid default Garage keys `garageadmin`.
+
+### Fixed
+
+- User accounts are saved with a write counter (`control_plane_state.version`, or the modification time of `users.json` without PostgreSQL). A save made over accounts that someone else changed in the meantime, for example `admin-reset-password` while a user signs in, is refused with 409 instead of erasing that change; the server reloads the accounts before a change and every 10 seconds (issue #17).
+- ML kit: the Garage cold tier is prepared by one idempotent script, `scripts/garage-bootstrap.sh`, used by `install-onprem.sh` and by the new `scripts/dev-up.sh`. It also creates the quarantine bucket, which the builder's key cannot create, so the quarantine upload no longer fails on Garage. A CI job starts Garage, runs the bootstrap twice and uploads through the builder's own code (issue #16).
+
 ## [1.2.0] - 2026-11-30
 
 Second hardening round, from an independent review panel and four security/reliability scouts, and a correction of the data path so that stored values are measured, never invented. The only additions serve those fixes: a quarantine read endpoint and a password reset command.

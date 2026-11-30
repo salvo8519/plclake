@@ -1,5 +1,5 @@
 import type { Router } from 'express';
-import { ADMIN_FULL_POLICY, RolePermissionsValidationError, roleToApiScope } from '../../authAudit.ts';
+import { ADMIN_FULL_POLICY, RolePermissionsValidationError, roleToApiScope, UserStoreConflictError } from '../../authAudit.ts';
 import { OPTIONAL_FEATURES } from '../../config/features.ts';
 import { toPublicSecurityPolicy } from '../../config/securityPolicy.ts';
 import { logger } from '../../logger.ts';
@@ -154,7 +154,14 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
     const credential = extractRequestCredential(req);
     const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
     const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
-    const outcome = await authAuditManager.changeOwnPassword(credential, currentPassword, newPassword, { requestId });
+    let outcome: Awaited<ReturnType<typeof authAuditManager.changeOwnPassword>>;
+    try {
+      outcome = await authAuditManager.changeOwnPassword(credential, currentPassword, newPassword, { requestId });
+    } catch (err) {
+      if (!(err instanceof UserStoreConflictError)) throw err;
+      res.status(409).json({ error: err.message, tier, requestId });
+      return;
+    }
     switch (outcome.status) {
       case 'ok':
         res.json({ changed: true });
@@ -246,7 +253,7 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
       });
       res.status(201).json({ user: created, users: authAuditManager.listUsers() });
     } catch (err) {
-      res.status(400).json({
+      res.status(err instanceof UserStoreConflictError ? 409 : 400).json({
         error: err instanceof Error ? err.message : 'Unable to create user',
         tier,
         requestId,
@@ -270,7 +277,7 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
         { actor, actorRole, requestId }
       );
     } catch (err) {
-      res.status(400).json({
+      res.status(err instanceof UserStoreConflictError ? 409 : 400).json({
         error: err instanceof Error ? err.message : 'Invalid user update.',
         tier,
         requestId,

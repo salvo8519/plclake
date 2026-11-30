@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { QueryResult, QueryResultRow } from 'pg';
 import { createApp } from '../server.ts';
 import { DatabaseStore, type QueryablePool } from '../src/db.ts';
+import { emptyPgResult } from './support/fakePg.ts';
 
 /**
  * F4: /ba/kpi paging and filters, and no silent fall-back to in-memory or simulated data when
@@ -141,8 +142,8 @@ describe('/ba/kpi without PostgreSQL (in-memory ingest data)', () => {
 describe('/ba/kpi with PostgreSQL configured', () => {
   it('returns an empty PostgreSQL answer instead of in-memory rows when the views are empty', async () => {
     const pool: QueryablePool = {
-      async query<R extends QueryResultRow = QueryResultRow>(): Promise<QueryResult<R>> {
-        return { rows: [], rowCount: 0, command: 'SELECT', oid: 0, fields: [] };
+      async query<R extends QueryResultRow = QueryResultRow>(text: string): Promise<QueryResult<R>> {
+        return emptyPgResult<R>(text);
       },
       async end() {},
     };
@@ -172,7 +173,7 @@ describe('/ba/kpi with PostgreSQL configured', () => {
     const pool: QueryablePool = {
       async query<R extends QueryResultRow = QueryResultRow>(text: string): Promise<QueryResult<R>> {
         if (failing && text.includes('vw_ba_controllo_gestione_daily')) throw new Error('boom');
-        return { rows: [], rowCount: 0, command: 'SELECT', oid: 0, fields: [] };
+        return emptyPgResult<R>(text);
       },
       async end() {},
     };

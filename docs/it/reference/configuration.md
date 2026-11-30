@@ -198,8 +198,8 @@ Riceve il dataset Parquet e il file di quarantena caricati dal dataset builder. 
 | Variabile | Valore nell'esempio | Descrizione |
 | --- | --- | --- |
 | `S3_COLD_ENDPOINT` | `http://garage-cold:3900` | Endpoint S3 del cold tier (archivio storico) per il dataset builder (predefinito in docker-compose.yml: http://garage-cold:3900); non impostata: il builder carica sul buffer hot con le sue chiavi. |
-| `GARAGE_ACCESS_KEY` |  | Access key del dataset builder su Garage, passata come S3_COLD_ACCESS_KEY (predefinita in docker-compose.yml: garageadmin); formato Garage: GK seguito da 24 caratteri esadecimali. |
-| `GARAGE_SECRET_KEY` |  | Secret key del dataset builder su Garage, passata come S3_COLD_SECRET_KEY (predefinita in docker-compose.yml: garageadmin); formato Garage: 64 caratteri esadecimali. |
+| `GARAGE_ACCESS_KEY` |  | Access key del dataset builder su Garage, passata come S3_COLD_ACCESS_KEY; formato Garage: GK seguito da 24 caratteri esadecimali; scripts/dev-up.sh la genera se vuota. |
+| `GARAGE_SECRET_KEY` |  | Secret key del dataset builder su Garage, passata come S3_COLD_SECRET_KEY; formato Garage: 64 caratteri esadecimali; scripts/dev-up.sh la genera se vuota. |
 | `GARAGE_RPC_SECRET` |  | Segreto RPC del cluster Garage, 64 caratteri esadecimali (openssl rand -hex 32); obbligatorio: senza, Garage non si avvia. |
 | `S3_COLD_BUCKET` | `machine-ml-cold` | Bucket del dataset Parquet sul cold tier (predefinito machine-ml-cold). |
 | `S3_COLD_ACCESS_KEY` | (commentata) | Access key del cold tier per il dataset builder eseguito fuori da Compose (docker-compose.yml la imposta da GARAGE_ACCESS_KEY); ignorata quando S3_COLD_ENDPOINT non è impostata. |

@@ -1,6 +1,6 @@
 ---
 source: guides/operations.md
-source_hash: e4ed6bc4050d
+source_hash: 0f3e5426ec1f
 ---
 # Gestione operativa
 
@@ -137,36 +137,34 @@ volta: conservala, poi cambiala dalla console se ne preferisci una tua. Con `--s
 password dalla prima riga dello standard input (almeno 12 caratteri) e non stampa nulla di
 segreto.
 
-Il server tiene account e sessioni in memoria: vede la nuova password solo dopo un riavvio, ed è
-il riavvio a chiudere le sessioni aperte dell'account. Con Compose ferma prima l'app, così non
-può sovrascrivere la reimpostazione con la propria copia degli account:
+Il comando può girare con il server acceso, senza riavvio. Ogni salvataggio degli account porta
+un contatore di scrittura, quindi né il server né il comando possono sovrascrivere una modifica
+fatta dall'altro nel frattempo. Il server in funzione applica la nuova password al successivo
+accesso, ed entro 10 secondi chiude le sessioni aperte dell'account. Con Compose eseguilo nel
+container dell'app:
 
 ```bash
-docker compose stop plclake
-docker compose run --rm plclake node dist-server/admin-reset-password.mjs --email admin@plant.local
-docker compose start plclake
+docker compose exec plclake node dist-server/admin-reset-password.mjs --email admin@plant.local
 ```
 
 Per scegliere la password, passala sullo standard input (`-T` evita di assegnare un terminale):
 
 ```bash
-printf '%s\n' "$NEW_PASSWORD" | docker compose run --rm -T plclake \
+printf '%s\n' "$NEW_PASSWORD" | docker compose exec -T plclake \
   node dist-server/admin-reset-password.mjs --email admin@plant.local --stdin
 ```
 
 Nello stack di valutazione il servizio si chiama `app` invece di `plclake`.
 
-Su Kubernetes esegui il comando nel pod in funzione e riavvia subito dopo il deployment:
+Su Kubernetes esegui il comando nel pod in funzione:
 
 ```bash
 kubectl -n plclake-prod exec deployment/plclake -- \
   node dist-server/admin-reset-password.mjs --email admin@plant.local
-kubectl -n plclake-prod rollout restart deployment/plclake
 ```
 
-Fra i due comandi il vecchio pod accetta ancora la vecchia password, e l'accesso di un qualsiasi
-utente in quel momento può salvare la sua copia degli account sopra la reimpostazione. Se dopo il
-riavvio la nuova password viene rifiutata, ripeti entrambi i comandi.
+Un server della versione 1.2 o precedente non ricarica gli account: riavvialo dopo il comando e
+prima che qualcuno acceda, altrimenti il suo salvataggio successivo cancella la reimpostazione.
 
 Da una copia dei sorgenti (sviluppo), `npm run admin:reset-password -- --email <email>` esegue lo
 stesso comando. Codici di uscita: 0 eseguito, 1 nessun account con quell'email, 2 argomenti
