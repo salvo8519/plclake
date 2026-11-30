@@ -57,7 +57,7 @@ name is the 95th percentile in the window. Exporting the table as a dataset is d
 | `primary_metric_name` | TEXT |  | no | `'cycle_ms'` | Primary channel of the catalog profile (for example cycle_ms, flow_nm3_h, power_kw). Every accepted reading carries it. |
 | `primary_metric_unit` | TEXT |  | no | `'ms'` | Unit of the primary channel. |
 | `primary_metric_mean` | DOUBLE PRECISION |  | no | `0` | Mean of the primary channel in the window. |
-| `primary_metric_p95` | DOUBLE PRECISION |  | no | `0` |  |
+| `primary_metric_p95` | DOUBLE PRECISION |  | no | `0` | 95th percentile of the primary channel in the window. |
 | `primary_metric_max` | DOUBLE PRECISION |  | no | `0` | Maximum of the primary channel in the window. |
 | `secondary_metric_name` | TEXT |  | no | `'vibration_mm_s'` | Secondary channel of the catalog profile. |
 | `secondary_metric_unit` | TEXT |  | no | `'mm/s'` | Unit of the secondary channel. |

@@ -796,6 +796,16 @@ export function checkEnvDescriptions(): string[] {
   return errors;
 }
 
+/** Fails for a documented table column without a description ("-- ..." comment in src/db.ts). */
+export function checkColumnDescriptions(): string[] {
+  return ddlTable('ml_machine_features')
+    .filter((c) => c.description.trim() === '')
+    .map(
+      (c) =>
+        `src/db.ts: column ml_machine_features.${c.name} has no description. Add a "-- " comment at the end of its line in BOOTSTRAP_DDL.`
+    );
+}
+
 // ---------------------------------------------------------------------------------------------
 // Italian description lock
 
@@ -995,6 +1005,7 @@ export function runGenerators(
   }
   errors.push(...checkEnvCoverage());
   errors.push(...checkEnvDescriptions());
+  errors.push(...checkColumnDescriptions());
   errors.push(...checkViewComments());
   const descriptions = checkItalianDescriptions();
   errors.push(...descriptions.errors);

@@ -1,6 +1,6 @@
 ---
 source: reference/configuration.md
-source_hash: 50f522895134
+source_hash: 818ec90109ce
 ---
 # Configurazione
 
@@ -41,8 +41,9 @@ un messaggio esplicito quando manca una password necessaria, come `POSTGRES_PASS
 
 ## Server
 
-Da `.env.example` nella radice del repository, letto dal server all'avvio. Una modifica ha
-effetto dopo un riavvio.
+Da `.env.example` nella radice del repository. Il server legge le variabili del suo processo
+all'avvio: Docker Compose le prende da `.env`, e anche `npm run dev` carica `.env` quando il file
+esiste, senza sovrascrivere le variabili già esportate. Una modifica ha effetto dopo un riavvio.
 
 <!-- BEGIN GENERATED: env-server -->
 
@@ -84,29 +85,13 @@ In produzione ogni route API che richiede uno scope esige una credenziale. Fuori
 | `ALLOW_LOOPBACK_PROBE` | `false` | true: consente alle sonde delle connessioni e ai webhook di notifica di raggiungere indirizzi di loopback (localhost, 127.0.0.0/8, ::1), ad esempio un simulatore PLC locale (predefinito false). |
 | `SEED_DEMO_CONNECTIONS` | `false` | true: aggiunge tre connessioni di impianto di esempio, con indirizzi inesistenti, a un archivio delle connessioni nuovo; ignorata in produzione e quando l'archivio delle connessioni esiste già (predefinito false). |
 
-**Credenziali di campo dell'edge collector**
-
-Lette dal collector dell'edge gateway (edge_gateway.collector), non dal server né da docker-compose.yml: impostarle nell'ambiente del collector, ad esempio nel file edge-gateway.env del bundle. Ognuna vale per tutte le connessioni del gateway; lo stesso nome con `__<CONNECTION_ID>` in coda la imposta per una sola connessione.
-
-| Variabile | Valore nell'esempio | Descrizione |
-| --- | --- | --- |
-| `EDGE_OPCUA_USERNAME` |  | Nome utente OPC UA per le connessioni con modalità di autenticazione username-password (obbligatorio in quella modalità). |
-| `EDGE_OPCUA_PASSWORD` |  | Password OPC UA per le connessioni con modalità di autenticazione username-password. |
-| `EDGE_OPCUA_CERT_PATH` |  | Percorso del certificato client OPC UA per la modalità di autenticazione x509-cert (obbligatorio in quella modalità, insieme a EDGE_OPCUA_KEY_PATH). |
-| `EDGE_OPCUA_KEY_PATH` |  | Percorso della chiave privata del certificato client OPC UA per la modalità di autenticazione x509-cert (obbligatorio in quella modalità). |
-| `EDGE_MQTT_USERNAME` |  | Nome utente del broker MQTT per le connessioni con modalità di autenticazione username-password (obbligatorio in quella modalità). |
-| `EDGE_MQTT_PASSWORD` |  | Password del broker MQTT per le connessioni con modalità di autenticazione username-password. |
-| `EDGE_MQTT_TLS` | `false` | true: connessione al broker MQTT su TLS; sulla porta 8883 TLS si usa sempre (predefinito false). |
-| `EDGE_MQTT_CA_CERT` |  | Percorso del bundle CA che verifica il certificato del broker MQTT, per una CA privata (vuota: le CA di sistema). |
-| `EDGE_HTTP_METER_TOKEN` |  | Bearer token inviato ai contatori HTTP REST con modalità di autenticazione bearer-token; su HTTP in chiaro la lettura viene rifiutata, salvo che EDGE_HTTP_METER_ALLOW_PLAINTEXT_TOKEN=true. |
-
 **Canali di notifica**
 
 Impostazioni iniziali dei canali email e webhook. Valgono solo finché lo stato delle notifiche non viene salvato per la prima volta (una modifica di canali, regole o eventi nella console, oppure la prima notifica generata): da quel momento si usano le impostazioni salvate e le modifiche qui non hanno effetto. Fa eccezione SMTP_TLS_REJECT_UNAUTHORIZED, letta a ogni connessione.
 
 | Variabile | Valore nell'esempio | Descrizione |
 | --- | --- | --- |
-| `SMTP_HOST` | `127.0.0.1` | Host del relay SMTP; un valore non vuoto attiva il canale email (vuota: canale disattivato). Stack Docker rapido: lasciarla vuota per usare il servizio `mailpit`. |
+| `SMTP_HOST` |  | Host del relay SMTP; un valore non vuoto attiva il canale email (vuota: canale disattivato). Stack Docker rapido: lasciarla vuota per usare il servizio `mailpit`; con npm e un Mailpit locale, usare 127.0.0.1. |
 | `SMTP_PORT` | `1025` | Porta del relay SMTP (predefinita 1025, la porta di Mailpit). |
 | `SMTP_SECURE` | `false` | true: TLS implicito fin dal primo byte (di solito porta 465); false: connessione in chiaro, portata su TLS con STARTTLS quando il relay lo offre (predefinito false). |
 | `SMTP_USER` |  | Nome utente per l'autenticazione SMTP (vuota: nessuna autenticazione). |
@@ -114,7 +99,7 @@ Impostazioni iniziali dei canali email e webhook. Valgono solo finché lo stato 
 | `SMTP_FROM` | `alerts@telemetry.plant.local` | Indirizzo mittente delle email di notifica (predefinito alerts@telemetry.plant.local). |
 | `SMTP_TLS_REJECT_UNAUTHORIZED` | `true` (commentata) | false: accetta un certificato del relay non verificabile, sia con TLS implicito sia con STARTTLS (predefinito true); solo per un relay interno con certificato autofirmato. |
 | `ALERT_EMAIL_TO` | `maintenance@plant.local` | Destinatari delle email di notifica, separati da virgole (predefinito maintenance@plant.local). |
-| `MAILPIT_UI_URL` | `http://localhost:8025` | URL di base di Mailpit (interfaccia web e API), interrogato dal server per la casella di posta di test della console (predefinito http://localhost:8025); stack Docker rapido: lasciarla vuota per usare http://mailpit:8025. |
+| `MAILPIT_UI_URL` |  | URL di base di Mailpit (interfaccia web e API), interrogato dal server per la casella di posta di test della console (predefinito http://localhost:8025); stack Docker rapido: lasciarla vuota per usare http://mailpit:8025. |
 | `ALERT_WEBHOOK_URL` |  | URL che riceve ogni evento di notifica come POST JSON; un valore non vuoto attiva il canale webhook (vuota: canale disattivato). |
 | `ALERT_WEBHOOK_SECRET` |  | Segreto che firma il corpo di ogni webhook con HMAC-SHA256 nell'header X-Telemetry-Signature (vuota: nessuna firma); salvato cifrato. |
 
@@ -175,8 +160,6 @@ scrive un proprio `deploy/on-premise/.env` (nella stessa cartella) con segreti g
 
 | Variabile | Valore nell'esempio | Descrizione |
 | --- | --- | --- |
-| `ENV` | `local` | Etichetta d'ambiente passata al container del simulatore (predefinita local); il codice attuale non la legge. |
-| `SERVICE_NAME` | `machine-simulator` | Nome del servizio passato al container del simulatore (predefinito machine-simulator); il codice attuale non lo legge. |
 | `PLCLAKE_BIND_ADDR` | `127.0.0.1` (commentata) | Indirizzo su cui ogni servizio di docker-compose.yml pubblica le proprie porte (predefinito 127.0.0.1); lo stack usa credenziali di sviluppo locale, quindi lasciarlo sul loopback. |
 
 **Buffer di oggetti sull'edge (RustFS, compatibile S3)**
@@ -189,7 +172,6 @@ Riceve i segmenti di telemetria grezza e i record in quarantena caricati dal sim
 | `RUSTFS_SECRET_KEY` |  | Secret key root di RustFS, usata anche dal simulatore e dal dataset builder (predefinita in docker-compose.yml: rustfsadmin). |
 | `S3_RAW_BUCKET` | `machine-raw` | Bucket in cui il simulatore carica i segmenti di telemetria grezza (predefinito machine-raw). |
 | `S3_QUARANTINE_BUCKET` | `machine-quarantine` | Bucket dei record in quarantena: il simulatore lo scrive sul buffer hot, il dataset builder sul cold tier (predefinito machine-quarantine). |
-| `S3_ML_BUCKET` | `machine-ml` | Bucket del dataset del dataset builder, usato solo quando S3_COLD_BUCKET non è impostata; docker-compose.yml imposta sempre S3_COLD_BUCKET. |
 | `S3_ENDPOINT` | (commentata) | Endpoint S3 del buffer hot (non impostata: nessun caricamento); docker-compose.yml lo imposta a http://rustfs:9000. |
 | `S3_ACCESS_KEY` | (commentata) | Access key del buffer hot; docker-compose.yml la imposta da RUSTFS_ACCESS_KEY. |
 | `S3_SECRET_KEY` | (commentata) | Secret key del buffer hot; docker-compose.yml la imposta da RUSTFS_SECRET_KEY. |
@@ -232,7 +214,7 @@ Il servizio simulatore scrive telemetria sintetica di quattro macchine dimostrat
 | --- | --- | --- |
 | `SIM_RATE_HZ` | `2.0` | Eventi al secondo scritti dal simulatore sull'insieme delle macchine (predefinito 2.0). |
 | `SIM_ROTATE_MAX_LINES` | `2000` | Numero di righe dopo cui il simulatore ruota telemetry.jsonl in un segmento (predefinito 2000). |
-| `SIM_MACHINES` | `M-01:line-01:plc-controller,M-02:line-01:cnc-mill,M-03:line-02:gas-flow-meter,M-04:line-03:power-meter` | Macchine simulate nel formato macchina:linea:tipo, separate da virgole; docker-compose.yml non la passa, quindi il simulatore usa la propria topologia predefinita, uguale a questo valore. |
+| `SIM_MACHINES` | `M-01:line-01:plc-controller,M-02:line-01:cnc-mill,M-03:line-02:gas-flow-meter,M-04:line-03:power-meter` | Macchine simulate nel formato macchina:linea:tipo, separate da virgole, passate al simulatore con --machines (predefinito: le quattro macchine del valore di esempio, una per tipo di macchina). |
 
 **Dataset builder**
 

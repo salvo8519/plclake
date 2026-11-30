@@ -36,8 +36,9 @@ Compose files also stop with an explicit message when a password they need, such
 
 ## Server
 
-From `.env.example` at the root of the repository, read by the server at start. A change takes
-effect after a restart.
+From `.env.example` at the root of the repository. The server reads its process environment at
+start: Docker Compose fills it from `.env`, and `npm run dev` loads `.env` too when the file
+exists, without overriding variables already exported. A change takes effect after a restart.
 
 <!-- BEGIN GENERATED: env-server -->
 
@@ -79,29 +80,13 @@ In production every API route that needs a scope requires a credential. Outside 
 | `ALLOW_LOOPBACK_PROBE` | `false` | true: allow connection probes and alert webhooks to reach loopback addresses (localhost, 127.0.0.0/8, ::1), e.g. a local PLC simulator (default false). |
 | `SEED_DEMO_CONNECTIONS` | `false` | true: add three example plant connections, with addresses that do not exist, to a new connection store; ignored in production and once a connection store exists (default false). |
 
-**Edge collector field credentials**
-
-Read by the edge gateway collector (edge_gateway.collector), not by the server and not by docker-compose.yml: set them in the environment of the collector, such as the edge-gateway.env file of the deploy bundle. Each one applies to every connection of the gateway; the same name with `__<CONNECTION_ID>` appended sets it for one connection.
-
-| Variable | Value in the example | Description |
-| --- | --- | --- |
-| `EDGE_OPCUA_USERNAME` |  | OPC UA user name for connections with auth mode username-password (required in that mode). |
-| `EDGE_OPCUA_PASSWORD` |  | OPC UA password for connections with auth mode username-password. |
-| `EDGE_OPCUA_CERT_PATH` |  | Path of the OPC UA client certificate for auth mode x509-cert (required in that mode, with EDGE_OPCUA_KEY_PATH). |
-| `EDGE_OPCUA_KEY_PATH` |  | Path of the private key of the OPC UA client certificate for auth mode x509-cert (required in that mode). |
-| `EDGE_MQTT_USERNAME` |  | MQTT broker user name for connections with auth mode username-password (required in that mode). |
-| `EDGE_MQTT_PASSWORD` |  | MQTT broker password for connections with auth mode username-password. |
-| `EDGE_MQTT_TLS` | `false` | true: connect to the MQTT broker over TLS; TLS is always used on port 8883 (default false). |
-| `EDGE_MQTT_CA_CERT` |  | Path of the CA bundle that verifies the MQTT broker certificate, for a private CA (empty: the system CAs). |
-| `EDGE_HTTP_METER_TOKEN` |  | Bearer token sent to HTTP REST meters with auth mode bearer-token; over plain HTTP the poll is refused unless EDGE_HTTP_METER_ALLOW_PLAINTEXT_TOKEN=true. |
-
 **Alerting channels**
 
 Initial settings of the email and webhook channels. They apply only until the alert state is first stored (a channel, rule or event change in the console, or the first alert raised): from then on the stored settings are used and changes here have no effect. The exception is SMTP_TLS_REJECT_UNAUTHORIZED, read at every connection.
 
 | Variable | Value in the example | Description |
 | --- | --- | --- |
-| `SMTP_HOST` | `127.0.0.1` | SMTP relay host; a non-empty value enables the email channel (empty: channel disabled). Docker quick stack: leave it empty to use the `mailpit` service. |
+| `SMTP_HOST` |  | SMTP relay host; a non-empty value enables the email channel (empty: channel disabled). Docker quick stack: leave it empty to use the `mailpit` service; with npm and a local Mailpit, use 127.0.0.1. Example: `127.0.0.1` |
 | `SMTP_PORT` | `1025` | SMTP relay port (default 1025, the Mailpit port). |
 | `SMTP_SECURE` | `false` | true: implicit TLS from the first byte (usually port 465); false: plain connection, upgraded with STARTTLS when the relay offers it (default false). |
 | `SMTP_USER` |  | User name for SMTP authentication (empty: no authentication). |
@@ -109,7 +94,7 @@ Initial settings of the email and webhook channels. They apply only until the al
 | `SMTP_FROM` | `alerts@telemetry.plant.local` | Sender address of alert emails (default alerts@telemetry.plant.local). |
 | `SMTP_TLS_REJECT_UNAUTHORIZED` | `true` (commented out) | false: accept a relay certificate that cannot be verified, for implicit TLS and STARTTLS alike (default true); only for an internal relay with a self-signed certificate. |
 | `ALERT_EMAIL_TO` | `maintenance@plant.local` | Comma-separated recipients of alert emails (default maintenance@plant.local). |
-| `MAILPIT_UI_URL` | `http://localhost:8025` | Base URL of Mailpit (web UI and API), queried by the server for the test mailbox of the console (default http://localhost:8025); Docker quick stack: leave it empty to use http://mailpit:8025. |
+| `MAILPIT_UI_URL` |  | Base URL of Mailpit (web UI and API), queried by the server for the test mailbox of the console (default http://localhost:8025); Docker quick stack: leave it empty to use http://mailpit:8025. |
 | `ALERT_WEBHOOK_URL` |  | URL that receives each alert event as a JSON POST; a non-empty value enables the webhook channel (empty: channel disabled). |
 | `ALERT_WEBHOOK_SECRET` |  | Secret that signs each webhook body with HMAC-SHA256 in the X-Telemetry-Signature header (empty: unsigned); stored encrypted. |
 
@@ -169,8 +154,6 @@ its own `deploy/on-premise/.env` (in the same folder) with generated secrets; se
 
 | Variable | Value in the example | Description |
 | --- | --- | --- |
-| `ENV` | `local` | Environment label passed to the simulator container (default local); the current code does not read it. |
-| `SERVICE_NAME` | `machine-simulator` | Service name passed to the simulator container (default machine-simulator); the current code does not read it. |
 | `PLCLAKE_BIND_ADDR` | `127.0.0.1` (commented out) | Address on which every service of docker-compose.yml publishes its ports (default 127.0.0.1); the stack uses local-dev credentials, so keep it on loopback. |
 
 **Hot edge object buffer (RustFS, S3-compatible)**
@@ -183,7 +166,6 @@ Receives the raw telemetry segments and the quarantined records uploaded by the 
 | `RUSTFS_SECRET_KEY` |  | Root secret key of RustFS, also used by the simulator and the dataset builder (docker-compose.yml default rustfsadmin). |
 | `S3_RAW_BUCKET` | `machine-raw` | Bucket where the simulator uploads the raw telemetry segments (default machine-raw). |
 | `S3_QUARANTINE_BUCKET` | `machine-quarantine` | Bucket of the quarantined records: the simulator writes it on the hot buffer, the dataset builder on the cold tier (default machine-quarantine). |
-| `S3_ML_BUCKET` | `machine-ml` | Dataset bucket of the dataset builder used only when S3_COLD_BUCKET is unset; docker-compose.yml always sets S3_COLD_BUCKET. |
 | `S3_ENDPOINT` | (commented out) | S3 endpoint of the hot buffer (unset: no upload); docker-compose.yml sets it to http://rustfs:9000. |
 | `S3_ACCESS_KEY` | (commented out) | Access key of the hot buffer; docker-compose.yml sets it from RUSTFS_ACCESS_KEY. |
 | `S3_SECRET_KEY` | (commented out) | Secret key of the hot buffer; docker-compose.yml sets it from RUSTFS_SECRET_KEY. |
@@ -226,7 +208,7 @@ The simulator service writes synthetic telemetry of four demo machines for devel
 | --- | --- | --- |
 | `SIM_RATE_HZ` | `2.0` | Events per second the simulator writes across all machines (default 2.0). |
 | `SIM_ROTATE_MAX_LINES` | `2000` | Lines after which the simulator rotates telemetry.jsonl into a segment (default 2000). |
-| `SIM_MACHINES` | `M-01:line-01:plc-controller,M-02:line-01:cnc-mill,M-03:line-02:gas-flow-meter,M-04:line-03:power-meter` | Simulated machines as machine:line:type, comma-separated; docker-compose.yml does not pass it, so the simulator runs its built-in topology, equal to this value. |
+| `SIM_MACHINES` | `M-01:line-01:plc-controller,M-02:line-01:cnc-mill,M-03:line-02:gas-flow-meter,M-04:line-03:power-meter` | Simulated machines as machine:line:type, comma-separated, passed to the simulator with --machines (default: the four machines of the example value, one per machine type). |
 
 **Dataset builder**
 

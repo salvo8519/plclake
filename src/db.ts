@@ -192,7 +192,7 @@ CREATE TABLE IF NOT EXISTS ml_machine_features (
   primary_metric_name TEXT NOT NULL DEFAULT 'cycle_ms', -- Primary channel of the catalog profile (for example cycle_ms, flow_nm3_h, power_kw). Every accepted reading carries it.
   primary_metric_unit TEXT NOT NULL DEFAULT 'ms', -- Unit of the primary channel.
   primary_metric_mean DOUBLE PRECISION NOT NULL DEFAULT 0, -- Mean of the primary channel in the window.
-  primary_metric_p95 DOUBLE PRECISION NOT NULL DEFAULT 0,
+  primary_metric_p95 DOUBLE PRECISION NOT NULL DEFAULT 0, -- 95th percentile of the primary channel in the window.
   primary_metric_max DOUBLE PRECISION NOT NULL DEFAULT 0, -- Maximum of the primary channel in the window.
   secondary_metric_name TEXT NOT NULL DEFAULT 'vibration_mm_s', -- Secondary channel of the catalog profile.
   secondary_metric_unit TEXT NOT NULL DEFAULT 'mm/s', -- Unit of the secondary channel.

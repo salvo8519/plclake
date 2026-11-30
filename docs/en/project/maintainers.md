@@ -47,7 +47,7 @@ PYTHONPATH=project_repo/machine-logs-ml-pipeline/src pytest project_repo/machine
 | Console locales | Same namespaces and keys in `src/i18n/locales/en/` and `it/`, no empty values, matching placeholders |
 | OpenAPI summaries | Every operation in `src/apiSchemas.ts` has an English and an Italian summary |
 | Static OpenAPI documents | The files in `docs/_shared/api/` equal the generated documents byte for byte |
-| Generated reference sections | Every generated section equals the output of `npm run docs:gen`; every variable read by the platform and by the edge gateway is listed in its `.env.example`, and every variable there has its own description |
+| Generated reference sections | Every generated section equals the output of `npm run docs:gen`; every variable read by the platform and by the edge gateway is listed in its `.env.example`, and every variable there, like every column of `ml_machine_features` in `src/db.ts`, has its own description |
 | Site structure | The navigation of `zensical.toml` and the pages of `docs/en` agree; every page outside `project/` has an Italian twin; English-only pages have no Italian copy |
 | Translation freshness | Italian pages, `README.it.md` and `DISCLAIMER.it.md` carry the hash of their current English source; each Italian description of the reference tables matches the hash in `i18n/it.descriptions.lock.json` |
 | Relative links | Links in the pages and in both READMEs resolve |

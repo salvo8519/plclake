@@ -62,7 +62,7 @@ come dataset è descritta in [Dataset](../data/datasets.md).
 | `primary_metric_name` | TEXT |  | no | `'cycle_ms'` | Canale principale del profilo di catalogo (ad esempio cycle_ms, flow_nm3_h, power_kw). Ogni lettura accettata lo contiene. |
 | `primary_metric_unit` | TEXT |  | no | `'ms'` | Unità di misura del canale principale. |
 | `primary_metric_mean` | DOUBLE PRECISION |  | no | `0` | Media del canale principale nella finestra. |
-| `primary_metric_p95` | DOUBLE PRECISION |  | no | `0` |  |
+| `primary_metric_p95` | DOUBLE PRECISION |  | no | `0` | 95° percentile del canale principale nella finestra. |
 | `primary_metric_max` | DOUBLE PRECISION |  | no | `0` | Massimo del canale principale nella finestra. |
 | `secondary_metric_name` | TEXT |  | no | `'vibration_mm_s'` | Canale secondario del profilo di catalogo. |
 | `secondary_metric_unit` | TEXT |  | no | `'mm/s'` | Unità di misura del canale secondario. |

@@ -1061,7 +1061,7 @@ def upload_artifacts_to_s3(
     if s3_cold_client is None:
         return None
 
-    ml_bucket = os.getenv("S3_COLD_BUCKET", os.getenv("S3_ML_BUCKET", "machine-ml-cold"))
+    ml_bucket = os.getenv("S3_COLD_BUCKET", "machine-ml-cold")
     quarantine_bucket = os.getenv("S3_QUARANTINE_BUCKET", "machine-quarantine")
     s3_prefix = f"lakehouse/{dataset_version}"
 
