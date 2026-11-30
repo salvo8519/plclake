@@ -1,6 +1,6 @@
 ---
 source: guides/plant-connections.md
-source_hash: 3015961bb687
+source_hash: 2656165d77f2
 ---
 # Connessioni di impianto
 
@@ -122,8 +122,9 @@ Con un `id` esistente la chiamata aggiorna quella connessione e ne sostituisce l
 sintassi degli indirizzi per ogni protocollo è in
 [Edge gateway](edge-gateway.md#indirizzi-dei-tag).
 
-Ogni lettura deve contenere `temp_c`, fra -50 e 250 °C: il server mette in quarantena gli
-eventi che non lo hanno. Associa a `temp_c` una temperatura del dispositivo.
+Ogni lettura deve contenere la misura principale del suo tipo di macchina (vedi
+[Tipi di PLC](../reference/plc-types.md)): il server mette in quarantena le letture che non la
+hanno. Gli altri canali sono facoltativi; `temp_c`, se associato, deve restare fra -50 e 250 °C.
 
 ## Sondare una connessione
 

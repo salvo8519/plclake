@@ -115,8 +115,9 @@ curl -fsS -X POST https://plclake.plant.local/api/v1/connections \
 With an existing `id` the call updates that connection and replaces its bindings. The address
 syntax for each protocol is in [Edge gateway](edge-gateway.md#tag-addressing).
 
-Every reading must include `temp_c`, between -50 and 250 °C: the server quarantines events
-without it. Bind a temperature of the device to `temp_c`.
+Every reading must include the primary measure of its machine type (see
+[PLC types](../reference/plc-types.md)): the server quarantines readings without it. The other
+channels are optional; `temp_c`, when bound, must stay between -50 and 250 °C.
 
 ## Probe a connection
 

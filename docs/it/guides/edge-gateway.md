@@ -1,6 +1,6 @@
 ---
 source: guides/edge-gateway.md
-source_hash: 7b50e2669290
+source_hash: a345a97de057
 ---
 # Edge gateway
 
@@ -65,8 +65,9 @@ UA o di un gateway di protocollo davanti.
 
 Un valore che non è un numero finito (testo, NaN, infinito, una lista) resta fuori
 dall'envelope e compare nel log del ciclo come `invalid_values`; gli altri valori della lettura
-vengono conservati. Ogni envelope deve contenere `temp_c`, fra -50 e 250 °C, altrimenti la
-piattaforma lo mette in quarantena.
+vengono conservati. Ogni envelope deve contenere la misura principale del suo tipo di macchina,
+altrimenti la piattaforma lo mette in quarantena; `temp_c` è facoltativo e, se presente, deve
+restare fra -50 e 250 °C.
 
 ## Stato macchina e codice di errore
 

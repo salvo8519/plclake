@@ -61,7 +61,8 @@ gateway in front of them.
 
 A value that is not a finite number (text, NaN, infinity, a list) is left out of the envelope
 and reported in the cycle log as `invalid_values`; the other values of the reading are kept.
-Every envelope must contain `temp_c`, between -50 and 250 °C, or the platform quarantines it.
+Every envelope must contain the primary measure of its machine type, or the platform
+quarantines it; `temp_c` is optional and, when present, must stay between -50 and 250 °C.
 
 ## Machine state and error code
 

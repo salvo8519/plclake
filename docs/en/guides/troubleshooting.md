@@ -160,7 +160,8 @@ console instead, remove the line and run the same command.
 
 | Reason | Cause | Fix |
 | --- | --- | --- |
-| `invalid_or_out_of_range_temp` | The reading has no `temp_c`, or it is outside -50 to 250 °C | Bind a temperature of the device to `temp_c` and check its scale factor |
+| `invalid_or_out_of_range_temp` | The reading carries `temp_c` outside -50 to 250 °C, or not a number (`temp_c` is optional) | Check the scale factor of the temperature binding, or remove the binding if the device has no temperature |
+| `missing_primary_metric` | The reading lacks the primary measure of its machine type | Bind the primary measure of the machine type (see [PLC types](../reference/plc-types.md)) and check the machine type of the connection |
 | `timestamp_in_future` | The event time is more than 5 minutes ahead of the server clock | Synchronise the clocks of gateway, devices and server (NTP) |
 | `missing_or_invalid_envelope` | Machine id or timestamp missing, or a state that is not a machine state | Check the connection; this should not happen with the gateway |
 | `invalid_primary_metric` | The primary measure of the machine type is negative or not a number | Check the binding and scale of the primary measure |
