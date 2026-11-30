@@ -89,11 +89,14 @@ describe('F16: the console does not impose a configuration sync interval', () =>
     expect(manager.getEdgeSyncConfig()).not.toHaveProperty('sync_interval_sec');
   });
 
-  it('does not pin EDGE_CONFIG_SYNC_SEC in the generated env file', async () => {
+  it('does not pin EDGE_CONFIG_SYNC_SEC or EDGE_SPOOL_MAX_MB in the generated env file', async () => {
     const manager = await freshManager();
     const bundle = manager.buildDeployBundle();
     expect(envEntries(bundle.edgeEnvFile).has('EDGE_CONFIG_SYNC_SEC')).toBe(false);
     expect(bundle.edgeEnvFile).toMatch(/^# EDGE_CONFIG_SYNC_SEC='30'$/m);
+    // The spool cap follows the console unless the operator uncomments it.
+    expect(envEntries(bundle.edgeEnvFile).has('EDGE_SPOOL_MAX_MB')).toBe(false);
+    expect(bundle.edgeEnvFile).toMatch(/^# EDGE_SPOOL_MAX_MB='\d+'$/m);
   });
 });
 

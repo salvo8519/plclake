@@ -1,6 +1,6 @@
 ---
 source: guides/deploy-kubernetes.md
-source_hash: ad046e54d761
+source_hash: e0df628af005
 ---
 # Installazione su Kubernetes
 
@@ -26,7 +26,7 @@ Il pod legge ogni chiave del Secret indicato in `existingSecret` come variabile 
 | --- | --- | --- |
 | `DATABASE_URL` | Sì | `postgres://utente:password@host:5432/database`, eventualmente con `?sslmode=require` |
 | `SECRETS_ENCRYPTION_KEY` | Sì | 64 caratteri esadecimali; conservala per tutta la vita dell'installazione |
-| `AUTH_ADMIN_PASSWORD` | Sì | Almeno 12 caratteri; crea il primo amministratore su un database vuoto |
+| `AUTH_ADMIN_PASSWORD` | Alla prima installazione | Almeno 12 caratteri; crea il primo amministratore su un database vuoto, e dopo si può togliere dal Secret |
 | `AUTH_ADMIN_EMAIL` | No | Nome di accesso del primo amministratore, predefinito `admin@plant.local` |
 | `API_READ_TOKEN` | Con il ServiceMonitor | La credenziale che Prometheus invia a `/metrics` |
 | `SMTP_USER`, `SMTP_PASS`, `ALERT_WEBHOOK_SECRET` | No | Credenziali del server di posta e del webhook |

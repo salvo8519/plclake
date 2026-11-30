@@ -248,7 +248,7 @@ changed.
 | Setting | Source | When it applies |
 | --- | --- | --- |
 | Connections and tag bindings | Console | At the next sync, without restart |
-| Spool cap | Console (**Offline SQLite Spool Buffer**) | At the next sync; a smaller cap evicts the oldest rows at the next write |
+| Spool cap | Console (**Offline SQLite Spool Buffer**) | At the next sync, if not pinned by `EDGE_SPOOL_MAX_MB`; a smaller cap evicts the oldest rows at the next write |
 | Sync interval | `EDGE_CONFIG_SYNC_SEC` on the host (default 30 seconds) | After a restart of the gateway. The console has no such setting |
 | Ingest URL | Console (**Batch Ingest API Target**) | At the next sync, unless pinned by `EDGE_INGEST_URL` |
 | Credentials, gateway key, CA files, `EDGE_MAX_FLUSH_SEC` | `edge-gateway.env` on the host | After a restart of the gateway |
@@ -274,7 +274,7 @@ is synced to disk, so readings survive a power cut.
 
 | Behaviour | Detail |
 | --- | --- |
-| Cap | 1024 MB by default (`EDGE_SPOOL_MAX_MB`, or the console choice of 256, 1024 or 4096 MB; minimum 16 MB) |
+| Cap | 1024 MB by default; the console choice of 256, 1024 or 4096 MB applies, unless `EDGE_SPOOL_MAX_MB` pins another value (minimum 16 MB) |
 | Spool full | Rows are evicted oldest first, the rejected rows (dead letters) before the queued readings, and only as many as the new readings need. Each eviction is logged and counted in `spool_evicted_total` |
 | Platform unreachable, or HTTP 401, 403, 408, 429, 5xx | Readings stay in the spool. Polling continues; delivery is retried with a back-off from 2 to 60 seconds with jitter, longer if the platform sends `Retry-After` |
 | HTTP 413 | The batch is split in halves until it fits |

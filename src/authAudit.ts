@@ -358,8 +358,8 @@ export class AuthAuditManager {
   }
 
   /**
-   * First-boot accounts. Production requires AUTH_ADMIN_PASSWORD (validated at boot) and never
-   * seeds demo users. Outside production, missing passwords are generated randomly and written
+   * First-boot accounts. Production requires AUTH_ADMIN_PASSWORD here, on an empty installation
+   * only (its length is validated at boot), and never seeds demo users. Outside production, missing passwords are generated randomly and written
    * once to an owner-only file instead of being logged or hard-coded.
    */
   private async seedBuiltInUsers(): Promise<void> {
@@ -369,7 +369,9 @@ export class AuthAuditManager {
       const fromEnv = process.env[envName];
       if (fromEnv) return fromEnv;
       if (isProductionRuntime()) {
-        throw new Error(`${envName} is required in production.`);
+        throw new Error(
+          `${envName} is required in production to create the first accounts of an empty installation.`
+        );
       }
       const random = crypto.randomBytes(18).toString('base64url');
       generated.push(`${email}  ${random}`);

@@ -59,8 +59,9 @@ describe('Production fail-closed configuration', () => {
     expect(isApiAuthEnforced(true)).toBe(true);
   });
 
-  it('rejects a production boot without admin password or encryption key', () => {
-    expect(collectProductionConfigErrors({ NODE_ENV: 'production' })).toHaveLength(2);
+  it('rejects a production boot with a weak admin password or no encryption key', () => {
+    // No admin password: allowed at boot, required only to seed an empty installation.
+    expect(collectProductionConfigErrors({ NODE_ENV: 'production' })).toHaveLength(1);
     expect(
       collectProductionConfigErrors({
         NODE_ENV: 'production',
@@ -86,6 +87,18 @@ describe('Production fail-closed configuration', () => {
     });
     await expect(createApp({ rootDir: os.tmpdir(), mountFrontend: false })).rejects.toThrow(
       /insecure production configuration/
+    );
+  });
+
+  it('requires the admin password in production only to seed an empty installation', async () => {
+    restoreEnv = withEnv({
+      NODE_ENV: 'production',
+      AUTH_ADMIN_PASSWORD: undefined,
+      SECRETS_ENCRYPTION_KEY: STRONG_SECRET_KEY,
+    });
+    const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'plclake-seed-'));
+    await expect(createApp({ rootDir, mountFrontend: false })).rejects.toThrow(
+      /AUTH_ADMIN_PASSWORD is required in production to create the first accounts/
     );
   });
 

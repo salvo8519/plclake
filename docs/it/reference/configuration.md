@@ -110,7 +110,7 @@ Gli account predefiniti vengono creati una sola volta, quando l'archivio degli u
 | Variabile | Valore nell'esempio | Descrizione |
 | --- | --- | --- |
 | `AUTH_ADMIN_EMAIL` | `admin@plant.local` | Indirizzo email, usato per l'accesso, dell'account amministratore predefinito (predefinito admin@plant.local). |
-| `AUTH_ADMIN_PASSWORD` |  | Password dell'account amministratore predefinito; obbligatoria in produzione a ogni avvio (almeno 12 caratteri); vuota fuori produzione: viene generata una password casuale. |
+| `AUTH_ADMIN_PASSWORD` |  | Password dell'account amministratore predefinito, usata solo per crearlo su un'installazione vuota: lì è obbligatoria in produzione; se impostata, almeno 12 caratteri (controllati a ogni avvio in produzione); vuota fuori produzione: viene generata una password casuale. |
 | `AUTH_SEED_DEMO_USERS` | `false` | true: crea anche gli account demo operator@plant.local (ruolo operator) e controller@plant.local (ruolo viewer); ignorata in produzione (predefinito false). |
 | `AUTH_DEMO_OPERATOR_PASSWORD` | (commentata) | Password dell'account demo operator (non impostata: viene generata una password casuale). |
 | `AUTH_DEMO_VIEWER_PASSWORD` | (commentata) | Password dell'account demo viewer (non impostata: viene generata una password casuale). |
@@ -241,7 +241,7 @@ Lette dal collector dell'edge gateway, che docker-compose.yml non avvia. Nello s
 | `EDGE_CONFIG_SYNC_SEC` | `30` (commentata) | Secondi tra due sincronizzazioni della configurazione da EDGE_CONFIG_URL (predefinito 30); la console non ha un'impostazione per questo valore. |
 | `EDGE_INGEST_URL` | (commentata) | Endpoint di acquisizione dei batch, `https://<server>/api/v1/ingest/batch`; se impostata, il valore resta fisso e un URL di acquisizione inviato dalla console viene ignorato con un avviso delle impostazioni (non impostata: l'URL della console, altrimenti `http://localhost:3000/api/v1/ingest/batch`). |
 | `EDGE_SPOOL_DB` | `/var/spool/edge-gateway/spool.db` (commentata) | Percorso dello spool (buffer locale) SQLite, il buffer store-and-forward (predefinito /var/spool/edge-gateway/spool.db). |
-| `EDGE_SPOOL_MAX_MB` | `1024` (commentata) | Dimensione massima dello spool locale in MB; quando è pieno si eliminano prima le righe più vecchie (predefinito 1024, minimo 16); una dimensione dello spool inviata dalla console la sostituisce. |
+| `EDGE_SPOOL_MAX_MB` | `1024` (commentata) | Dimensione massima dello spool locale in MB; quando è pieno si eliminano prima le righe più vecchie (predefinito 1024, minimo 16); se impostata è bloccata in locale: una dimensione diversa inviata dalla console viene ignorata e segnalata come avviso di impostazione. |
 | `EDGE_MAX_FLUSH_SEC` | `2` | Secondi massimi dedicati a svuotare lo spool locale in ogni ciclo di raccolta; almeno un batch viene sempre inviato (predefinito 2). |
 | `EDGE_OPCUA_USERNAME` |  | Nome utente OPC UA per le connessioni con modalità di autenticazione username-password (obbligatorio in quella modalità). |
 | `EDGE_OPCUA_PASSWORD` |  | Password OPC UA per le connessioni con modalità di autenticazione username-password. |

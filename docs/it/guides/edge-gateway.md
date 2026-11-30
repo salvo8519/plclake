@@ -1,6 +1,6 @@
 ---
 source: guides/edge-gateway.md
-source_hash: a345a97de057
+source_hash: ea54adea9091
 ---
 # Edge gateway
 
@@ -259,7 +259,7 @@ cambiato.
 | Impostazione | Origine | Quando si applica |
 | --- | --- | --- |
 | Connessioni e mappatura dei tag | Console | Alla sincronizzazione successiva, senza riavvio |
-| Limite dello spool | Console (**Buffer Spool SQLite Offline**) | Alla sincronizzazione successiva; un limite più basso elimina le righe più vecchie alla scrittura successiva |
+| Limite dello spool | Console (**Buffer Spool SQLite Offline**) | Alla sincronizzazione successiva, se non è fissato da `EDGE_SPOOL_MAX_MB`; un limite più basso elimina le righe più vecchie alla scrittura successiva |
 | Intervallo di sincronizzazione | `EDGE_CONFIG_SYNC_SEC` sull'host (predefinito 30 secondi) | Dopo un riavvio del gateway. La console non ha questa impostazione |
 | URL di acquisizione | Console (**Target API Batch Ingest**) | Alla sincronizzazione successiva, se non è fissato da `EDGE_INGEST_URL` |
 | Credenziali, chiave del gateway, file delle CA, `EDGE_MAX_FLUSH_SEC` | `edge-gateway.env` sull'host | Dopo un riavvio del gateway |
@@ -287,7 +287,7 @@ corrente.
 
 | Comportamento | Dettaglio |
 | --- | --- |
-| Limite | 1024 MB per impostazione predefinita (`EDGE_SPOOL_MAX_MB`, oppure la scelta della console fra 256, 1024 e 4096 MB; minimo 16 MB) |
+| Limite | 1024 MB per impostazione predefinita; vale la scelta della console fra 256, 1024 e 4096 MB, a meno che `EDGE_SPOOL_MAX_MB` non fissi un altro valore (minimo 16 MB) |
 | Spool pieno | Le righe vengono eliminate a partire dalle più vecchie, prima le letture rifiutate (dead letter) e poi quelle in coda, e solo quante ne servono per le nuove letture. Ogni eliminazione viene registrata e contata in `spool_evicted_total` |
 | Piattaforma irraggiungibile, o HTTP 401, 403, 408, 429, 5xx | Le letture restano nello spool. La lettura dei dispositivi continua; l'invio viene ritentato con un'attesa crescente da 2 a 60 secondi con una componente casuale, più lunga se la piattaforma invia `Retry-After` |
 | HTTP 413 | Il lotto viene diviso a metà finché non entra |

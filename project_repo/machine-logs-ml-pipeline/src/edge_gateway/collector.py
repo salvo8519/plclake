@@ -820,6 +820,7 @@ class EdgeCollector:
         max_flush_sec: float = 2.0,
         ingest_url_pinned: bool = False,
         sync_interval_pinned: bool = False,
+        spool_max_pinned: bool = False,
         flush_backoff_initial_sec: float = 2.0,
         flush_backoff_max_sec: float = 60.0,
     ) -> None:
@@ -837,6 +838,8 @@ class EdgeCollector:
         self.ingest_url_pinned = ingest_url_pinned
         # Same rule for the sync interval (--config-sync-sec / EDGE_CONFIG_SYNC_SEC).
         self.sync_interval_pinned = sync_interval_pinned
+        # Same rule for the spool cap (EDGE_SPOOL_MAX_MB).
+        self.spool_max_pinned = spool_max_pinned
         # While the ingest API is unreachable, flush attempts back off exponentially (with
         # jitter, capped) instead of costing a connect timeout every cycle. Polling and
         # spooling continue at their normal cadence in the meantime.
@@ -866,8 +869,9 @@ class EdgeCollector:
 
         - ``sync_interval_sec``: applied live (minimum 5 s), unless the operator pinned the
           interval locally; absent from the document, the current interval is kept.
-        - ``spool_max_mb``: applied live (minimum 16 MB); a smaller cap evicts the oldest
-          rows at the next enqueue, as any full spool does.
+        - ``spool_max_mb``: applied live (minimum 16 MB), unless the operator pinned the cap
+          locally; a smaller cap evicts the oldest rows at the next enqueue, as any full
+          spool does.
         - ``ingest_api_url``: applied live to the HTTP sink, except when the operator pinned
           the URL locally, when the gateway writes local segments, or when the change would
           send the bearer token from HTTPS to plain HTTP. Those cases are logged once and
@@ -901,8 +905,17 @@ class EdgeCollector:
             except (TypeError, ValueError, OverflowError):
                 self._settings_warning("spool_max_mb", f"invalid value {meta['spool_max_mb']!r}")
             else:
-                self._settings_warning("spool_max_mb", None)
                 max_bytes = max(16, max_mb) * 1024 * 1024
+                if self.spool_max_pinned and max_bytes != self.spool.max_bytes:
+                    self._settings_warning(
+                        "spool_max_mb",
+                        f"{max_bytes // (1024 * 1024)} MB ignored: the spool cap is pinned "
+                        f"locally by EDGE_SPOOL_MAX_MB ({self.spool.max_bytes // (1024 * 1024)} "
+                        "MB); remove the pin to follow the console",
+                    )
+                    max_bytes = self.spool.max_bytes
+                else:
+                    self._settings_warning("spool_max_mb", None)
                 if max_bytes != self.spool.max_bytes:
                     log_event(
                         "WARN" if max_bytes < self.spool.max_bytes else "INFO",
@@ -1275,7 +1288,8 @@ def main() -> None:
         else None
     )
 
-    spool = SpoolStore(args.spool_db, max_mb=int(os.getenv("EDGE_SPOOL_MAX_MB", "1024")))
+    spool_max_raw = os.getenv("EDGE_SPOOL_MAX_MB", "").strip()
+    spool = SpoolStore(args.spool_db, max_mb=int(spool_max_raw or "1024"))
     if args.local_out_dir is not None:
         sink: HttpBatchSink | LocalSegmentSink = LocalSegmentSink(args.local_out_dir)
     else:
@@ -1293,6 +1307,7 @@ def main() -> None:
         sync_interval_pinned=sync_interval_pinned,
         max_flush_sec=args.max_flush_sec,
         ingest_url_pinned=bool(args.ingest_url),
+        spool_max_pinned=bool(spool_max_raw),
     )
     # Same code path at boot (cached/local document) and on every console hot reload.
     collector.apply_console_settings(meta)

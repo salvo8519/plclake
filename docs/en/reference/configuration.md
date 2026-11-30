@@ -105,7 +105,7 @@ The built-in accounts are created once, when the user store is empty (first star
 | Variable | Value in the example | Description |
 | --- | --- | --- |
 | `AUTH_ADMIN_EMAIL` | `admin@plant.local` | Email address, used to sign in, of the built-in admin account (default admin@plant.local). |
-| `AUTH_ADMIN_PASSWORD` |  | Password of the built-in admin account; required in production at every start (at least 12 characters); empty outside production: a random password is generated. |
+| `AUTH_ADMIN_PASSWORD` |  | Password of the built-in admin account, used only to create it on an empty installation: required there in production; when set, at least 12 characters (checked at every production start); empty outside production: a random password is generated. |
 | `AUTH_SEED_DEMO_USERS` | `false` | true: also create the demo accounts operator@plant.local (operator role) and controller@plant.local (viewer role); ignored in production (default false). |
 | `AUTH_DEMO_OPERATOR_PASSWORD` | (commented out) | Password of the demo operator account (unset: a random password is generated). |
 | `AUTH_DEMO_VIEWER_PASSWORD` | (commented out) | Password of the demo viewer account (unset: a random password is generated). |
@@ -235,7 +235,7 @@ Read by the edge gateway collector, which docker-compose.yml does not run. In th
 | `EDGE_CONFIG_SYNC_SEC` | `30` (commented out) | Seconds between configuration syncs from EDGE_CONFIG_URL (default 30); the console has no setting for it. |
 | `EDGE_INGEST_URL` | (commented out) | Ingest endpoint of the batches, `https://<server>/api/v1/ingest/batch`; when set it is pinned and an ingest URL from the console is ignored with a settings warning (unset: the console URL, else `http://localhost:3000/api/v1/ingest/batch`). |
 | `EDGE_SPOOL_DB` | `/var/spool/edge-gateway/spool.db` (commented out) | Path of the local SQLite spool, the store-and-forward buffer (default /var/spool/edge-gateway/spool.db). |
-| `EDGE_SPOOL_MAX_MB` | `1024` (commented out) | Size cap of the local spool in MB, oldest rows evicted first when full (default 1024, minimum 16); a spool size sent by the console replaces it. |
+| `EDGE_SPOOL_MAX_MB` | `1024` (commented out) | Size cap of the local spool in MB, oldest rows evicted first when full (default 1024, minimum 16); when set, it is pinned: a different spool size sent by the console is ignored and reported as a settings warning. |
 | `EDGE_MAX_FLUSH_SEC` | `2` | Seconds spent at most draining the local spool in each collection cycle; at least one batch is always sent (default 2). |
 | `EDGE_OPCUA_USERNAME` |  | OPC UA user name for connections with auth mode username-password (required in that mode). |
 | `EDGE_OPCUA_PASSWORD` |  | OPC UA password for connections with auth mode username-password. |

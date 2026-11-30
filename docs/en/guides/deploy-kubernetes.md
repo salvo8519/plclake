@@ -22,7 +22,7 @@ The pod reads every key of the Secret named in `existingSecret` as an environmen
 | --- | --- | --- |
 | `DATABASE_URL` | Yes | `postgres://user:password@host:5432/database`, optionally with `?sslmode=require` |
 | `SECRETS_ENCRYPTION_KEY` | Yes | 64 hexadecimal characters; keep it for the life of the installation |
-| `AUTH_ADMIN_PASSWORD` | Yes | At least 12 characters; creates the first administrator on an empty database |
+| `AUTH_ADMIN_PASSWORD` | On the first install | At least 12 characters; creates the first administrator on an empty database, and can be removed from the Secret afterwards |
 | `AUTH_ADMIN_EMAIL` | No | Login of the first administrator, default `admin@plant.local` |
 | `API_READ_TOKEN` | With the ServiceMonitor | The credential Prometheus sends to `/metrics` |
 | `SMTP_USER`, `SMTP_PASS`, `ALERT_WEBHOOK_SECRET` | No | Mail relay and webhook credentials |
