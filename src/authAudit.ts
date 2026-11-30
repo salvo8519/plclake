@@ -433,40 +433,61 @@ export class AuthAuditManager {
   }
 
   private async loadUsers(): Promise<void> {
-    let loaded: StoredUserAccount[] | null = null;
-    try {
-      if (this.dbStore?.isPostgresActive()) {
-        loaded = await this.dbStore.getState<StoredUserAccount[]>('auth_users');
-      }
-    } catch {
-      // Fallback to local file
-    }
-    if (!loaded) {
-      try {
-        const raw = await fs.readFile(this.usersFile, 'utf-8');
-        const parsed = JSON.parse(raw) as StoredUserAccount[];
-        if (Array.isArray(parsed)) loaded = parsed;
-      } catch {
-        // Fresh workspace
-      }
-    }
+    let loaded = await this.loadMirroredState<StoredUserAccount[]>('auth_users', this.usersFile);
+    if (!Array.isArray(loaded)) loaded = null;
     if (Array.isArray(loaded) && loaded.length > 0) {
       this.users = loaded;
     }
   }
 
   private async persistUsers(): Promise<void> {
-    try {
-      if (this.dbStore?.isPostgresActive()) {
-        await this.dbStore.saveState('auth_users', this.users);
+    await this.persistMirroredState('auth_users', this.usersFile, this.users, 0o600);
+  }
+
+  /**
+   * Reads a state document from PostgreSQL when it is active, else from its local file. A
+   * failed database read is logged (the local file may be older than the database) instead of
+   * being ignored; a missing or unreadable file means a fresh workspace.
+   */
+  private async loadMirroredState<T>(key: string, file: string): Promise<T | null> {
+    if (this.dbStore?.isPostgresActive()) {
+      try {
+        const stored = await this.dbStore.getState<T>(key);
+        if (stored) return stored;
+      } catch (err) {
+        logger.error('database', `Reading ${key} from PostgreSQL failed: using the local file`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
-    } catch {
-      // Mirror to local atomic file
     }
     try {
-      await atomicWriteJson(this.usersFile, this.users, true, 0o600);
+      return JSON.parse(await fs.readFile(file, 'utf-8')) as T;
     } catch {
-      // Non-fatal in ephemeral containers
+      return null;
+    }
+  }
+
+  /**
+   * Writes a state document to PostgreSQL when it is active and mirrors it to its local file.
+   * A failed write is logged: with PostgreSQL active the change is otherwise lost at the next
+   * restart, which reads the database.
+   */
+  private async persistMirroredState(key: string, file: string, payload: unknown, mode?: number): Promise<void> {
+    if (this.dbStore?.isPostgresActive()) {
+      try {
+        await this.dbStore.saveState(key, payload);
+      } catch (err) {
+        logger.error('database', `Saving ${key} to PostgreSQL failed: the change is not durable`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+    try {
+      await atomicWriteJson(file, payload, true, mode);
+    } catch (err) {
+      logger.warn('database', `Writing the local copy of ${key} failed`, {
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
   }
 
@@ -512,28 +533,10 @@ export class AuthAuditManager {
   }
 
   private async loadRolePermissions(): Promise<void> {
-    let loaded: { matrix?: Partial<RolePermissionsMatrix>; updatedAt?: string } | null = null;
-    try {
-      if (this.dbStore?.isPostgresActive()) {
-        loaded = await this.dbStore.getState<{
-          matrix?: Partial<RolePermissionsMatrix>;
-          updatedAt?: string;
-        }>('role_permissions');
-      }
-    } catch {
-      // Fallback to file
-    }
-    if (!loaded) {
-      try {
-        const raw = await fs.readFile(this.rolePermissionsFile, 'utf-8');
-        loaded = JSON.parse(raw) as {
-          matrix?: Partial<RolePermissionsMatrix>;
-          updatedAt?: string;
-        };
-      } catch {
-        // Use defaults
-      }
-    }
+    const loaded = await this.loadMirroredState<{
+      matrix?: Partial<RolePermissionsMatrix>;
+      updatedAt?: string;
+    }>('role_permissions', this.rolePermissionsFile);
     if (loaded?.matrix) {
       // Matrices saved by earlier versions may grant canManageUsers to a non-admin role: that
       // grant never had an effect on the user routes and is now invalid, so it is dropped.
@@ -556,18 +559,7 @@ export class AuthAuditManager {
       matrix: this.getRolePermissions().matrix,
       updatedAt: this.rolePermissionsUpdatedAt,
     };
-    try {
-      if (this.dbStore?.isPostgresActive()) {
-        await this.dbStore.saveState('role_permissions', payload);
-      }
-    } catch {
-      // Fallback to file
-    }
-    try {
-      await atomicWriteJson(this.rolePermissionsFile, payload, true);
-    } catch {
-      // Non-fatal in ephemeral containers
-    }
+    await this.persistMirroredState('role_permissions', this.rolePermissionsFile, payload);
   }
 
   getRolePermissions(): RolePermissionsResponse {
