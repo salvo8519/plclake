@@ -5,7 +5,7 @@ import { toPublicSecurityPolicy } from '../../config/securityPolicy.ts';
 import { logger } from '../../logger.ts';
 import { type ApiAuthScope, extractRequestCredential } from '../../security.ts';
 import { sanitizeCsvCell } from '../../utils/persistence.ts';
-import { sendPasswordChangeRequired } from '../authGuards.ts';
+import { capScopesToRole, sendPasswordChangeRequired } from '../authGuards.ts';
 import { getRequestContext } from '../requestInput.ts';
 import type { HttpContext } from '../context.ts';
 
@@ -52,9 +52,14 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
         });
         return;
       }
-      const primaryScope: ApiAuthScope = resolved.scopes.includes('admin')
+      // Same cap as requireScope: a token never reports more than its owner's role holds now.
+      const effectiveScopes = capScopesToRole(
+        resolved.scopes,
+        resolved.ownerUser?.role ?? resolved.record.ownerRole
+      );
+      const primaryScope: ApiAuthScope = effectiveScopes.includes('admin')
         ? 'admin'
-        : resolved.scopes.includes('edge')
+        : effectiveScopes.includes('edge')
         ? 'edge'
         : 'read';
       res.json({
@@ -63,7 +68,7 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
         grantedScope: primaryScope,
         enforcementEnabled,
         requestId,
-        allowedScopes: resolved.scopes,
+        allowedScopes: effectiveScopes,
         user: resolved.ownerUser ?? null,
         token: {
           id: resolved.record.id,

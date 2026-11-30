@@ -31,6 +31,13 @@ describe('Per-account login throttle', () => {
     expect(throttle.retryAfterSec('d@x', 10)).toBeGreaterThan(0);
   });
 
+  it('keeps the account under attack when random addresses fill the table', () => {
+    const throttle = new LoginThrottle({ freeAttempts: 2, maxTrackedAccounts: 3 });
+    for (let i = 0; i < 4; i += 1) throttle.recordFailure('admin@plant.local', 0);
+    for (let i = 0; i < 50; i += 1) throttle.recordFailure(`random-${i}@x`, 0);
+    expect(throttle.retryAfterSec('admin@plant.local', 10)).toBeGreaterThan(0);
+  });
+
   it('lets only one password check per account run at a time', () => {
     const throttle = new LoginThrottle({ freeAttempts: 3 });
     expect(throttle.begin('ops@plant.local')).toBe(0);

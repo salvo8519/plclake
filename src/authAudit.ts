@@ -1446,7 +1446,16 @@ export class AuthAuditManager {
     return publicRecord;
   }
 
-  resolveApiToken(rawToken: string, clientIp?: string): ResolvedApiTokenResult {
+  /**
+   * @param options.recordUse count this call as a use of the key (default). A lookup that only
+   * attributes a request already authorized elsewhere (audit actor) passes false, so one request
+   * counts once.
+   */
+  resolveApiToken(
+    rawToken: string,
+    clientIp?: string,
+    options: { recordUse?: boolean } = {}
+  ): ResolvedApiTokenResult {
     if (!rawToken?.startsWith('pat_live_')) {
       return { authorized: false, deniedReason: 'invalid' };
     }
@@ -1474,16 +1483,18 @@ export class AuthAuditManager {
       return { authorized: false, deniedReason: 'owner_disabled', record: toPublicApiToken(matched) };
     }
 
-    matched.usageCount += 1;
-    matched.lastUsedAt = new Date().toISOString();
-    if (clientIp) {
-      matched.lastUsedIp = clientIp.slice(0, 64);
-    }
+    if (options.recordUse !== false) {
+      matched.usageCount += 1;
+      matched.lastUsedAt = new Date().toISOString();
+      if (clientIp) {
+        matched.lastUsedIp = clientIp.slice(0, 64);
+      }
 
-    const nowMs = Date.now();
-    if (matched.usageCount === 1 || nowMs - this.lastTokenUsagePersistMs > 5_000) {
-      this.lastTokenUsagePersistMs = nowMs;
-      void this.track(this.persistApiTokens());
+      const nowMs = Date.now();
+      if (matched.usageCount === 1 || nowMs - this.lastTokenUsagePersistMs > 5_000) {
+        this.lastTokenUsagePersistMs = nowMs;
+        void this.track(this.persistApiTokens());
+      }
     }
 
     return {

@@ -217,6 +217,24 @@ describe('Managed X-API-Key Lifecycle, Encrypted Storage, Sandbox Auth & Audit T
     expect(entries.some((e) => e.actor.includes('token:ERP Orchestrator Bot'))).toBe(true);
   });
 
+  it('counts one use per request, also when the request is audited', async () => {
+    const issued = await request(app)
+      .post('/api/v1/tokens')
+      .set('Authorization', `Bearer ${adminSessionToken}`)
+      .send({ name: 'Usage counter', scopes: ['admin'], ttlHours: 24 });
+    expect(issued.status).toBe(201);
+    const write = await request(app)
+      .put('/api/v1/job/config')
+      .set('X-API-Key', issued.body.token)
+      .send({ watchIntervalSec: 45 });
+    expect(write.status).toBe(200);
+    const list = await request(app).get('/api/v1/tokens').set('Authorization', `Bearer ${adminSessionToken}`);
+    const record = (list.body.tokens as Array<{ id: string; usageCount: number }>).find(
+      (tok) => tok.id === issued.body.record.id
+    );
+    expect(record?.usageCount).toBe(1);
+  });
+
   it('does not let a personal token owned by an administrator mint an admin sandbox key', async () => {
     const readKey = await request(app)
       .post('/api/v1/tokens')

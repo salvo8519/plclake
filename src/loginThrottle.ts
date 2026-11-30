@@ -79,8 +79,18 @@ export class LoginThrottle {
     this.failures.delete(key);
     this.failures.set(key, { failures: fresh ? 1 : previous.failures + 1, lastFailureMs: nowMs });
     if (this.failures.size > this.maxTrackedAccounts) {
-      const oldest = this.failures.keys().next().value;
-      if (oldest !== undefined) this.failures.delete(oldest);
+      // Evict the oldest account that is not being slowed down; only when every tracked account
+      // is, the oldest one. A flood of failures on random addresses then cannot push out the
+      // record of the account under attack and reset its delay.
+      let victim: string | undefined;
+      for (const [candidate, record] of this.failures) {
+        if (record.failures < this.freeAttempts) {
+          victim = candidate;
+          break;
+        }
+      }
+      victim ??= this.failures.keys().next().value;
+      if (victim !== undefined) this.failures.delete(victim);
     }
   }
 
