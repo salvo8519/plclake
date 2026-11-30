@@ -33,6 +33,15 @@ def test_modbus_tag_parsing_and_decoding() -> None:
     t3 = parse_modbus_tag("IR:30001:int16")
     assert (t3.area, t3.address, t3.data_type, t3.register_count) == ("IR", 0, "int16", 1)
 
+    # 6-digit extended Modicon notation
+    assert parse_modbus_tag("HR:400001").address == 0
+    assert parse_modbus_tag("HR:465535:float32").address == 65534
+    assert parse_modbus_tag("IR:300010").address == 9
+    with pytest.raises(ValueError, match="out of range"):
+        parse_modbus_tag("HR:465536:float32")
+    with pytest.raises(ValueError, match="out of range"):
+        parse_modbus_tag("HR:70000")
+
     assert decode_modbus_registers([0xFFF4], "int16") == -12
     assert decode_modbus_registers([0x416D, 0x999A], "float32") == pytest.approx(14.85, abs=0.01)
     assert decode_modbus_registers([0x999A, 0x416D], "float32_le") == pytest.approx(14.85, abs=0.01)
@@ -174,3 +183,46 @@ def test_mqtt_sparkplug_b_and_nested_payload_extraction() -> None:
     popped = buf.pop_latest("conn-mqtt-1")
     assert popped["metrics.flow_nm3_h"] == 512.75
     assert popped["metrics.temp_c"] == 24.4
+
+
+def test_a_refused_modbus_tag_does_not_drop_the_other_tags_of_the_connection() -> None:
+    """One wrong register address is reported, the rest of the reading is still collected."""
+    from edge_gateway.drivers import TAG_ERRORS_KEY, poll_modbus_tcp
+
+    bench = VirtualPlcBench(host="127.0.0.1", modbus_port=0, http_port=0)
+    bench.start()
+    try:
+        good = TagBinding(source_tag="HR:40001", target_metric="flow_nm3_h", scale_factor=0.1)
+        wrong = TagBinding(source_tag="HR:49999", target_metric="pressure_bar")
+        readings = poll_modbus_tcp("127.0.0.1", bench.modbus_port, "unit=1", [good, wrong])
+        assert "HR:40001" in readings
+        assert "HR:49999" not in readings
+        assert "HR:49999" in readings[TAG_ERRORS_KEY]
+
+        with pytest.raises(RuntimeError, match="refused every tag"):
+            poll_modbus_tcp("127.0.0.1", bench.modbus_port, "unit=1", [wrong])
+
+        conn = ConnectionSpec(
+            id="conn-partial",
+            name="Partial",
+            machine_id="GAS-01",
+            line_id="line-01",
+            machine_type="gas-flow-meter",
+            protocol="modbus-tcp",
+            host="127.0.0.1",
+            port=bench.modbus_port,
+            endpoint_or_topic="unit=1",
+            tag_bindings=[good, wrong],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            collector = EdgeCollector(
+                connections=[conn],
+                spool=SpoolStore(Path(tmp) / "spool.db"),
+                sink=LocalSegmentSink(Path(tmp) / "segments"),
+            )
+            stats = collector.run_once()
+        assert stats["collected"] == 1
+        assert stats["poll_errors"] == []
+        assert [e["source_tag"] for e in stats["invalid_values"]] == ["HR:49999"]
+    finally:
+        bench.stop()

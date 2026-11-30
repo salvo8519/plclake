@@ -467,6 +467,29 @@ def test_e8_undecodable_mqtt_payloads_are_counted_and_logged(fake_paho: Any, cap
     assert "sparkplug" in capsys.readouterr().out.lower()
 
 
+def test_e8_mqtt_binding_edits_apply_without_a_new_session(fake_paho: Any) -> None:
+    buf = MqttSubscriptionBuffer()
+    buf.ensure_started(_mqtt_conn(tag_bindings=[TagBinding("a", "metric_a")]))
+    buf.ensure_started(_mqtt_conn(tag_bindings=[TagBinding("z", "metric_z")]))
+    assert len(fake_paho.instances) == 1  # same broker and topic: the session is kept
+    msg = types.SimpleNamespace(topic="t", payload=b'{"a": 1, "z": 2}', retain=False)
+    fake_paho.instances[0].on_message(None, None, msg)
+    readings = buf.pop_latest("c1")
+    assert readings.get("z") == 2 and "a" not in readings
+
+
+def test_e8_mqtt_broker_refusal_is_reported_by_the_poll(fake_paho: Any) -> None:
+    buf = MqttSubscriptionBuffer()
+    buf.ensure_started(_mqtt_conn())
+    client = fake_paho.instances[0]
+    client.on_connect(client, None, None, "Not authorized", None)
+    with pytest.raises(RuntimeError, match="refused the connection: Not authorized"):
+        buf.ensure_started(_mqtt_conn())
+    client.subscribe = lambda _topic: None
+    client.on_connect(client, None, None, 0, None)
+    buf.ensure_started(_mqtt_conn())
+
+
 def test_e8_missing_paho_is_an_explicit_error() -> None:
     with mock.patch.dict(sys.modules, {"paho": None, "paho.mqtt": None, "paho.mqtt.client": None}):
         with pytest.raises(RuntimeError, match="paho-mqtt"):

@@ -21,6 +21,9 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
+# Highest register/bit address served by the virtual device; reads beyond it get exception 0x02.
+MAX_REGISTER_ADDRESS = 4_999
+
 
 class VirtualModbusMemory:
     """Thread-safe simulated Modbus register bank supporting dynamic drift and float32 packing."""
@@ -110,7 +113,14 @@ class _ModbusTcpHandler(socketserver.BaseRequestHandler):
                 return
 
             fc = pdu[0]
-            if fc in (3, 4) and len(pdu) >= 5:
+            if (
+                fc in (1, 2, 3, 4)
+                and len(pdu) >= 5
+                and sum(struct.unpack(">HH", pdu[1:5])) > (MAX_REGISTER_ADDRESS + 1)
+            ):
+                # Illegal data address exception (0x02), as a real device answers outside its map
+                payload = struct.pack(">BB", fc | 0x80, 0x02)
+            elif fc in (3, 4) and len(pdu) >= 5:
                 addr, count = struct.unpack(">HH", pdu[1:5])
                 area = "HR" if fc == 3 else "IR"
                 regs = memory.read_registers(area, addr, count)

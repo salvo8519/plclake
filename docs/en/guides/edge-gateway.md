@@ -53,7 +53,7 @@ gateway in front of them.
 
 | Protocol | Source address | Notes |
 | --- | --- | --- |
-| Modbus TCP | `AREA:ADDRESS` or `AREA:ADDRESS:TYPE` | Areas `HR` (holding registers), `IR` (input registers), `COIL`, `DI` (discrete inputs). Types `uint16` (default for registers), `int16`, `uint32`, `int32`, `float32` (big-endian, ABCD), `float32_le` (word-swapped, CDAB), `bool` (default for coils and inputs). Modicon addresses `40001`, `30001`, `10001`, `1` are converted to offset 0; other numbers are used as 0-based offsets |
+| Modbus TCP | `AREA:ADDRESS` or `AREA:ADDRESS:TYPE` | Areas `HR` (holding registers), `IR` (input registers), `COIL`, `DI` (discrete inputs). Types `uint16` (default for registers), `int16`, `uint32`, `int32`, `float32` (big-endian, ABCD), `float32_le` (word-swapped, CDAB), `bool` (default for coils and inputs). Modicon addresses `40001`, `30001`, `10001`, `1` and the 6-digit forms `400001`, `300001`, `100001` are converted to offset 0; other numbers are used as 0-based offsets (at most 65535). When the device refuses one tag (Modbus exception), the other tags are still collected and the refused one is reported in `invalid_values` |
 | Modbus TCP, unit id | In the endpoint field: `unit=3`, `slave=2`, `unit_id: 4` | 0 to 255, default 1. An invalid value is rejected, never replaced by 1 |
 | OPC UA | Node id, for example `ns=3;s="DB_Telemetry"."TempC"` | The endpoint field holds the full `opc.tcp://host:port/path` URL or a path |
 | MQTT | JSON path in the message, for example `metrics.pressure_bar` | The endpoint field holds the topic. A `metrics` list of `{"name": ..., "value": ...}` objects is also searched by name |
