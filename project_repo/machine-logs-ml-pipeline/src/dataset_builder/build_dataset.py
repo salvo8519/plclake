@@ -243,7 +243,9 @@ def validate_and_load_events(
                 add_quarantine("invalid_json_object")
                 continue
 
-            if any(k not in item or item[k] is None for k in ("machine_id", "timestamp", "state")):
+            # ``state`` is optional: the edge gateway omits it when no tag of the machine
+            # reports it. Such a reading is kept with an unknown (null) state.
+            if any(k not in item or item[k] is None for k in ("machine_id", "timestamp")):
                 add_quarantine("missing_required_field")
                 continue
 
@@ -296,8 +298,8 @@ def validate_and_load_events(
                 add_quarantine("out_of_range_value")
                 continue
 
-            state = str(item["state"]).upper()
-            if state not in VALID_STATES:
+            state = str(item["state"]).upper() if item.get("state") is not None else None
+            if state is not None and state not in VALID_STATES:
                 add_quarantine("invalid_state")
                 continue
 
@@ -586,7 +588,8 @@ def _compute_time_in_fault_sec(group: pd.DataFrame, default_step_sec: float) -> 
 
 def _compute_state_transitions(group: pd.DataFrame) -> int:
     ordered = group.sort_values("timestamp")
-    states = ordered["state"].tolist()
+    # Readings with an unknown state (null) are skipped: they are not a state change.
+    states = [s for s in ordered["state"].tolist() if isinstance(s, str)]
     if len(states) <= 1:
         return 0
     return sum(1 for prev, curr in zip(states, states[1:], strict=False) if prev != curr)
@@ -747,11 +750,29 @@ def write_partitioned_parquet(
     return written_files
 
 
+def _partition_keys(part_dir: Path, out_dir: Path) -> list[str]:
+    """Hive partition keys of a directory below ``out_dir`` (``domain=x/dt=y`` -> domain, dt)."""
+    return [
+        segment.split("=", 1)[0]
+        for segment in part_dir.relative_to(out_dir).parts
+        if "=" in segment
+    ]
+
+
+def _quote_ident(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
 def compact_parquet_partitions(out_dir: Path, compression: str = "zstd") -> list[Path]:
     """
-    Lakehouse anti-small-file compaction using DuckDB:
-    Consolidates multiple append-only batch-*.parquet files per partition into a single
-    sorted, deduplicated ZSTD Parquet file ready for Spark, Trino, Snowflake, or DuckDB.
+    Small-file compaction with DuckDB: consolidates the append-only batch-*.parquet files of
+    each partition directory into one sorted, deduplicated Parquet file.
+
+    Partition values live only in the directory names (hive layout). The files are read with
+    ``hive_partitioning=false`` and any column named like a partition key is dropped: otherwise
+    the compacted file would carry ``domain``/``dt`` (or ``machine_id``) twice, and readers of
+    the dataset root such as pandas/pyarrow fail on the duplicated fields. A lone file that
+    still contains such columns (written by an earlier release) is rewritten the same way.
     """
     compacted_files: list[Path] = []
     if not out_dir.exists():
@@ -761,50 +782,38 @@ def compact_parquet_partitions(out_dir: Path, compression: str = "zstd") -> list
     try:
         for part_dir in sorted({p.parent for p in out_dir.rglob("*.parquet")}):
             parquet_inputs = sorted(part_dir.glob("*.parquet"))
-            if len(parquet_inputs) <= 1:
-                if parquet_inputs:
-                    compacted_files.append(parquet_inputs[0])
+            if not parquet_inputs:
+                continue
+            source = (
+                f"read_parquet('{part_dir / '*.parquet'}', union_by_name=true, "
+                "hive_partitioning=false)"
+            )
+            cols = [r[0] for r in con.execute(f"DESCRIBE SELECT * FROM {source}").fetchall()]  # noqa: S608
+            stale_keys = [k for k in _partition_keys(part_dir, out_dir) if k in cols]
+            if len(parquet_inputs) == 1 and not stale_keys:
+                compacted_files.append(parquet_inputs[0])
                 continue
 
-            glob_pattern = str(part_dir / "*.parquet")
+            dedup_keys = [k for k in ("machine_id", "window_start", "window_minutes") if k in cols]
+            exclude = ", ".join(_quote_ident(k) for k in ["rn", *stale_keys])
+            partition_by = ", ".join(_quote_ident(k) for k in dedup_keys)
+            order_by = ", ".join(_quote_ident(k) for k in dedup_keys if k != "window_minutes")
             tmp_target = part_dir / f".compact-{uuid.uuid4().hex[:8]}.parquet"
             final_target = part_dir / "part-compacted-00000.parquet"
-
-            cols = [
-                r[0]
-                for r in con.execute(
-                    f"DESCRIBE SELECT * FROM read_parquet('{glob_pattern}', union_by_name=true)"  # noqa: S608
-                ).fetchall()
-            ]
-            if "machine_id" in cols:
-                sql = f"""
-                    COPY (
-                        SELECT * EXCLUDE (rn) FROM (
-                            SELECT *, ROW_NUMBER() OVER (
-                                PARTITION BY machine_id, window_start, window_minutes
-                                ORDER BY sample_count DESC
-                            ) AS rn
-                            FROM read_parquet('{glob_pattern}', union_by_name=true)
-                        )
-                        WHERE rn = 1
-                        ORDER BY machine_id, window_start
-                    ) TO '{tmp_target}' (FORMAT PARQUET, COMPRESSION '{compression.upper()}');
+            con.execute(
+                f"""
+                COPY (
+                    SELECT * EXCLUDE ({exclude}) FROM (
+                        SELECT *, ROW_NUMBER() OVER (
+                            PARTITION BY {partition_by} ORDER BY sample_count DESC
+                        ) AS rn
+                        FROM {source}
+                    )
+                    WHERE rn = 1
+                    ORDER BY {order_by}
+                ) TO '{tmp_target}' (FORMAT PARQUET, COMPRESSION '{compression.upper()}');
                 """  # noqa: S608
-            else:
-                sql = f"""
-                    COPY (
-                        SELECT * EXCLUDE (rn) FROM (
-                            SELECT *, ROW_NUMBER() OVER (
-                                PARTITION BY window_start, window_minutes
-                                ORDER BY sample_count DESC
-                            ) AS rn
-                            FROM read_parquet('{glob_pattern}', union_by_name=true)
-                        )
-                        WHERE rn = 1
-                        ORDER BY window_start
-                    ) TO '{tmp_target}' (FORMAT PARQUET, COMPRESSION '{compression.upper()}');
-                """  # noqa: S608
-            con.execute(sql)
+            )
             for old_file in parquet_inputs:
                 old_file.unlink(missing_ok=True)
             tmp_target.replace(final_target)

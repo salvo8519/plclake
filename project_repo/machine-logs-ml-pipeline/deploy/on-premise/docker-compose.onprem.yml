@@ -75,17 +75,24 @@ services:
     container_name: plant-edge-gateway
     restart: unless-stopped
     network_mode: host
+    # Optional file for per-connection device credentials: any EDGE_OPCUA_* / EDGE_MQTT_* /
+    # EDGE_HTTP_METER_* variable with __<CONNECTION_ID> appended (upper case, other characters
+    # as _), e.g. EDGE_OPCUA_USERNAME__CONN_PLC_LINE01. It wins over the gateway-wide value
+    # below for that connection only.
+    env_file:
+      - path: ./edge-credentials.env
+        required: false
     environment:
-      EDGE_CONNECTIONS_FILE: /etc/edge-gateway/connections.json
       # Read by the collector as the --config-url default (no CLI flag, so an empty value cannot
       # override it).
       EDGE_CONFIG_URL: ${EDGE_CONFIG_URL:-}
-      EDGE_CONFIG_SYNC_SEC: ${EDGE_CONFIG_SYNC_SEC:-30}
+      # Empty = gateway default (30 s). A value set here is pinned: the console cannot change it.
+      EDGE_CONFIG_SYNC_SEC: ${EDGE_CONFIG_SYNC_SEC:-}
       EDGE_SPOOL_DB: /var/spool/edge-gateway/spool.db
       EDGE_GATEWAY_TOKEN: ${EDGE_GATEWAY_TOKEN:-}
       # Upper bound (seconds) of spool draining per collection cycle.
       EDGE_MAX_FLUSH_SEC: ${EDGE_MAX_FLUSH_SEC:-2}
-      # OPC UA: username/password for auth_mode "username"; client certificate and key for
+      # OPC UA: username/password for auth_mode "username-password"; client certificate and key for
       # auth_mode "x509-cert" (fails closed when unset). Put the files in ./certs (mounted at
       # /etc/edge-gateway/certs), e.g. EDGE_OPCUA_CERT_PATH=/etc/edge-gateway/certs/opcua-client.pem
       EDGE_OPCUA_USERNAME: ${EDGE_OPCUA_USERNAME:-}

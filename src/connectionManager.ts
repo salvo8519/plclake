@@ -20,6 +20,7 @@ import type {
   ConnectionProtocol,
   ConnectionsStateResponse,
   DeploymentTopology,
+  MachineState,
   NetworkDeploymentSettings,
   OnPremDeployBundle,
   PlcConnection,
@@ -48,7 +49,12 @@ const DEFAULT_SETTINGS: NetworkDeploymentSettings = {
   adminTokenFingerprint: null,
 };
 
-const DEFAULT_CONNECTIONS: PlcConnection[] = [
+/**
+ * Example connections for demos and local development. Their addresses do not exist on a real
+ * plant network, so they are seeded only on request (`SEED_DEMO_CONNECTIONS=true`), only on a
+ * fresh store and never in production (see `shouldSeedDemoConnections`).
+ */
+const DEMO_CONNECTIONS: PlcConnection[] = [
   {
     id: 'conn-plc-line01',
     name: 'Siemens S7-1500 Line 01',
@@ -111,7 +117,7 @@ const DEFAULT_CONNECTIONS: PlcConnection[] = [
     deploymentTopology: 'site-to-site-vpn',
     host: '10.20.40.12',
     port: 8883,
-    endpointOrTopic: 'spBv1.0/plant01/DDATA/line-03/M-04',
+    endpointOrTopic: 'plant01/line-03/M-04/telemetry',
     useTls: false,
     pollIntervalSec: 5,
     authMode: 'username-password',
@@ -129,6 +135,73 @@ const DEFAULT_CONNECTIONS: PlcConnection[] = [
     ],
   },
 ];
+
+/** Demo connections are opt-in (`SEED_DEMO_CONNECTIONS=true`) and refused in production. */
+export function shouldSeedDemoConnections(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.NODE_ENV !== 'production' && env.SEED_DEMO_CONNECTIONS?.trim().toLowerCase() === 'true';
+}
+
+/** Machine states accepted by the ingest API, i.e. valid values of a `state` value map. */
+const MACHINE_STATES: readonly MachineState[] = ['IDLE', 'RUNNING', 'DEGRADED', 'FAULT', 'MAINTENANCE'];
+/** Tag binding targets that fill an envelope field instead of a metric; only they take a value map. */
+const VALUE_MAP_TARGETS = new Set(['state', 'error_code']);
+const MAX_VALUE_MAP_ENTRIES = 32;
+
+/**
+ * Keeps a valid value map of a `state` / `error_code` binding: string keys (exact value or
+ * `low..high` range) and string values; `state` values are upper-cased and must be machine
+ * states. Returns undefined when the target takes no map or nothing valid is left.
+ */
+export function sanitizeValueMap(targetMetric: string, raw: unknown): Record<string, string> | undefined {
+  if (!VALUE_MAP_TARGETS.has(targetMetric) || !raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return undefined;
+  }
+  const out: Record<string, string> = {};
+  for (const [rawKey, rawValue] of Object.entries(raw as Record<string, unknown>)) {
+    if (Object.keys(out).length >= MAX_VALUE_MAP_ENTRIES) break;
+    const key = toSingleLine(rawKey).trim().slice(0, 32);
+    if (!key || typeof rawValue !== 'string') continue;
+    const range = key.split('..');
+    if (range.length > 2 || (range.length === 2 && !range.every((part) => part.trim() !== '' && Number.isFinite(Number(part))))) {
+      continue;
+    }
+    let value = toSingleLine(rawValue).trim().slice(0, 64);
+    if (targetMetric === 'state') {
+      value = value.toUpperCase();
+      if (!MACHINE_STATES.includes(value as MachineState)) continue;
+    }
+    out[key] = value;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/** Same rule as the gateway (`connection_env_suffix`): `conn-plc-line01` -> `CONN_PLC_LINE01`. */
+export function connectionEnvSuffix(connectionId: string): string {
+  return connectionId.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').toUpperCase();
+}
+
+/** Device credential variables the gateway reads for a protocol and auth mode. */
+function credentialVariables(protocol: ConnectionProtocol, authMode: ConnectionAuthMode): string[] | string {
+  if (protocol === 'opcua') {
+    if (authMode === 'username-password') return ['EDGE_OPCUA_USERNAME', 'EDGE_OPCUA_PASSWORD'];
+    if (authMode === 'x509-cert') {
+      return ['EDGE_OPCUA_CERT_PATH', 'EDGE_OPCUA_KEY_PATH', 'EDGE_OPCUA_SERVER_CERT_PATH'];
+    }
+    if (authMode === 'bearer-token') return 'bearer-token is not supported for OPC UA: the poll fails';
+    return [];
+  }
+  if (protocol === 'mqtt-sparkplug') {
+    if (authMode === 'username-password') return ['EDGE_MQTT_USERNAME', 'EDGE_MQTT_PASSWORD'];
+    if (authMode !== 'anonymous') return `${authMode} is not supported for MQTT: the gateway connects without credentials`;
+    return [];
+  }
+  if (protocol === 'http-rest-meter') {
+    if (authMode === 'bearer-token') return ['EDGE_HTTP_METER_TOKEN'];
+    if (authMode !== 'anonymous') return `${authMode} is not supported for HTTP meters: requests carry no credentials`;
+    return [];
+  }
+  return authMode === 'anonymous' ? [] : `Modbus TCP has no authentication: ${authMode} is ignored`;
+}
 
 export function defaultPortForProtocol(protocol: ConnectionProtocol): number {
   switch (protocol) {
@@ -212,10 +285,7 @@ export class ConnectionManager {
       tokenHash: null,
       readTokenHash: null,
       adminTokenHash: null,
-      connections: DEFAULT_CONNECTIONS.map((c) => ({
-        ...c,
-        tagBindings: c.tagBindings.map((b) => ({ ...b })),
-      })),
+      connections: [],
       updatedAt: new Date().toISOString(),
     };
   }
@@ -258,6 +328,12 @@ export class ConnectionManager {
       if (typeof parsed.updatedAt === 'string') {
         this.state.updatedAt = parsed.updatedAt;
       }
+    } else if (shouldSeedDemoConnections()) {
+      // Fresh store only: an existing store (even with no connections) is never touched.
+      this.state.connections = DEMO_CONNECTIONS.map((c) => ({
+        ...c,
+        tagBindings: c.tagBindings.map((b) => ({ ...b })),
+      }));
     }
   }
 
@@ -369,14 +445,19 @@ export class ConnectionManager {
     const enabled = typeof raw.enabled === 'boolean' ? raw.enabled : existing?.enabled ?? true;
 
     const tagBindings: TagBinding[] = Array.isArray(raw.tagBindings) && raw.tagBindings.length > 0
-      ? raw.tagBindings.slice(0, 16).map((b) => ({
-          sourceTag: String(b.sourceTag ?? '').trim().slice(0, 120) || 'tag_0',
-          targetMetric: String(b.targetMetric ?? '').trim().slice(0, 48) || 'temp_c',
-          scaleFactor: Number.isFinite(Number(b.scaleFactor)) && Number(b.scaleFactor) > 0
-            ? Number(b.scaleFactor)
-            : 1,
-          unit: String(b.unit ?? '').trim().slice(0, 16) || '',
-        }))
+      ? raw.tagBindings.slice(0, 16).map((b) => {
+          const targetMetric = String(b.targetMetric ?? '').trim().slice(0, 48) || 'temp_c';
+          const valueMap = sanitizeValueMap(targetMetric, b.valueMap);
+          return {
+            sourceTag: String(b.sourceTag ?? '').trim().slice(0, 120) || 'tag_0',
+            targetMetric,
+            scaleFactor: Number.isFinite(Number(b.scaleFactor)) && Number(b.scaleFactor) > 0
+              ? Number(b.scaleFactor)
+              : 1,
+            unit: String(b.unit ?? '').trim().slice(0, 16) || '',
+            ...(valueMap ? { valueMap } : {}),
+          };
+        })
       : existing?.tagBindings ?? defaultTagBindingsForMachine(machineType, protocol);
 
     return {
@@ -741,6 +822,7 @@ export class ConnectionManager {
         target_metric: b.targetMetric,
         scale_factor: b.scaleFactor,
         unit: b.unit,
+        ...(b.valueMap ? { value_map: { ...b.valueMap } } : {}),
       })),
     }));
 
@@ -757,10 +839,11 @@ export class ConnectionManager {
       .digest('hex')
       .slice(0, 16);
 
+    // No sync_interval_sec: the console has no such setting, so the gateway keeps its own
+    // EDGE_CONFIG_SYNC_SEC (default 30 s) instead of being forced to a hard-coded value.
     return {
       config_hash: configHash,
       updated_at: this.state.updatedAt,
-      sync_interval_sec: 30,
       ...basePayload,
     };
   }
@@ -787,22 +870,83 @@ export class ConnectionManager {
       '/api/v1/health'
     );
 
+    // Token: required whenever the server enforces authentication (always in production,
+    // API_ENFORCE_AUTH=true, or the console toggle). Then the file carries a placeholder the
+    // installer refuses to start with; otherwise the variable is left out, and the file says why.
+    const tokenLines = this.isAuthEnforced()
+      ? [
+          '# API key with the `edge` scope (console: Connections, API keys). Required: this PLCLake',
+          '# server enforces authentication. install-onprem.sh refuses to start until it is set.',
+          envFileLine('EDGE_GATEWAY_TOKEN', '<PASTE_ROTATED_TOKEN>'),
+        ]
+      : [
+          "# EDGE_GATEWAY_TOKEN='' is left out: not required, this PLCLake server did not enforce",
+          '# authentication when the bundle was generated. If authentication is enabled later',
+          '# (production, API_ENFORCE_AUTH=true or the console toggle), set an API key with the',
+          '# `edge` scope here and restart the gateway.',
+        ];
+
+    // Which device credentials each connection of this bundle needs (gateway-wide variable, or
+    // the same name with __<CONNECTION_ID> for that connection only).
+    const credentialNotes = syncConfig.connections.map((c) => {
+      const needs = credentialVariables(c.protocol, c.auth_mode);
+      const id = toSingleLine(c.id);
+      if (typeof needs === 'string') return `#   ${id} (${c.protocol}, ${c.auth_mode}): ${needs}`;
+      if (needs.length === 0) return `#   ${id} (${c.protocol}, ${c.auth_mode}): none`;
+      const suffix = connectionEnvSuffix(c.id);
+      return `#   ${id} (${c.protocol}, ${c.auth_mode}): ${needs.map((n) => `${n} or ${n}__${suffix}`).join(', ')}`;
+    });
+
     // Container environment of the collector only (read through `env_file`, never interpolated
     // by Compose). No SMTP or database settings: the gateway sends no mail and has no DB access.
+    // Only variables the collector reads (see project_repo/.../edge_gateway).
     const edgeEnvFile = [
       `# Edge Gateway configuration - ${toSingleLine(settings.siteName)}`,
-      '# Values are single-quoted on purpose: Compose reads them literally.',
-      envFileLine('DEPLOYMENT_TOPOLOGY', settings.topologyMode),
-      envFileLine('PLANT_VLAN_CIDR', settings.plantVlanCidr),
+      '# Values are single-quoted on purpose: Compose reads them literally. After editing this file',
+      '# apply it with: docker compose -f docker-compose.onprem.yml up -d',
+      '',
+      '# Where the gateway sends data. Pinned here: a different ingest URL set later in the console',
+      '# is ignored (reported as a settings warning). To move the gateway to another server, edit',
+      '# this value and apply the file.',
       envFileLine('EDGE_INGEST_URL', settings.ingestApiUrl),
+      '# Where the gateway reads its connection list (console document, hot reloaded).',
       envFileLine('EDGE_CONFIG_URL', configSyncUrl),
-      envFileLine('EDGE_CONFIG_SYNC_SEC', 30),
-      envFileLine('EDGE_CONNECTIONS_FILE', '/etc/edge-gateway/connections.json'),
+      '# Seconds between configuration syncs (gateway default 30). Uncomment to set it here.',
+      "# EDGE_CONFIG_SYNC_SEC='30'",
       envFileLine('EDGE_SPOOL_DB', '/var/spool/edge-gateway/spool.db'),
+      '# Spool cap in MB; the console value replaces it at each configuration sync.',
       envFileLine('EDGE_SPOOL_MAX_MB', settings.spoolMaxMb),
-      envFileLine('EDGE_BATCH_SIZE', 200),
-      '# API key with the `edge` scope (Connections > API keys). Required when the platform enforces auth.',
-      envFileLine('EDGE_GATEWAY_TOKEN', settings.requireGatewayToken ? '<PASTE_ROTATED_TOKEN>' : ''),
+      '# Longest time per cycle spent sending the spool backlog (at least one batch is always sent).',
+      envFileLine('EDGE_MAX_FLUSH_SEC', 2),
+      '',
+      ...tokenLines,
+      '',
+      '# Device credentials. Uncomment and fill in the ones your connections use. Certificate and',
+      '# key files go in ./certs next to this file (mounted read-only at /etc/edge-gateway/certs/).',
+      '# Any of these variables can be set for one connection only by appending __ and the',
+      '# connection id in upper case, other characters as _ (conn-plc-line01: __CONN_PLC_LINE01);',
+      '# that value wins over the gateway-wide one for that connection.',
+      '# OPC UA, auth mode username-password:',
+      "# EDGE_OPCUA_USERNAME=''",
+      "# EDGE_OPCUA_PASSWORD=''",
+      '# OPC UA, auth mode x509-cert: client certificate and key, and the pinned server certificate.',
+      "# EDGE_OPCUA_CERT_PATH='/etc/edge-gateway/certs/opcua-client.der'",
+      "# EDGE_OPCUA_KEY_PATH='/etc/edge-gateway/certs/opcua-client.pem'",
+      "# EDGE_OPCUA_SERVER_CERT_PATH='/etc/edge-gateway/certs/opcua-server.der'",
+      '# Discouraged: accept any OPC UA server certificate (the server identity is not verified).',
+      "# EDGE_OPCUA_ALLOW_UNPINNED_SERVER_CERT='false'",
+      '# MQTT, auth mode username-password. TLS is used on port 8883 or when EDGE_MQTT_TLS is true;',
+      '# EDGE_MQTT_CA_CERT is needed only for a broker certificate signed by a private CA.',
+      "# EDGE_MQTT_USERNAME=''",
+      "# EDGE_MQTT_PASSWORD=''",
+      "# EDGE_MQTT_TLS='false'",
+      "# EDGE_MQTT_CA_CERT='/etc/edge-gateway/certs/mqtt-ca.pem'",
+      '# HTTP REST meters, auth mode bearer-token. Sent only over HTTPS unless the flag is true.',
+      "# EDGE_HTTP_METER_TOKEN=''",
+      "# EDGE_HTTP_METER_ALLOW_PLAINTEXT_TOKEN='false'",
+      ...(credentialNotes.length > 0
+        ? ['# Credentials needed by the connections in this bundle:', ...credentialNotes]
+        : ['# No connections configured yet: add them in the console (they are synced live).']),
       '',
     ].join('\n');
 
@@ -833,7 +977,11 @@ export class ConnectionManager {
       '    command: ["python", "-m", "edge_gateway.collector", "--config", "/etc/edge-gateway/connections.json"]',
       '    volumes:',
       '      - ./connections.json:/etc/edge-gateway/connections.json:ro',
+      '      # Device certificates and keys (OPC UA x509-cert, MQTT private CA), read-only.',
+      '      - ./certs:/etc/edge-gateway/certs:ro',
       '      - edge_spool:/var/spool/edge-gateway',
+      '    # SIGTERM stops the polling loop after the current cycle; give it time before SIGKILL.',
+      '    stop_grace_period: 30s',
       '    security_opt:',
       '      - no-new-privileges:true',
       '    logging: *default-logging',
@@ -879,6 +1027,8 @@ export class ConnectionManager {
       '  echo "Set EDGE_GATEWAY_TOKEN in edge-gateway.env (API key with the edge scope) first." >&2',
       '  exit 1',
       'fi',
+      '# Device certificates and keys go here (mounted read-only into the gateway).',
+      'mkdir -p certs',
       '',
       '# Local Compose settings: generated once, never downloaded from the platform.',
       'if [ ! -f .env ]; then',

@@ -390,7 +390,14 @@
       "authUserPass": "Username / Password",
       "authBearer": "Bearer Token",
       "tagMappingTitle": "Common Telemetry Envelope Tag Mapping",
-      "tagEnvelope": "Envelope: metrics.{{metric}} ({{unit}}) × {{scale}}"
+      "tagEnvelope": "Envelope: metrics.{{metric}} ({{unit}}) × {{scale}}",
+      "tagEnvelopeField": "Envelope: {{field}} (from the value map)",
+      "tagSource": "Source address",
+      "tagTarget": "Target field",
+      "tagScale": "Scale factor",
+      "tagUnit": "Unit",
+      "tagValueMap": "Value map",
+      "tagValueMapHint": "Target state or error_code only. Pairs value=text separated by commas, ranges as low..high: 0=IDLE, 1=RUNNING, 2..9=FAULT. Empty state map: 0 IDLE, 1 RUNNING, 2 FAULT, 3 DEGRADED, 4 MAINTENANCE."
     },
     "installKit": {
       "heading": "On-Premise Company Network Install Kit (Generated from Active Connections)",
@@ -416,7 +423,7 @@
     "protocols": {
       "opcua": "OPC-UA (Siemens / Beckhoff / B&R)",
       "modbus-tcp": "Modbus TCP (Flow / Power Meters)",
-      "mqtt-sparkplug": "MQTT Sparkplug B (Broker OT)",
+      "mqtt-sparkplug": "MQTT, JSON payloads (OT broker)",
       "http-rest-meter": "HTTP/REST Smart Meter"
     },
     "addConnection": "Add Endpoint",

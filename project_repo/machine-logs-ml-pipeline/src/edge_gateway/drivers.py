@@ -41,6 +41,33 @@ from edge_gateway.logs import log_event
 # datetime here, and the collector stamps the event with it instead of the poll time.
 SOURCE_TIMESTAMP_KEY = "@source_timestamp"
 
+_ENV_SUFFIX_RE = re.compile(r"[^A-Za-z0-9]+")
+
+
+def connection_env_suffix(connection_id: str) -> str:
+    """Environment-variable suffix of a connection id: upper case, other characters as ``_``.
+
+    ``conn-plc-line01`` becomes ``CONN_PLC_LINE01``.
+    """
+    return _ENV_SUFFIX_RE.sub("_", connection_id).strip("_").upper()
+
+
+def connection_env(name: str, connection_id: str | None = None) -> str:
+    """Device setting ``name`` for one connection (stripped; ``""`` when unset).
+
+    ``<name>__<CONNECTION_ID_SUFFIX>`` (for example ``EDGE_OPCUA_USERNAME__CONN_PLC_LINE01``)
+    wins when set and not empty; otherwise the gateway-wide ``<name>`` applies. This lets one
+    gateway hold different credentials for each PLC, broker or meter.
+    """
+    if connection_id:
+        suffix = connection_env_suffix(connection_id)
+        if suffix:
+            override = os.getenv(f"{name}__{suffix}", "").strip()
+            if override:
+                return override
+    return os.getenv(name, "").strip()
+
+
 # Epoch values below this (2000-01-01) are counters or uninitialised clocks, not timestamps.
 _MIN_PLAUSIBLE_EPOCH_SEC = 946_684_800
 
@@ -374,8 +401,13 @@ def poll_opcua(
     auth_mode: str,
     tag_bindings: list[Any],
     timeout_sec: float = 2.5,
+    connection_id: str | None = None,
 ) -> dict[str, Any]:
-    """Poll OPC-UA server nodes with anonymous, username-password, or X.509 certificate auth."""
+    """Poll OPC-UA server nodes with anonymous, username-password, or X.509 certificate auth.
+
+    Credentials come from the ``EDGE_OPCUA_*`` variables, per connection when
+    ``<VAR>__<CONNECTION_ID>`` is set (see ``connection_env``).
+    """
     ClientCls: Any = None
     try:
         from asyncua.sync import Client as AsyncUaSyncClient  # type: ignore[import-not-found]
@@ -400,7 +432,7 @@ def poll_opcua(
     # The asyncua sync client owns a background thread + event loop from construction on;
     # only disconnect() stops it, so every path after this line must reach the finally.
     try:
-        pinned_cert = _configure_opcua_auth(client, auth_mode, url)
+        pinned_cert = _configure_opcua_auth(client, auth_mode, url, connection_id)
         try:
             client.connect()
         except Exception as exc:
@@ -436,7 +468,9 @@ def poll_opcua(
 _UNPINNED_WARNED: set[str] = set()
 
 
-def _configure_opcua_auth(client: Any, auth_mode: str, url: str) -> str | None:
+def _configure_opcua_auth(
+    client: Any, auth_mode: str, url: str, connection_id: str | None = None
+) -> str | None:
     """Apply the declared auth mode or fail closed: never fall back to anonymous/no security.
 
     Returns the pinned server certificate path when one is used.
@@ -448,27 +482,29 @@ def _configure_opcua_auth(client: Any, auth_mode: str, url: str) -> str | None:
     returns; that is refused unless ``EDGE_OPCUA_ALLOW_UNPINNED_SERVER_CERT=true``.
     ``anonymous`` and ``username-password`` use SecurityPolicy None: no secure channel, so the
     server identity cannot be verified in those modes.
+
+    Every variable can be set per connection as ``<VAR>__<CONNECTION_ID>`` (``connection_env``).
     """
     if auth_mode == "anonymous":
         return None
     if auth_mode == "username-password":
-        user = os.getenv("EDGE_OPCUA_USERNAME", "").strip()
+        user = connection_env("EDGE_OPCUA_USERNAME", connection_id)
         if not user:
             raise ValueError(
                 f"OPC UA {url}: auth_mode username-password requires EDGE_OPCUA_USERNAME"
             )
         client.set_user(user)
-        client.set_password(os.getenv("EDGE_OPCUA_PASSWORD", "").strip())
+        client.set_password(connection_env("EDGE_OPCUA_PASSWORD", connection_id))
         return None
     if auth_mode == "x509-cert":
-        cert_path = os.getenv("EDGE_OPCUA_CERT_PATH", "").strip()
-        key_path = os.getenv("EDGE_OPCUA_KEY_PATH", "").strip()
+        cert_path = connection_env("EDGE_OPCUA_CERT_PATH", connection_id)
+        key_path = connection_env("EDGE_OPCUA_KEY_PATH", connection_id)
         if not (cert_path and key_path):
             raise ValueError(
                 f"OPC UA {url}: auth_mode x509-cert requires EDGE_OPCUA_CERT_PATH and "
                 "EDGE_OPCUA_KEY_PATH"
             )
-        server_cert = os.getenv("EDGE_OPCUA_SERVER_CERT_PATH", "").strip()
+        server_cert = connection_env("EDGE_OPCUA_SERVER_CERT_PATH", connection_id)
         security = f"Basic256Sha256,SignAndEncrypt,{cert_path},{key_path}"
         if server_cert:
             if not os.path.isfile(server_cert):
@@ -478,7 +514,7 @@ def _configure_opcua_auth(client: Any, auth_mode: str, url: str) -> str | None:
             client.set_security_string(f"{security},{server_cert}")
             return server_cert
         allow_unpinned = (
-            os.getenv("EDGE_OPCUA_ALLOW_UNPINNED_SERVER_CERT", "").strip().lower() == "true"
+            connection_env("EDGE_OPCUA_ALLOW_UNPINNED_SERVER_CERT", connection_id).lower() == "true"
         )
         if not allow_unpinned:
             raise ValueError(
@@ -505,23 +541,27 @@ def poll_http_rest_meter(
     tag_bindings: list[Any],
     timeout_sec: float = 2.5,
     use_tls: bool | None = None,
+    connection_id: str | None = None,
 ) -> dict[str, Any]:
     """Poll HTTP/HTTPS smart meters with optional Bearer token auth & dot-path extraction.
 
     ``use_tls`` comes from the console connection; ``None`` (legacy configuration without the
-    field) keeps the previous rule: HTTPS only on port 443.
+    field) keeps the previous rule: HTTPS only on port 443. The token comes from
+    ``EDGE_HTTP_METER_TOKEN``, per connection when ``EDGE_HTTP_METER_TOKEN__<CONNECTION_ID>`` is
+    set (``connection_env``).
     """
     scheme = "https" if (use_tls if use_tls is not None else port == 443) else "http"
     suffix = endpoint_or_topic if endpoint_or_topic.startswith("/") else f"/{endpoint_or_topic}"
     url = f"{scheme}://{host}:{port}{suffix}"
     headers = {"Accept": "application/json"}
     if auth_mode == "bearer-token":
-        meter_token = os.getenv("EDGE_HTTP_METER_TOKEN", "").strip()
+        meter_token = connection_env("EDGE_HTTP_METER_TOKEN", connection_id)
         if meter_token:
             # Never leak the meter credential over clear-text HTTP unless explicitly accepted
             # (e.g. an isolated OT segment where the meter has no TLS).
             allow_plaintext = (
-                os.getenv("EDGE_HTTP_METER_ALLOW_PLAINTEXT_TOKEN", "").strip().lower() == "true"
+                connection_env("EDGE_HTTP_METER_ALLOW_PLAINTEXT_TOKEN", connection_id).lower()
+                == "true"
             )
             if scheme != "https" and not allow_plaintext:
                 raise ValueError(
@@ -606,10 +646,10 @@ class MqttSubscriptionBuffer:
             conn.port,
             conn.endpoint_or_topic,
             conn.auth_mode,
-            os.getenv("EDGE_MQTT_USERNAME", "").strip(),
-            os.getenv("EDGE_MQTT_PASSWORD", "").strip(),
-            os.getenv("EDGE_MQTT_TLS", "").strip().lower(),
-            os.getenv("EDGE_MQTT_CA_CERT", "").strip(),
+            connection_env("EDGE_MQTT_USERNAME", conn.id),
+            connection_env("EDGE_MQTT_PASSWORD", conn.id),
+            connection_env("EDGE_MQTT_TLS", conn.id).lower(),
+            connection_env("EDGE_MQTT_CA_CERT", conn.id),
         )
 
     def _record_drop(self, conn_id: str, topic: str, reason: str) -> None:
@@ -668,13 +708,13 @@ class MqttSubscriptionBuffer:
         client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
         try:
             if conn.auth_mode == "username-password":
-                user = os.getenv("EDGE_MQTT_USERNAME", "").strip()
+                user = connection_env("EDGE_MQTT_USERNAME", conn.id)
                 if not user:
                     raise ValueError("auth_mode username-password requires EDGE_MQTT_USERNAME")
-                client.username_pw_set(user, os.getenv("EDGE_MQTT_PASSWORD", "").strip())
+                client.username_pw_set(user, connection_env("EDGE_MQTT_PASSWORD", conn.id))
 
-            if conn.port == 8883 or os.getenv("EDGE_MQTT_TLS", "").lower() == "true":
-                ca_certs = os.getenv("EDGE_MQTT_CA_CERT", "").strip() or None
+            if conn.port == 8883 or connection_env("EDGE_MQTT_TLS", conn.id).lower() == "true":
+                ca_certs = connection_env("EDGE_MQTT_CA_CERT", conn.id) or None
                 client.tls_set(ca_certs=ca_certs, tls_version=ssl.PROTOCOL_TLS_CLIENT)
 
             topic = conn.endpoint_or_topic

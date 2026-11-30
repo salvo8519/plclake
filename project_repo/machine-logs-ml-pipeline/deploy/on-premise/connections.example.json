@@ -20,7 +20,9 @@
       "tag_bindings": [
         { "source_tag": "ns=3;s=\"DB_Telemetry\".\"TempC\"", "target_metric": "temp_c", "scale_factor": 1, "unit": "C" },
         { "source_tag": "ns=3;s=\"DB_Telemetry\".\"CycleMs\"", "target_metric": "cycle_ms", "scale_factor": 1, "unit": "ms" },
-        { "source_tag": "ns=3;s=\"DB_Telemetry\".\"Vibration\"", "target_metric": "vibration_mm_s", "scale_factor": 0.01, "unit": "mm/s" }
+        { "source_tag": "ns=3;s=\"DB_Telemetry\".\"Vibration\"", "target_metric": "vibration_mm_s", "scale_factor": 0.01, "unit": "mm/s" },
+        { "source_tag": "ns=3;s=\"DB_Telemetry\".\"State\"", "target_metric": "state", "scale_factor": 1, "unit": "", "value_map": { "0": "IDLE", "1": "RUNNING", "2": "FAULT", "3": "MAINTENANCE" } },
+        { "source_tag": "ns=3;s=\"DB_Telemetry\".\"AlarmCode\"", "target_metric": "error_code", "scale_factor": 1, "unit": "" }
       ]
     },
     {

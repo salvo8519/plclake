@@ -44,6 +44,105 @@ import {
   SlideOverDrawer,
   TablePagination,
 } from './ui';
+import { formatValueMap, parseValueMap, takesValueMap } from './tagValueMap';
+
+/**
+ * One tag binding in the connection drawer: source address, target field, scale and unit,
+ * plus the value map of the `state` and `error_code` targets (typed as text, parsed on change).
+ */
+function TagBindingEditor({
+  binding,
+  onChange,
+}: {
+  binding: TagBinding;
+  onChange: (patch: Partial<TagBinding>) => void;
+}) {
+  const { t } = useTranslation(['operations']);
+  const [valueMapText, setValueMapText] = useState(() => formatValueMap(binding.valueMap));
+  const isField = takesValueMap(binding.targetMetric);
+  const labelClass = 'block text-[10px] text-slate-500 mb-0.5';
+  const inputClass = `${ERP_INPUT_COMPACT_CLASS} font-mono text-[11px]`;
+  return (
+    <div className="p-2.5 bg-[#f8f9fb] border border-hairline rounded-[2px] text-xs font-mono space-y-1.5">
+      <div className="text-[10px] text-slate-500">
+        {isField
+          ? t('operations:connections.drawer.tagEnvelopeField', { field: binding.targetMetric.trim() })
+          : t('operations:connections.drawer.tagEnvelope', {
+              metric: binding.targetMetric,
+              unit: binding.unit,
+              scale: binding.scaleFactor,
+            })}
+      </div>
+      <label className="block">
+        <span className={labelClass}>{t('operations:connections.drawer.tagSource')}</span>
+        <input
+          type="text"
+          value={binding.sourceTag}
+          onChange={(e) => onChange({ sourceTag: e.target.value })}
+          className={inputClass}
+        />
+      </label>
+      <div className="grid grid-cols-3 gap-2">
+        <label className="block">
+          <span className={labelClass}>{t('operations:connections.drawer.tagTarget')}</span>
+          <input
+            type="text"
+            value={binding.targetMetric}
+            maxLength={48}
+            onChange={(e) =>
+              onChange({
+                targetMetric: e.target.value,
+                valueMap: takesValueMap(e.target.value) ? parseValueMap(valueMapText) : undefined,
+              })
+            }
+            className={inputClass}
+          />
+        </label>
+        <label className="block">
+          <span className={labelClass}>{t('operations:connections.drawer.tagScale')}</span>
+          <input
+            type="number"
+            step="any"
+            min={0}
+            value={binding.scaleFactor}
+            disabled={isField}
+            onChange={(e) => onChange({ scaleFactor: Number(e.target.value) })}
+            className={inputClass}
+          />
+        </label>
+        <label className="block">
+          <span className={labelClass}>{t('operations:connections.drawer.tagUnit')}</span>
+          <input
+            type="text"
+            value={binding.unit}
+            maxLength={16}
+            disabled={isField}
+            onChange={(e) => onChange({ unit: e.target.value })}
+            className={inputClass}
+          />
+        </label>
+      </div>
+      {isField ? (
+        <label className="block">
+          <span className={labelClass}>{t('operations:connections.drawer.tagValueMap')}</span>
+          <input
+            type="text"
+            value={valueMapText}
+            placeholder="0=IDLE, 1=RUNNING, 2=FAULT"
+            onChange={(e) => {
+              setValueMapText(e.target.value);
+              onChange({ valueMap: parseValueMap(e.target.value) });
+            }}
+            className={inputClass}
+          />
+          <span className="block mt-0.5 text-[10px] text-slate-500 font-sans">
+            {t('operations:connections.drawer.tagValueMapHint')}
+          </span>
+        </label>
+      ) : null}
+    </div>
+  );
+}
 
 interface ConnectionsSectionProps {
   plcCatalog: PlcCatalogListResponse | null;
@@ -59,29 +158,23 @@ function classifyConnectionStatus(conn: PlcConnection): Exclude<ConnectionStatus
   return 'idle';
 }
 
-const PROTOCOL_DEFAULTS: Record<
-  ConnectionProtocol,
-  { port: number; endpointExample: string; label: string }
-> = {
+const PROTOCOL_DEFAULTS: Record<ConnectionProtocol, { port: number; endpointExample: string }> = {
   opcua: {
     port: 4840,
     endpointExample: 'opc.tcp://192.168.10.11:4840/UA/MachineServer',
-    label: 'OPC-UA (Siemens / Beckhoff / B&R)',
   },
   'modbus-tcp': {
     port: 502,
     endpointExample: 'unit=1;hr=40001..40006',
-    label: 'Modbus TCP (Flow / Power Meters)',
   },
   'mqtt-sparkplug': {
     port: 8883,
-    endpointExample: 'spBv1.0/plant01/DDATA/line-01/M-01',
-    label: 'MQTT Sparkplug B (Broker OT)',
+    // JSON payloads only: the spBv1.0/ namespace carries protobuf, which is not decoded.
+    endpointExample: 'plant01/line-01/M-01/telemetry',
   },
   'http-rest-meter': {
     port: 8080,
     endpointExample: '/api/v1/telemetry',
-    label: 'HTTP/REST Smart Meter',
   },
 };
 
@@ -187,6 +280,22 @@ export function ConnectionsSection({ plcCatalog, onBatchDispatched }: Connection
   const [tagBindings, setTagBindings] = useState<TagBinding[]>(() =>
     buildDefaultTags('plc-controller', 'opcua')
   );
+  // Bumped whenever the binding list is replaced, so the rows (and their value map drafts)
+  // are rebuilt instead of keeping text typed for another list.
+  const [tagSession, setTagSession] = useState(0);
+  const resetTagBindings = (next: TagBinding[]) => {
+    setTagBindings(next);
+    setTagSession((n) => n + 1);
+  };
+  const updateTagBinding = (idx: number, patch: Partial<TagBinding>) => {
+    setTagBindings((current) => {
+      const next = [...current];
+      const merged: TagBinding = { ...next[idx], ...patch };
+      if (!takesValueMap(merged.targetMetric) || !merged.valueMap) delete merged.valueMap;
+      next[idx] = merged;
+      return next;
+    });
+  };
 
   const loadAll = useCallback(async () => {
     setIsLoading(true);
@@ -296,7 +405,7 @@ export function ConnectionsSection({ plcCatalog, onBatchDispatched }: Connection
     setUseTls(false);
     setPollIntervalSec(2);
     setAuthMode('x509-cert');
-    setTagBindings(buildDefaultTags('plc-controller', 'opcua'));
+    resetTagBindings(buildDefaultTags('plc-controller', 'opcua'));
     setShowEditor(true);
   };
 
@@ -314,7 +423,7 @@ export function ConnectionsSection({ plcCatalog, onBatchDispatched }: Connection
     setUseTls(conn.useTls);
     setPollIntervalSec(conn.pollIntervalSec);
     setAuthMode(conn.authMode);
-    setTagBindings(conn.tagBindings.map((b) => ({ ...b })));
+    resetTagBindings(conn.tagBindings.map((b) => ({ ...b, ...(b.valueMap ? { valueMap: { ...b.valueMap } } : {}) })));
     setShowEditor(true);
   };
 
@@ -324,7 +433,7 @@ export function ConnectionsSection({ plcCatalog, onBatchDispatched }: Connection
     setPort(PROTOCOL_DEFAULTS[nextProto].port);
     setEndpointOrTopic(PROTOCOL_DEFAULTS[nextProto].endpointExample);
     setUseTls(nextProto === 'http-rest-meter' && PROTOCOL_DEFAULTS[nextProto].port === 443);
-    setTagBindings(buildDefaultTags(machineType, nextProto, catalogProfile));
+    resetTagBindings(buildDefaultTags(machineType, nextProto, catalogProfile));
   };
 
   const handleMachineTypeChange = (nextType: string) => {
@@ -336,7 +445,7 @@ export function ConnectionsSection({ plcCatalog, onBatchDispatched }: Connection
       setPort(catalogProfile.defaultPort);
       setEndpointOrTopic(PROTOCOL_DEFAULTS[nextProto].endpointExample);
     }
-    setTagBindings(buildDefaultTags(nextType, nextProto, catalogProfile));
+    resetTagBindings(buildDefaultTags(nextType, nextProto, catalogProfile));
   };
 
   const handleSaveConnection = async (e: FormEvent) => {
@@ -1068,25 +1177,11 @@ export function ConnectionsSection({ plcCatalog, onBatchDispatched }: Connection
               </div>
               <div className="grid grid-cols-1 gap-2">
                 {tagBindings.map((binding, idx) => (
-                  <div key={idx} className="p-2.5 bg-[#f8f9fb] border border-hairline rounded-[2px] text-xs font-mono space-y-1">
-                    <div className="text-[10px] text-slate-500">
-                      {t('operations:connections.drawer.tagEnvelope', {
-                        metric: binding.targetMetric,
-                        unit: binding.unit,
-                        scale: binding.scaleFactor,
-                      })}
-                    </div>
-                    <input
-                      type="text"
-                      value={binding.sourceTag}
-                      onChange={(e) => {
-                        const next = [...tagBindings];
-                        next[idx] = { ...next[idx], sourceTag: e.target.value };
-                        setTagBindings(next);
-                      }}
-                      className={`${ERP_INPUT_COMPACT_CLASS} font-mono text-[11px]`}
-                    />
-                  </div>
+                  <TagBindingEditor
+                    key={`${tagSession}-${idx}`}
+                    binding={binding}
+                    onChange={(patch) => updateTagBinding(idx, patch)}
+                  />
                 ))}
               </div>
             </div>
