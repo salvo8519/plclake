@@ -1,13 +1,14 @@
 .PHONY: up down restart ps logs build-dataset test clean
 
+# Generates the missing secrets in .env, starts the stack and prepares the Garage cold tier.
 up:
-	docker compose up -d --build
+	scripts/dev-up.sh
 
 down:
 	docker compose down
 
 restart:
-	docker compose down && docker compose up -d --build
+	docker compose down && scripts/dev-up.sh
 
 ps:
 	docker compose ps

@@ -3,7 +3,8 @@
 #
 # - Creates deploy/on-premise/.env (next to the compose file, where Compose reads it) with
 #   generated secrets on first run; an existing .env is kept and validated.
-# - Builds and starts the stack, then bootstraps Garage (layout, access key, bucket), idempotently.
+# - Builds and starts the stack, then prepares Garage with scripts/garage-bootstrap.sh
+#   (layout, access key, buckets), idempotently.
 #
 # Optional environment for the first run: PLCLAKE_BIND_ADDR, GARAGE_CAPACITY (default 100G).
 set -euo pipefail
@@ -55,10 +56,9 @@ for key in POSTGRES_PASSWORD GRAFANA_PASSWORD GRAFANA_DB_PASSWORD GARAGE_RPC_SEC
       ;;
   esac
 done
-if ! [[ "$(env_value GARAGE_ACCESS_KEY)" =~ ^GK[0-9a-f]{24}$ ]] || ! [[ "$(env_value GARAGE_SECRET_KEY)" =~ ^[0-9a-f]{64}$ ]]; then
-  echo "ERROR: GARAGE_ACCESS_KEY must be GK + 24 hex chars and GARAGE_SECRET_KEY 64 hex chars (Garage key format)." >&2
-  exit 1
-fi
+
+BOOTSTRAP="$SCRIPT_DIR/../../scripts/garage-bootstrap.sh"
+"$BOOTSTRAP" --check "$ENV_FILE"
 
 "${COMPOSE[@]}" build
 
@@ -71,32 +71,12 @@ done
 
 "${COMPOSE[@]}" up -d
 
-echo "Waiting for Garage..."
-for _ in $(seq 1 30); do
-  if "${COMPOSE[@]}" exec -T garage-cold /garage status > /dev/null 2>&1; then break; fi
-  sleep 2
-done
-garage() { "${COMPOSE[@]}" exec -T garage-cold /garage "$@"; }
-
-# Single-node layout (only once: layout version 0 means "never applied").
-if garage layout show | grep -q "Current cluster layout version: 0"; then
-  NODE_ID="$(garage node id -q | cut -d@ -f1)"
-  garage layout assign -z dc1 -c "${GARAGE_CAPACITY:-100G}" "$NODE_ID"
-  garage layout apply --version 1
-fi
-
-BUCKET="$(env_value S3_COLD_BUCKET)"
-BUCKET="${BUCKET:-machine-ml-cold}"
-if ! garage key info plclake-dataset-builder > /dev/null 2>&1; then
-  garage key import --yes -n plclake-dataset-builder "$(env_value GARAGE_ACCESS_KEY)" "$(env_value GARAGE_SECRET_KEY)"
-fi
-if ! garage bucket info "$BUCKET" > /dev/null 2>&1; then
-  garage bucket create "$BUCKET"
-fi
-garage bucket allow --read --write --owner "$BUCKET" --key plclake-dataset-builder
+"$BOOTSTRAP" "$ENV_FILE" "${COMPOSE[@]}"
 
 "${COMPOSE[@]}" ps
 
+BUCKET="$(env_value S3_COLD_BUCKET)"
+BUCKET="${BUCKET:-machine-ml-cold}"
 BIND="$(env_value PLCLAKE_BIND_ADDR)"
 BIND="${BIND:-127.0.0.1}"
 echo "On-Premise stack started (credentials in $ENV_FILE):"

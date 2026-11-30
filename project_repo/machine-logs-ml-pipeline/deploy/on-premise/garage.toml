@@ -1,7 +1,8 @@
 # Garage v1.0 single-node configuration for the cold Parquet tier (garage-cold service).
 # No secrets in this file: the RPC secret and admin token come from the environment
 # (GARAGE_RPC_SECRET, GARAGE_ADMIN_TOKEN), set in deploy/on-premise/.env.
-# Layout, access key and bucket are created by install-onprem.sh (idempotent).
+# Layout, access key and buckets are created by scripts/garage-bootstrap.sh (idempotent), which
+# install-onprem.sh and scripts/dev-up.sh run.
 metadata_dir = "/var/lib/garage/meta"
 data_dir = "/var/lib/garage/data"
 db_engine = "sqlite"

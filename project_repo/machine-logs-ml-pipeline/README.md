@@ -9,22 +9,25 @@ Production-ready, Docker-reproducible industrial telemetry & ML feature store pi
 ## Quickstart
 
 ```bash
-# Optional: customize secrets & throughput for staging/production
-cp .env.example .env
-
 # 1. Run automated unit & integration tests inside Docker
 make test
 
-# 2. Start all 7 services (RustFS, PostgreSQL, Loki, Alloy, Grafana, Simulator, Dataset Builder Worker)
+# 2. Start the stack (scripts/dev-up.sh): creates .env from .env.example on the first run,
+#    generates the secrets left empty, starts the services and prepares the Garage cold tier
+#    (layout, access key, dataset and quarantine buckets)
 make up
 
 # 3. Trigger an immediate one-shot incremental dataset build
 make build-dataset
+
+# 4. Optional: check that uploads reach the cold tier
+PYTHONPATH=src python scripts/check_cold_tier.py
 ```
 
 ## Endpoints
 
-- **Grafana**: `http://localhost:3000` (`admin` / `admin`)
+- **Grafana**: `http://localhost:3000` (user and password: `GF_SECURITY_ADMIN_USER` and `GF_SECURITY_ADMIN_PASSWORD` in `.env`)
+- **Garage S3 (cold tier)**: `http://localhost:3900` (keys: `GARAGE_ACCESS_KEY` and `GARAGE_SECRET_KEY` in `.env`)
 - **RustFS Console**: `http://localhost:9001` (`rustfsadmin` / `rustfsadmin`)
 - **Loki API**: `http://localhost:3100/ready`
 - **Alloy UI**: `http://localhost:12345`
