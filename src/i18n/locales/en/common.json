@@ -133,6 +133,8 @@
       "wrong_password": "The current password is not correct.",
       "same_password": "Choose a password different from the current one.",
       "failed": "Unable to change the password."
-    }
+    },
+    "changedOk": "Your password has been changed. Your other sessions were ended.",
+    "mandatoryTitle": "Choose a new password"
   }
 }

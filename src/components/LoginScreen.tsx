@@ -9,6 +9,7 @@ import type {
 } from '../types/pipeline';
 import { ERP_INPUT_CLASS } from '../theme/tokens';
 import { apiFetch, setSessionApiKey } from '../utils/apiAuth';
+import { useIdleTimeout } from '../utils/idleTimeout';
 import { extractErrorMessage } from '../utils/formatters';
 import type { PublicSecurityPolicy } from '../config/securityPolicy';
 import { ChangePasswordForm } from './ChangePasswordForm';
@@ -55,6 +56,14 @@ export function LoginScreen({ authEnforced, policy, info, onAuthenticated }: Log
   useEffect(() => {
     if (authEnforced) setEmail((prev) => (prev === 'admin@plant.local' ? '' : prev));
   }, [authEnforced]);
+
+  const abandonPending = () => {
+    void apiFetch('/api/v1/auth/logout', { method: 'POST' }).catch(() => undefined);
+    setSessionApiKey(null);
+    setPending(null);
+  };
+  // The temporary session of a mandatory password change follows the same idle rule.
+  useIdleTimeout(policy.sessionIdleMinutes, pending !== null, abandonPending);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -119,7 +128,9 @@ export function LoginScreen({ authEnforced, policy, info, onAuthenticated }: Log
           <div className="px-6 py-5 border-b border-hairline bg-[#f8f9fa]">
             <div className="flex items-center gap-2 text-ink">
               <Lock className="w-4 h-4 text-accent-ink" />
-              <h1 className="text-base font-semibold">{t('auth.operatorSignIn')}</h1>
+              <h1 className="text-base font-semibold">
+                {pending ? t('password.mandatoryTitle') : t('auth.operatorSignIn')}
+              </h1>
             </div>
             <p className="text-xs text-slate-600 mt-1">
               {t('auth.operatorSignInDesc')}
@@ -132,11 +143,7 @@ export function LoginScreen({ authEnforced, policy, info, onAuthenticated }: Log
                 minLength={policy.passwordMinLength}
                 mandatory
                 onChanged={() => onAuthenticated(pending)}
-                onCancel={() => {
-                  void apiFetch('/api/v1/auth/logout', { method: 'POST' }).catch(() => undefined);
-                  setSessionApiKey(null);
-                  setPending(null);
-                }}
+                onCancel={abandonPending}
               />
             </div>
           ) : (

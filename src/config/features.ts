@@ -8,6 +8,10 @@ export const OPTIONAL_FEATURES = {
   simulation: 'simulation',
   /** Reading and clearing the Mailpit test mailbox (/alerts/mailpit/*). SMTP checks stay. */
   mailInbox: 'mail-inbox',
+  /** The interactive API reference (/api/v1/docs), which loads its viewer from a CDN. */
+  apiDocs: 'api-docs',
+  /** One-hour sandbox keys for trying the API from the reference (POST /tokens/sandbox). */
+  sandboxKeys: 'sandbox-keys',
 } as const;
 
 export type OptionalFeature = (typeof OPTIONAL_FEATURES)[keyof typeof OPTIONAL_FEATURES];

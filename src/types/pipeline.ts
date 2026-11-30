@@ -461,6 +461,8 @@ export interface SessionUserInfo {
   role: UserRole;
   authSource: 'session' | 'oidc-proxy';
   mustChangePassword?: boolean;
+  /** Personal keys created before this time are suspended (password reset by someone else). */
+  keysSuspendedBefore?: string;
 }
 
 export interface AuditLogEntry {

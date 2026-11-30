@@ -240,6 +240,7 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
   };
 
   const handleEndSessions = async (user: UserAccountPublic) => {
+    if (!window.confirm(t('administration:users.messages.confirmEndSessions', { email: user.email }))) return;
     setBanner(null);
     const resp = await apiFetch(`/api/v1/users/${encodeURIComponent(user.id)}/sessions/end`, { method: 'POST' });
     const payload = (await resp.json().catch(() => ({}))) as {
@@ -425,7 +426,8 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
                             label: t('administration:users.table.endSessions'),
                             icon: <LogOut className="w-3.5 h-3.5" />,
                             onClick: () => void handleEndSessions(u),
-                            disabled: !isAdminSession || !u.activeSessions,
+                            // Your own sessions end with Sign Out, not from here.
+                            disabled: !isAdminSession || !u.activeSessions || u.id === currentUser?.id,
                           },
                           {
                             id: 'toggle-status',

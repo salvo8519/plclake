@@ -818,11 +818,19 @@ export class DatabaseStore {
   /** Deletes audit entries older than `retentionDays` (0 keeps everything). Returns rows deleted. */
   async pruneAuditLog(retentionDays: number): Promise<number> {
     if (!this.isPostgresActive() || retentionDays <= 0) return 0;
-    const res = await this.pool!.query(
-      `DELETE FROM audit_log WHERE timestamp < NOW() - make_interval(days => $1)`,
-      [retentionDays]
-    );
-    return res?.rowCount ?? 0;
+    // In batches, so the first purge of a large table never holds one long transaction.
+    let deleted = 0;
+    for (;;) {
+      const res = await this.pool!.query(
+        `DELETE FROM audit_log WHERE id IN (
+           SELECT id FROM audit_log WHERE timestamp < NOW() - make_interval(days => $1) LIMIT 10000
+         )`,
+        [retentionDays]
+      );
+      const count = res?.rowCount ?? 0;
+      deleted += count;
+      if (count < 10000) return deleted;
+    }
   }
 
   /** Number of stored audit entries, or null without PostgreSQL. */

@@ -62,7 +62,8 @@
       "errSaveMatrixGeneric": "Unable to save role permissions",
       "matrixSavedOk": "Role permissions matrix saved. Navigation menus and access policies updated.",
       "errEndSessions": "Unable to end the sessions.",
-      "sessionsEndedOk": "Ended {{count}} session(s) of {{email}}."
+      "sessionsEndedOk": "Ended {{count}} session(s) of {{email}}.",
+      "confirmEndSessions": "End every console session of {{email}}? The user will have to sign in again."
     },
     "pagination": {
       "accounts": "accounts"

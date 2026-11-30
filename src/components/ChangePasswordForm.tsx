@@ -57,7 +57,14 @@ export function ChangePasswordForm({ minLength, mandatory = false, onChanged, on
     }
   };
 
-  const field = (id: string, label: string, value: string, onChange: (v: string) => void, autoComplete: string) => (
+  const field = (
+    id: string,
+    label: string,
+    value: string,
+    onChange: (v: string) => void,
+    autoComplete: string,
+    autoFocus = false
+  ) => (
     <div>
       <label htmlFor={id} className="block text-xs font-medium text-slate-700 mb-1">
         {label}
@@ -67,6 +74,8 @@ export function ChangePasswordForm({ minLength, mandatory = false, onChanged, on
         type="password"
         required
         autoComplete={autoComplete}
+        // biome-ignore lint/a11y/noAutofocus: the form opens on purpose to be filled in; focus belongs on its first field.
+        autoFocus={autoFocus}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         className={`${ERP_INPUT_CLASS} font-mono`}
@@ -87,7 +96,7 @@ export function ChangePasswordForm({ minLength, mandatory = false, onChanged, on
           {error}
         </div>
       )}
-      {field('pw-current', t('password.current'), current, setCurrent, 'current-password')}
+      {field('pw-current', t('password.current'), current, setCurrent, 'current-password', true)}
       {field('pw-new', t('password.new'), next, setNext, 'new-password')}
       {field('pw-confirm', t('password.confirm'), confirm, setConfirm, 'new-password')}
       <div className="flex gap-2">

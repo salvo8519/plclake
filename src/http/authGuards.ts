@@ -57,6 +57,20 @@ export interface AuthGuardDependencies {
  *   to a role: they are governed by their scope, and only the admin key reaches view-restricted
  *   data.
  */
+/**
+ * A password set by someone else (administrator, reset command, first start) gives access to
+ * nothing but its own replacement: sessions, personal API keys and sandbox keys of that account
+ * are refused with this answer until POST /auth/password succeeds.
+ */
+export function sendPasswordChangeRequired(res: Response, tier: string, requestId: string): void {
+  res.status(403).json({
+    error: 'Change your password before using the platform.',
+    code: 'password_change_required',
+    tier,
+    requestId,
+  });
+}
+
 export function createAuthGuards({ authAuditManager, connectionManager }: AuthGuardDependencies) {
   const resolveActor = (req: Request): {
     actor: string;
@@ -128,14 +142,7 @@ export function createAuthGuards({ authAuditManager, connectionManager }: AuthGu
         authAuditManager.resolveOidcProxyHeaders(req.headers);
       if (sessionUser) {
         if (sessionUser.mustChangePassword) {
-          // A password set by someone else gives access to nothing but its own replacement
-          // (POST /auth/password, outside this guard).
-          res.status(403).json({
-            error: 'Change your password before using the platform.',
-            code: 'password_change_required',
-            tier,
-            requestId,
-          });
+          sendPasswordChangeRequired(res, tier, requestId);
           return;
         }
         const granted = roleToApiScope(sessionUser.role);
@@ -179,6 +186,15 @@ export function createAuthGuards({ authAuditManager, connectionManager }: AuthGu
               ? 'API key owner account is disabled.'
               : 'Invalid API key.'
           );
+          return;
+        }
+
+        // After a password reset by someone else, the keys that existed before it stop working
+        // until the owner has chosen a new password (containment of a compromised account); a key
+        // an administrator issues afterwards, for example for an integration, works.
+        const suspendedBefore = resolved.ownerUser?.keysSuspendedBefore;
+        if (suspendedBefore && Date.parse(resolved.record.createdAt) <= Date.parse(suspendedBefore)) {
+          sendPasswordChangeRequired(res, tier, requestId);
           return;
         }
 

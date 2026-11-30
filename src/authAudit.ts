@@ -145,12 +145,16 @@ function dropForbiddenGrants(role: 'operator' | 'viewer', policy: RolePermission
 interface StoredUserAccount extends UserAccountPublic {
   passwordHash: string;
   passwordSalt: string;
+  /** When someone else last set this account's password (absent: never reset by others). */
+  passwordResetAt?: string;
 }
 
 interface ActiveSession {
   tokenHash: string;
   userId: string;
   expiresAtMs: number;
+  /** Last request made with the session: it expires after the idle timeout without use. */
+  lastSeenMs: number;
 }
 
 const MAX_LOCAL_AUDIT_ENTRIES = 2000;
@@ -500,7 +504,10 @@ export class AuthAuditManager {
     try {
       await atomicWriteJson(file, payload, true, mode);
     } catch (err) {
-      logger.warn('database', `Writing the local copy of ${key} failed`, {
+      // Without PostgreSQL the file is the only store: the change is lost at the next restart.
+      const isPrimary = !this.dbStore?.isPostgresActive();
+      if (isPrimary) metricsRegistry.recordPersistenceFailure(`${key}_file`);
+      logger[isPrimary ? 'error' : 'warn']('database', `Writing the local copy of ${key} failed`, {
         error: err instanceof Error ? err.message : String(err),
       });
     }
@@ -536,8 +543,13 @@ export class AuthAuditManager {
         this.auditPersistQueued = false;
         try {
           await atomicWriteJson(this.auditFile, this.auditLogs.slice(0, MAX_LOCAL_AUDIT_ENTRIES), false);
-        } catch {
-          // Non-fatal in ephemeral containers
+        } catch (err) {
+          // Without PostgreSQL this file is the audit log itself; with it, only a local copy.
+          const isPrimary = !this.dbStore?.isPostgresActive();
+          if (isPrimary) metricsRegistry.recordPersistenceFailure('audit_log_file');
+          logger[isPrimary ? 'error' : 'warn']('database', 'Writing the local audit file failed', {
+            error: err instanceof Error ? err.message : String(err),
+          });
         }
       } while (this.auditPersistQueued);
     };
@@ -702,8 +714,10 @@ export class AuthAuditManager {
       const salt = crypto.randomBytes(16).toString('hex');
       target.passwordSalt = salt;
       target.passwordHash = await hashPasswordScrypt(patch.password, salt);
-      // A password set by someone else (an administrator, the reset command) is temporary.
+      // A password set by someone else (an administrator, the reset command) is temporary, and
+      // the personal keys created before it are suspended until the owner chooses a new one.
       target.mustChangePassword = context?.actor !== target.email;
+      target.passwordResetAt = target.mustChangePassword ? new Date().toISOString() : undefined;
       // A password change invalidates every existing session of that account.
       this.revokeSessionsForUser(target.id);
     }
@@ -819,7 +833,7 @@ export class AuthAuditManager {
     const token = `sess_${crypto.randomBytes(24).toString('hex')}`;
     const tokenHash = sha256(token);
     const expiresAtMs = Date.now() + this.policy.sessionTtlHours * 60 * 60 * 1000;
-    this.sessions.set(tokenHash, { tokenHash, userId: user.id, expiresAtMs });
+    this.sessions.set(tokenHash, { tokenHash, userId: user.id, expiresAtMs, lastSeenMs: Date.now() });
 
     user.lastLoginAt = new Date().toISOString();
     await this.persistUsers();
@@ -846,7 +860,7 @@ export class AuthAuditManager {
   countActiveSessions(userId: string, nowMs = Date.now()): number {
     let count = 0;
     for (const sess of this.sessions.values()) {
-      if (sess.userId === userId && nowMs <= sess.expiresAtMs) count += 1;
+      if (sess.userId === userId && nowMs <= sess.expiresAtMs && !this.isSessionIdle(sess, nowMs)) count += 1;
     }
     return count;
   }
@@ -884,14 +898,23 @@ export class AuthAuditManager {
     currentPassword: string,
     newPassword: string,
     context: { requestId: string }
-  ): Promise<{ status: 'ok' } | { status: 'invalid_session' | 'wrong_password' | 'same_password' } | { status: 'weak'; error: string }> {
+  ): Promise<
+    | { status: 'ok' }
+    | { status: 'invalid_session' | 'wrong_password' | 'same_password' }
+    | { status: 'weak'; error: string }
+    | { status: 'throttled'; retryAfterSec: number }
+  > {
     if (!sessionToken.startsWith('sess_')) return { status: 'invalid_session' };
     const tokenHash = sha256(sessionToken);
     const session = this.resolveSessionToken(sessionToken);
     const target = session ? this.users.find((u) => u.id === session.id && u.active) : undefined;
     if (!target) return { status: 'invalid_session' };
+    // Guessing the current password from a stolen session costs the same as guessing it at login.
+    const retryAfterSec = this.loginThrottle.retryAfterSec(target.email);
+    if (retryAfterSec > 0) return { status: 'throttled', retryAfterSec };
     const currentHash = await hashPasswordScrypt(currentPassword, target.passwordSalt);
     if (!timingSafeStringEqual(currentHash, target.passwordHash)) {
+      this.loginThrottle.recordFailure(target.email);
       await this.recordAudit({
         actor: target.email,
         actorRole: target.role,
@@ -908,11 +931,13 @@ export class AuthAuditManager {
     } catch (err) {
       return { status: 'weak', error: err instanceof Error ? err.message : String(err) };
     }
+    this.loginThrottle.recordSuccess(target.email);
     if (newPassword === currentPassword) return { status: 'same_password' };
     const salt = crypto.randomBytes(16).toString('hex');
     target.passwordSalt = salt;
     target.passwordHash = await hashPasswordScrypt(newPassword, salt);
     target.mustChangePassword = false;
+    target.passwordResetAt = undefined;
     const ended = this.revokeSessionsForUser(target.id, tokenHash);
     await this.persistUsers();
     await this.recordAudit({
@@ -927,10 +952,20 @@ export class AuthAuditManager {
     return { status: 'ok' };
   }
 
-  /** Drops expired sessions so the in-memory map stays bounded by active sessions only. */
+  /**
+   * A session nobody has used for AUTH_SESSION_IDLE_MINUTES ends on the server too (a closed
+   * browser, a token copied elsewhere and left unused). The console signs out on its own after
+   * the same time without input, even while it keeps polling.
+   */
+  private isSessionIdle(sess: ActiveSession, nowMs: number): boolean {
+    const idleMinutes = this.policy.sessionIdleMinutes;
+    return idleMinutes > 0 && nowMs - sess.lastSeenMs > idleMinutes * 60_000;
+  }
+
+  /** Drops expired and idle sessions so the in-memory map stays bounded by active sessions only. */
   private pruneExpiredSessions(nowMs = Date.now()): void {
     for (const [key, sess] of this.sessions.entries()) {
-      if (nowMs > sess.expiresAtMs) this.sessions.delete(key);
+      if (nowMs > sess.expiresAtMs || this.isSessionIdle(sess, nowMs)) this.sessions.delete(key);
     }
   }
 
@@ -944,10 +979,12 @@ export class AuthAuditManager {
     const tokenHash = sha256(token);
     const sess = this.sessions.get(tokenHash);
     if (!sess) return null;
-    if (Date.now() > sess.expiresAtMs) {
+    const nowMs = Date.now();
+    if (nowMs > sess.expiresAtMs || this.isSessionIdle(sess, nowMs)) {
       this.sessions.delete(tokenHash);
       return null;
     }
+    sess.lastSeenMs = nowMs;
     const user = this.users.find((u) => u.id === sess.userId && u.active);
     if (!user) {
       this.sessions.delete(tokenHash);
@@ -1132,23 +1169,7 @@ export class AuthAuditManager {
   }
 
   private async loadApiTokens(): Promise<void> {
-    let loaded: StoredApiToken[] | null = null;
-    try {
-      if (this.dbStore?.isPostgresActive()) {
-        loaded = await this.dbStore.getState<StoredApiToken[]>('api_tokens');
-      }
-    } catch {
-      // Fallback to local file
-    }
-    if (!loaded) {
-      try {
-        const raw = await fs.readFile(this.apiTokensFile, 'utf-8');
-        const parsed = JSON.parse(raw) as StoredApiToken[];
-        if (Array.isArray(parsed)) loaded = parsed;
-      } catch {
-        // Fresh workspace
-      }
-    }
+    const loaded = await this.loadMirroredState<StoredApiToken[]>('api_tokens', this.apiTokensFile);
     if (!Array.isArray(loaded)) {
       this.apiTokens = [];
       return;
@@ -1173,19 +1194,8 @@ export class AuthAuditManager {
   }
 
   private async persistApiTokens(): Promise<void> {
-    const serialized = this.apiTokens.map(stripRuntimeToken);
-    try {
-      if (this.dbStore?.isPostgresActive()) {
-        await this.dbStore.saveState('api_tokens', serialized);
-      }
-    } catch {
-      // Mirror to local atomic file
-    }
-    try {
-      await atomicWriteJson(this.apiTokensFile, serialized, true, 0o600);
-    } catch {
-      // Non-fatal in ephemeral containers
-    }
+    // A lost revocation would bring a revoked key back at the next restart: failures are reported.
+    await this.persistMirroredState('api_tokens', this.apiTokensFile, this.apiTokens.map(stripRuntimeToken), 0o600);
   }
 
   listApiTokens(): {
@@ -1469,6 +1479,8 @@ export class AuthAuditManager {
         fullName: owner.fullName,
         role: owner.role,
         authSource: 'session',
+        mustChangePassword: owner.mustChangePassword === true,
+        keysSuspendedBefore: owner.mustChangePassword ? owner.passwordResetAt : undefined,
       },
     };
   }

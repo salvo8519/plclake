@@ -21,7 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { BrandMark, LanguageSwitcher } from './components/ui';
+import { BrandMark, LanguageSwitcher, StatusBanner } from './components/ui';
 import { WorkbenchSection } from './components/WorkbenchSection';
 import {
   APP_CHANNEL,
@@ -201,6 +201,7 @@ export default function App() {
   );
   const [showPasswordDrawer, setShowPasswordDrawer] = useState(false);
   const [signedOutForIdle, setSignedOutForIdle] = useState(false);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
   const [jobConfig, setJobConfig] = useState<JobConfig>(INITIAL_JOB_CONFIG);
   const [jobConfigUpdatedAt, setJobConfigUpdatedAt] = useState<string | null>(null);
@@ -576,6 +577,8 @@ export default function App() {
       // Ignore logout network error
     }
     setSessionApiKey(null);
+    setShowPasswordDrawer(false);
+    setInfoMsg(null);
     closeStream();
     const nextAuth = await refreshAuthState();
     if (nextAuth?.authEnforced) {
@@ -706,7 +709,8 @@ export default function App() {
         );
       })}
 
-      {/* Direct synchronized bilingual Scalar API Documentation link */}
+      {/* Direct synchronized bilingual Scalar API Documentation link (hidden when switched off) */}
+      {!securityPolicy.disabledFeatures.includes('api-docs') && (
       <div className={expanded ? 'pt-3 border-t border-chrome-border space-y-0.5' : 'pt-2.5 border-t border-chrome-border'}>
         {expanded && (
           <div className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.09em] text-[#7c90a6] whitespace-nowrap">
@@ -729,6 +733,7 @@ export default function App() {
           {expanded && <ExternalLink className="w-3 h-3 text-[#7c90a6] shrink-0" />}
         </a>
       </div>
+      )}
     </nav>
   );
 
@@ -968,6 +973,9 @@ export default function App() {
         </header>
 
         <main className="flex-1 min-w-0 p-4 sm:p-6 max-w-[1600px] w-full mx-auto">
+          {infoMsg && (
+            <StatusBanner kind="ok" message={infoMsg} onDismiss={() => setInfoMsg(null)} className="mb-4" />
+          )}
           {errorMsg && (
             <div className="mb-4 px-4 py-3 bg-red-50 border border-red-200 rounded-[2px] text-xs text-red-900 flex items-center justify-between gap-4">
               <span>{errorMsg}</span>
@@ -1110,6 +1118,7 @@ export default function App() {
             onChanged={() => {
               setShowPasswordDrawer(false);
               setErrorMsg(null);
+              setInfoMsg(t('password.changedOk'));
             }}
             onCancel={() => setShowPasswordDrawer(false)}
           />

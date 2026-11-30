@@ -133,6 +133,8 @@
       "wrong_password": "La password attuale non è corretta.",
       "same_password": "Scegli una password diversa da quella attuale.",
       "failed": "Impossibile cambiare la password."
-    }
+    },
+    "changedOk": "La password è stata cambiata. Le altre sessioni sono state chiuse.",
+    "mandatoryTitle": "Scegli una nuova password"
   }
 }

@@ -62,7 +62,8 @@
       "errSaveMatrixGeneric": "Impossibile salvare i permessi dei ruoli",
       "matrixSavedOk": "Matrice permessi salvata. Menu di navigazione e policy di accesso aggiornati.",
       "errEndSessions": "Impossibile chiudere le sessioni.",
-      "sessionsEndedOk": "Chiuse {{count}} sessioni di {{email}}."
+      "sessionsEndedOk": "Chiuse {{count}} sessioni di {{email}}.",
+      "confirmEndSessions": "Chiudere tutte le sessioni della console di {{email}}? L'utente dovrà accedere di nuovo."
     },
     "pagination": {
       "accounts": "account"

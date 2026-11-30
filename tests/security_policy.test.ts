@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../server.ts';
 import { DEFAULT_SECURITY_POLICY, resolveSecurityPolicy } from '../src/config/securityPolicy.ts';
 
@@ -171,6 +171,56 @@ describe('Sign-in and session controls', () => {
     expect((await login('newop@plant.local', 'Chosen-By-Me-2026')).body.user.mustChangePassword).toBe(false);
   });
 
+  it('refuses sandbox keys and personal keys of an account whose password must be changed', async () => {
+    const admin = bearer(adminToken);
+    const created = await request(app)
+      .post('/api/v1/users')
+      .set(admin)
+      .send({ email: 'temp-admin@plant.local', fullName: 'Temp Admin', role: 'admin', password: 'Temporary-Admin-2026' });
+    expect(created.status).toBe(201);
+    const userId = created.body.user.id as string;
+
+    // (a) The temporary password cannot be exchanged for a sandbox key.
+    const byPassword = await request(app)
+      .post('/api/v1/tokens/sandbox')
+      .send({ email: 'temp-admin@plant.local', password: 'Temporary-Admin-2026' });
+    expect(byPassword.status).toBe(403);
+    expect(byPassword.body.code).toBe('password_change_required');
+
+    // (b) Nor can a session that still has to change it.
+    const session = (await login('temp-admin@plant.local', 'Temporary-Admin-2026')).body.token as string;
+    const bySession = await request(app).post('/api/v1/tokens/sandbox').set(bearer(session)).send({ role: 'admin' });
+    expect(bySession.status).toBe(403);
+    expect(bySession.body.code).toBe('password_change_required');
+
+    // (c) After the change the account works, with a personal key too...
+    await request(app)
+      .post('/api/v1/auth/password')
+      .set(bearer(session))
+      .send({ currentPassword: 'Temporary-Admin-2026', newPassword: 'Chosen-Admin-2026!' });
+    const issued = await request(app)
+      .post('/api/v1/tokens')
+      .set(admin)
+      .send({ name: 'temp-admin-key', scopes: ['admin'], ownerUserId: userId });
+    expect(issued.status).toBe(201);
+    const pat = issued.body.token as string;
+    expect((await request(app).get('/api/v1/users').set(bearer(pat))).status).toBe(200);
+
+    // ...until another administrator resets the password: the key stops at once.
+    await request(app).patch(`/api/v1/users/${userId}`).set(admin).send({ password: 'Reset-By-Admin-2026' });
+    const afterReset = await request(app).get('/api/v1/users').set(bearer(pat));
+    expect(afterReset.status).toBe(403);
+    expect(afterReset.body.code).toBe('password_change_required');
+
+    // A key an administrator issues after the reset (for an integration) works.
+    const fresh = await request(app)
+      .post('/api/v1/tokens')
+      .set(admin)
+      .send({ name: 'temp-admin-key-2', scopes: ['read'], ownerUserId: userId });
+    expect(fresh.status).toBe(201);
+    expect((await request(app).get('/api/v1/catalog/machines').set(bearer(fresh.body.token))).status).toBe(200);
+  });
+
   it('lets an administrator end the sessions of a user and records it', async () => {
     const list = await request(app).get('/api/v1/users').set(bearer(adminToken));
     const target = (list.body.users as Array<{ id: string; email: string }>).find(
@@ -284,4 +334,73 @@ describe('Audit retention (CR 2.9)', () => {
     expect(metrics).toMatch(/telemetry_audit_log_entries\{[^}]*\} \d+/);
     await fs.rm(rootDir, { recursive: true, force: true });
   });
+});
+
+describe('Server-side idle expiry (CR 2.5)', () => {
+  it('ends a session left unused for longer than the idle timeout', async () => {
+    const { AuthAuditManager } = await import('../src/authAudit.ts');
+    const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'plclake-idle-'));
+    const policy = { ...resolveSecurityPolicy({ AUTH_SESSION_IDLE_MINUTES: '5' }).policy };
+    const manager = new AuthAuditManager(rootDir, undefined, policy);
+    await manager.init();
+    const result = await manager.authenticateLogin('admin@plant.local', 'AdminPlant2026!');
+    expect(result).not.toBeNull();
+    const token = result?.token ?? '';
+    const start = Date.now();
+    const spy = vi.spyOn(Date, 'now');
+    try {
+      spy.mockReturnValue(start + 4 * 60_000);
+      expect(manager.resolveSessionToken(token)).not.toBeNull(); // used: the idle clock restarts
+      spy.mockReturnValue(start + 8 * 60_000);
+      expect(manager.resolveSessionToken(token)).not.toBeNull();
+      spy.mockReturnValue(start + 14 * 60_000);
+      expect(manager.resolveSessionToken(token)).toBeNull();
+    } finally {
+      spy.mockRestore();
+      await manager.flush();
+      await fs.rm(rootDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('Guessing the current password (CR 1.11)', () => {
+  let tmpDir: string;
+  let app: Awaited<ReturnType<typeof createApp>>['app'];
+  let drainPendingWrites: () => Promise<void>;
+  let adminToken: string;
+  const login = (email: string, password: string) =>
+    request(app).post('/api/v1/auth/login').send({ email, password });
+  const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
+
+  beforeAll(async () => {
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'plclake-guess-'));
+    const created = await createApp({ rootDir: tmpDir, mountFrontend: false });
+    app = created.app;
+    drainPendingWrites = created.drainPendingWrites;
+    adminToken = (await login('admin@plant.local', 'AdminPlant2026!')).body.token;
+  });
+
+  afterAll(async () => {
+    await drainPendingWrites();
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+
+  it('slows down guessing of the current password from a session', async () => {
+    const created = await request(app)
+      .post('/api/v1/users')
+      .set(bearer(adminToken))
+      .send({ email: 'guess@plant.local', fullName: 'Guess', role: 'viewer', password: 'Guess-Initial-2026' });
+    expect(created.status).toBe(201);
+    const session = (await login('guess@plant.local', 'Guess-Initial-2026')).body.token as string;
+    const statuses: number[] = [];
+    for (let i = 0; i < 7; i += 1) {
+      const res = await request(app)
+        .post('/api/v1/auth/password')
+        .set(bearer(session))
+        .send({ currentPassword: `wrong-${i}`, newPassword: 'Whatever-Long-2026' });
+      statuses.push(res.status);
+    }
+    expect(statuses).toContain(429);
+  });
+
 });

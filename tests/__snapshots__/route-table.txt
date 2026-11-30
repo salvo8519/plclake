@@ -8,9 +8,11 @@ ROUTER /^\/?(?=\/|$)/i
   GET /readyz  [anonymous]
   GET /version  [anonymous]
   GET /metrics  [anonymous]
+USE feature(api-docs) /^\/api\/v1\/docs\/?(?=\/|$)/i
 USE <anonymous> /^\/api\/v1\/docs\/?(?=\/|$)/i
+USE feature(api-docs) /^\/api\/docs\/?(?=\/|$)/i
 USE <anonymous> /^\/api\/docs\/?(?=\/|$)/i
-GET /docs  [<anonymous>]
+GET /docs  [feature(api-docs) > <anonymous>]
 ROUTER /^\/api\/v1\/?(?=\/|$)/i
   USE anonymous /^\/?(?=\/|$)/i
   GET /openapi.json  [anonymous]
@@ -30,7 +32,7 @@ ROUTER /^\/api\/v1\/?(?=\/|$)/i
   POST /users/:id/sessions/end  [requireScope(admin, canManageUsers) > anonymous]
   GET /tokens  [requireScope(admin, canManageUsers) > anonymous]
   POST /tokens  [rateLimit(key-rotate) > requireScope(admin, canManageUsers) > anonymous]
-  POST /tokens/sandbox  [rateLimit(login) > anonymous]
+  POST /tokens/sandbox  [rateLimit(login) > feature(sandbox-keys) > anonymous]
   POST /tokens/:id/rotate  [rateLimit(key-rotate) > requireScope(admin, canManageUsers) > anonymous]
   DELETE /tokens/:id  [requireScope(admin, canManageUsers) > anonymous]
   GET /audit/logs  [requireScope(read, view:audit) > anonymous]

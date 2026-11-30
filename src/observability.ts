@@ -161,7 +161,7 @@ export class PlatformMetricsRegistry {
     }
 
     lines.push(
-      '# HELP telemetry_persistence_failures_total Durable writes that failed by store (audit_log, audit_retention, auth_users, role_permissions); the data may be missing from the database'
+      '# HELP telemetry_persistence_failures_total Durable writes that failed, by store (audit_log, audit_retention, auth_users, role_permissions, api_tokens; with a _file suffix for the local files that are the only store without PostgreSQL); the data may be lost'
     );
     lines.push('# TYPE telemetry_persistence_failures_total counter');
     for (const [store, count] of this.persistenceFailures) {
