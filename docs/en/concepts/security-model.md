@@ -88,7 +88,7 @@ refuses insecure settings instead of falling back to convenient defaults.
 | Rule | Behaviour in production |
 | --- | --- |
 | Authentication | Always required on the API. `API_ENFORCE_AUTH=false` and the console option for an unauthenticated trusted LAN have no effect; the option is shown locked. |
-| Administrator password | `AUTH_ADMIN_PASSWORD` of at least 12 characters is required; the platform does not start without it. It is applied only when the user list is empty. |
+| Administrator password | `AUTH_ADMIN_PASSWORD` creates the first administrator when the user list is empty, and is required then; once set it must have at least 12 characters, otherwise the platform does not start. After the first start it can be removed from the environment. |
 | Encryption key | `SECRETS_ENCRYPTION_KEY` is required. |
 | Demo accounts | Never created. |
 | Single sign-on headers | `TRUST_PROXY_AUTH_HEADERS=true` requires `TRUST_PROXY_AUTH_SECRET` (at least 32 characters); otherwise the platform does not start. |
@@ -174,8 +174,8 @@ the `read` and `edge` machine keys are refused. Passwords reset from the server 
 - Sessions and rate-limit counters are kept in the memory of one process: a restart signs
   everyone out, and the platform runs as a single replica
   ([ADR 0007](../project/adr/0007-single-replica-in-memory-sessions.md)).
-- By default the operator and viewer roles have the **Audit Log** view and therefore see user
-  e-mails and client addresses; remove the view from roles that must not see them.
+- By default the operator role has the **Audit Log** view and therefore sees user e-mails and
+  client addresses; viewers do not. Remove the view from operators if they must not see them.
 - Login sessions live in the server's memory, so a password reset from the server takes effect,
   and ends the open sessions, only when the server restarts.
 - PLCLake is not certified to IEC 62443 or to any other security standard. Network

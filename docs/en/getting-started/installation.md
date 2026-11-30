@@ -53,7 +53,7 @@ Prepare them first and keep them in a password manager.
 
 | Value | Evaluation stack | On-premise stack | Kubernetes Secret |
 | --- | --- | --- | --- |
-| `AUTH_ADMIN_PASSWORD`, at least 12 characters | Required | Required | Required |
+| `AUTH_ADMIN_PASSWORD`, at least 12 characters | Required | Required | Required for the first install |
 | `SECRETS_ENCRYPTION_KEY` | Required | Required | Required |
 | `POSTGRES_PASSWORD` | Required | Required | Part of `DATABASE_URL` |
 | `GRAFANA_ADMIN_PASSWORD` | Required | Only with the observability file | Not used |

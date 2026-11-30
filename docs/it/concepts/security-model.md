@@ -1,6 +1,6 @@
 ---
 source: concepts/security-model.md
-source_hash: "7593092e7812"
+source_hash: d9a2361e8fd1
 ---
 # Modello di sicurezza
 
@@ -98,7 +98,7 @@ comodo.
 | Regola | Comportamento in produzione |
 | --- | --- |
 | Autenticazione | Sempre obbligatoria sulle API. `API_ENFORCE_AUTH=false` e l'opzione della console per una LAN fidata senza autenticazione non hanno effetto; l'opzione appare bloccata. |
-| Password dell'amministratore | Serve `AUTH_ADMIN_PASSWORD` di almeno 12 caratteri; senza, la piattaforma non si avvia. Viene applicata solo quando l'elenco utenti è vuoto. |
+| Password dell'amministratore | `AUTH_ADMIN_PASSWORD` crea il primo amministratore quando l'elenco utenti è vuoto, e in quel caso è obbligatoria; se impostata deve avere almeno 12 caratteri, altrimenti la piattaforma non si avvia. Dopo il primo avvio si può togliere dall'ambiente. |
 | Chiave di cifratura | `SECRETS_ENCRYPTION_KEY` è obbligatoria. |
 | Account demo | Mai creati. |
 | Header di single sign-on | `TRUST_PROXY_AUTH_HEADERS=true` richiede `TRUST_PROXY_AUTH_SECRET` (almeno 32 caratteri); altrimenti la piattaforma non si avvia. |
@@ -189,9 +189,9 @@ l'attore `cli:admin-reset`.
 - Sessioni e contatori dei limiti di frequenza sono tenuti nella memoria di un solo processo:
   un riavvio disconnette tutti, e la piattaforma gira in una sola replica
   ([ADR 0007](https://salvo8519.github.io/plclake/project/adr/0007-single-replica-in-memory-sessions/)).
-- Per impostazione predefinita i ruoli operator e viewer hanno la vista **Registro Audit** e
-  vedono quindi e-mail degli utenti e indirizzi dei client; togliete la vista ai ruoli che non
-  devono vederli.
+- Per impostazione predefinita il ruolo operator ha la vista **Registro Audit** e vede quindi
+  e-mail degli utenti e indirizzi dei client; i viewer no. Togliete la vista agli operator se
+  non devono vederli.
 - Le sessioni di login vivono nella memoria del server, quindi una password reimpostata dal
   server ha effetto, e chiude le sessioni aperte, solo al riavvio del server.
 - PLCLake non è certificato secondo la IEC 62443 né secondo altre norme di sicurezza.

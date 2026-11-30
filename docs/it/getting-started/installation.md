@@ -1,6 +1,6 @@
 ---
 source: getting-started/installation.md
-source_hash: 99e6b046af1d
+source_hash: 711ec3770891
 ---
 # Installazione
 
@@ -58,7 +58,7 @@ impostati. Preparali prima e conservali in un gestore di password.
 
 | Valore | Stack di valutazione | Stack on-premise | Secret Kubernetes |
 | --- | --- | --- | --- |
-| `AUTH_ADMIN_PASSWORD`, almeno 12 caratteri | Obbligatorio | Obbligatorio | Obbligatorio |
+| `AUTH_ADMIN_PASSWORD`, almeno 12 caratteri | Obbligatorio | Obbligatorio | Obbligatorio alla prima installazione |
 | `SECRETS_ENCRYPTION_KEY` | Obbligatorio | Obbligatorio | Obbligatorio |
 | `POSTGRES_PASSWORD` | Obbligatorio | Obbligatorio | Parte di `DATABASE_URL` |
 | `GRAFANA_ADMIN_PASSWORD` | Obbligatorio | Solo con il file di osservabilità | Non usato |
