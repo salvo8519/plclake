@@ -44,6 +44,8 @@ flowchart LR
 6. **Consumers.** The console, Grafana, Power BI, the REST API and dataset exports all read the
    same rows.
 
+![Job Configuration view](../assets/screenshots/06-job-config-en.png)
+
 !!! note "Status"
     Raw readings are not stored in PostgreSQL: the server keeps the most recent ones in memory
     for the live view, and stores the aggregated windows. If you need every raw reading for

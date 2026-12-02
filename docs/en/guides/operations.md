@@ -34,6 +34,8 @@ field, for example `token.auth_denied`, `token.scope_denied`, `auth.login_thrott
 `token.issued`, `token.rotated`, `token.revoked`. The **Audit Log** view and
 `GET /api/v1/audit/logs` keep the actions of users and keys.
 
+![Searchable Audit Log view](../assets/screenshots/08-audit-log-en.png)
+
 On Kubernetes use `kubectl logs deployment/plclake`. Edge gateway logs are described in
 [Edge gateway](edge-gateway.md#logs).
 
@@ -64,6 +66,20 @@ shows the backlog except the missing data.
 On the on-premise stack the bundled Prometheus and Grafana are optional, see
 [Deploy on premise](deploy-on-premise.md#observability). On Kubernetes use the
 [ServiceMonitor](deploy-kubernetes.md#metrics-and-servicemonitor).
+
+## Alerts, channels and SMTP diagnostics
+
+Operators and maintenance teams configure notification channels (SMTP/Mailpit e-mail and
+HMAC-SHA256 signed HTTP webhooks), threshold alert rules and alert acknowledgements in
+**Notifications & Alerts**. Rules are evaluated automatically on every closed feature window.
+
+![Notifications, Alert Rules and Webhooks view](../assets/screenshots/10-notifications-alerts-en.png)
+
+Before connecting a production mail relay, use the **SMTP Diagnostics** tab to verify the live
+TCP/STARTTLS/AUTH handshake, send a custom test message and inspect Mailpit queue status and
+captured e-mails directly inside the console.
+
+![SMTP Handshake and Mailpit Diagnostics view](../assets/screenshots/12-smtp-diagnostics-en.png)
 
 ## Backup
 

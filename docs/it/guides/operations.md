@@ -1,6 +1,6 @@
 ---
 source: guides/operations.md
-source_hash: 0f3e5426ec1f
+source_hash: aaeb2d3f0e5e
 ---
 # Gestione operativa
 
@@ -39,6 +39,8 @@ hanno un campo `event`, per esempio `token.auth_denied`, `token.scope_denied`,
 `auth.login_throttled`, `token.issued`, `token.rotated`, `token.revoked`. La vista **Registro
 Audit** e `GET /api/v1/audit/logs` conservano le azioni di utenti e chiavi.
 
+![Vista Registro Audit ricercabile](../assets/screenshots/08-audit-log-it.png)
+
 Su Kubernetes usa `kubectl logs deployment/plclake`. I log dell'edge gateway sono descritti in
 [Edge gateway](edge-gateway.md#log).
 
@@ -69,6 +71,20 @@ dal lato piattaforma l'arretrato si nota solo dai dati mancanti.
 Sullo stack on-premise Prometheus e Grafana inclusi sono opzionali, vedi
 [Installazione on-premise](deploy-on-premise.md#osservabilita). Su Kubernetes usa il
 [ServiceMonitor](deploy-kubernetes.md#metriche-e-servicemonitor).
+
+## Alert, canali di notifica e diagnostica SMTP
+
+Operatori e manutenzione configurano i canali di notifica (e-mail SMTP/Mailpit e webhook HTTP
+firmati HMAC-SHA256), le regole di soglia e le prese in carico (Ack) nella sezione **Notifiche &
+Alert**. Le regole vengono valutate automaticamente a ogni finestra di feature chiusa.
+
+![Vista Notifiche, Regole di Allerta e Webhook](../assets/screenshots/10-notifications-alerts-it.png)
+
+Prima di collegare un relay di posta di produzione, usa la scheda **Diagnostica SMTP** per
+verificare in tempo reale l'handshake TCP/STARTTLS/AUTH, inviare un'e-mail di test e ispezionare
+coda e messaggi catturati da Mailpit direttamente nella console.
+
+![Vista Diagnostica SMTP e Mailpit](../assets/screenshots/12-smtp-diagnostics-it.png)
 
 ## Backup
 

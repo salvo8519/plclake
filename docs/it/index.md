@@ -3,7 +3,7 @@ hide:
   - navigation
   - toc
 source: index.md
-source_hash: ae543c9360ad
+source_hash: 85e9a9791a0b
 ---
 <div class="pl-hero" markdown>
 
@@ -31,6 +31,10 @@ persone e agli strumenti che ne hanno bisogno.
     repliche è il punto aperto della
     [roadmap](https://salvo8519.github.io/plclake/project/roadmap/). PLCLake legge i dati e
     non comanda mai una macchina: vedi le [avvertenze](disclaimer.md).
+
+## Anteprima live della piattaforma
+
+![Console streaming telemetrico live PLCLake](assets/screenshots/00-live-stream-demo-it.gif)
 
 <div class="grid cards pl-features" markdown>
 
@@ -93,14 +97,27 @@ persone e agli strumenti che ne hanno bisogno.
 
 </div>
 
+## Moduli del prodotto in sintesi
+
+PLCLake organizza la console web in quattro aree funzionali, così che team tecnici e di business
+lavorino sulla stessa fonte dati:
+
+| Area | Moduli della console | Ruolo funzionale | Guida |
+| --- | --- | --- | --- |
+| Operazioni | **Simulazione Live**, **Valutazione Flotta**, **Connessioni Impianto** | Monitoraggio live e Salute Pipeline, KPI OEE ed energia per macchina, configurazione endpoint OT | [Avvio rapido](getting-started/quickstart.md), [Connessioni di impianto](guides/plant-connections.md) |
+| Configurazione | **Catalogo PLC**, **Configurazione Job**, **Notifiche & Alert** | Contratti dati delle macchine, finestre temporali e soglie, canali SMTP/webhook e diagnostica Mailpit | [Catalogo PLC](data/catalog.md), [Panoramica dei dati](data/overview.md), [Gestione operativa](guides/operations.md) |
+| Amministrazione | **Utenti**, **Ruoli e Permessi**, **Token API**, **Registro Audit** | Ciclo di vita account e sessioni, matrice RBAC applicata dal server, rotazione chiavi e tracciabilità | [Chiavi API e utenti](guides/api-keys-and-users.md), [Modello di sicurezza](concepts/security-model.md) |
+| API e BI | **Documentazione API (Scalar)**, viste PostgreSQL, Grafana e Power BI | Contratto OpenAPI 3.1 da 64 operazioni, estrazione CSV/JSON, dashboard pronte e cold storage Parquet | [Riferimento API](reference/api.md), [Grafana e Power BI](data/bi-grafana-power-bi.md) |
+
 ## A chi si rivolge
 
 | Chi siete | Cosa ottenete | Da dove partire |
 | --- | --- | --- |
-| Responsabile di produzione o IT | Un quadro chiaro di cosa raccoglie PLCLake, dove gira, quanto costa gestirlo e quali sono i suoi limiti | [Architettura](concepts/architecture.md), [archivio hot e cold](concepts/hot-cold-storage.md), [modello di sicurezza](concepts/security-model.md) |
+| CTO o direttore tecnico | Compromessi architetturali espliciti, sicurezza fail-closed, supply chain firmata e zero lock-in proprietario | [Architettura](concepts/architecture.md), [ADR](https://salvo8519.github.io/plclake/project/adr/), [modello di sicurezza](concepts/security-model.md), [verifica release](guides/verify-release.md) |
+| Business o solution architect | Confini chiari tra raccolta OT, governance del catalogo, viste SQL/BI e archivio storico Parquet | [Panoramica dei dati](data/overview.md), [archivio hot e cold](concepts/hot-cold-storage.md), [Grafana e Power BI](data/bi-grafana-power-bi.md) |
 | Installatore o system integrator | Requisiti, installazione on-premise o su Kubernetes, configurazione dell'edge gateway, backup, aggiornamento e risoluzione dei problemi | [Installazione](getting-started/installation.md), [installazione on-premise](guides/deploy-on-premise.md), [edge gateway](guides/edge-gateway.md) |
 | Amministratore o operatore | Utenti e ruoli, connessioni di impianto, alert, catalogo e console live | [Avvio rapido](getting-started/quickstart.md), [chiavi API e utenti](guides/api-keys-and-users.md), [connessioni di impianto](guides/plant-connections.md) |
-| Analista o tecnico BI | Dove sono i dati, come estrarli, incrociarli con altre fonti e usarli in Grafana, Power BI o nei dataset | [Panoramica dei dati](data/overview.md), [estrazione](data/extraction.md), [Grafana e Power BI](data/bi-grafana-power-bi.md) |
+| Analista o tecnico BI | Dove sono i dati, come estrarli, incrociarli con altre fonti e usarli in Grafana, Power BI o nei dataset | [Panoramica dei dati](data/overview.md), [estrazione](data/extraction.md), [dataset](data/datasets.md) |
 
 ## Cosa si ottiene dal primo giorno
 

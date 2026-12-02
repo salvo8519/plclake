@@ -1,6 +1,6 @@
 ---
 source: data/overview.md
-source_hash: 31933a07c052
+source_hash: 010e1b37ac41
 ---
 # Come scorrono i dati in PLCLake
 
@@ -49,6 +49,8 @@ flowchart LR
    nello [schema del dataset](../reference/dataset-schema.md).
 6. **Utilizzatori.** Console, Grafana, Power BI, API REST ed esportazioni di dataset leggono
    tutti le stesse righe.
+
+![Vista Configurazione Job](../assets/screenshots/06-job-config-it.png)
 
 !!! note "Stato"
     Le letture grezze non vengono salvate in PostgreSQL: il server tiene in memoria le più

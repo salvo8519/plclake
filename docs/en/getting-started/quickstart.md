@@ -73,11 +73,17 @@ PLC catalog, so you can see every screen without hardware.
 
 The **Full Log Buffer** tab shows each reading as it arrives, **Feature Windows** the
 aggregated time windows (5 minutes by default, set in **Job Configuration**) and
-**Quarantine Sink** the readings that failed validation. **Fleet Evaluation** summarises
-availability, faults and consumption per machine.
+**Quarantine Sink** the readings that failed validation.
 
-Simulated machines are stored in the same tables as real ones. Use the simulator only on an
-evaluation installation.
+![Live Simulation console](../assets/screenshots/01-live-console-en.png)
+
+**Fleet Evaluation** summarises availability, faults, thermal peaks and consumption per machine
+across lines and domains, with one-click CSV export for operational reporting.
+
+![Fleet Evaluation view](../assets/screenshots/09-fleet-evaluation-en.png)
+
+Simulated machines are stored in the same tables as real ones (flagged with `is_simulated = true`
+so production SQL views leave them out). Use the simulator only on an evaluation installation.
 
 ## See the data in Grafana
 

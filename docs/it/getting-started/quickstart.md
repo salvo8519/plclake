@@ -1,6 +1,6 @@
 ---
 source: getting-started/quickstart.md
-source_hash: c4b77094e6a2
+source_hash: d69349151b54
 ---
 # Avvio rapido
 
@@ -80,9 +80,17 @@ del catalogo PLC, così puoi vedere ogni schermata senza hardware.
 La scheda **Buffer Log Completo** mostra ogni lettura appena arriva, **Finestre di feature** le
 finestre temporali aggregate (5 minuti per impostazione predefinita, si cambiano in
 **Configurazione Job**) e **Coda Quarantena** le letture che non hanno superato la
-validazione. **Valutazione Flotta** riassume disponibilità, guasti e consumi per macchina.
+validazione.
 
-Le macchine simulate finiscono nelle stesse tabelle di quelle reali. Usa il simulatore solo su
+![Console Simulazione Live](../assets/screenshots/01-live-console-it.png)
+
+**Valutazione Flotta** riassume disponibilità, guasti, picchi termici e consumi per macchina su
+tutte le linee e i domini, con esportazione CSV in un clic per la reportistica operativa.
+
+![Vista Valutazione Flotta](../assets/screenshots/09-fleet-evaluation-it.png)
+
+Le macchine simulate finiscono nelle stesse tabelle di quelle reali (contrassegnate con
+`is_simulated = true` così le viste SQL di produzione le escludono). Usa il simulatore solo su
 un'installazione di valutazione.
 
 ## Vedere i dati in Grafana

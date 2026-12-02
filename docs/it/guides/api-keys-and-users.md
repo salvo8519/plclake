@@ -1,6 +1,6 @@
 ---
 source: guides/api-keys-and-users.md
-source_hash: b0c61979ac82
+source_hash: 46bebd3febd9
 ---
 # Chiavi API e utenti
 
@@ -24,6 +24,8 @@ viene creato in automatico; fuori dalla produzione `AUTH_SEED_DEMO_USERS=true` a
 operatore e un viewer dimostrativi.
 
 Gli amministratori gestiscono gli account in **Utenti**:
+
+![Vista Utenti e sessioni attive](../assets/screenshots/11-users-sessions-it.png)
 
 - le password hanno almeno 12 caratteri, per ogni account (`AUTH_PASSWORD_MIN_LENGTH` può alzare
   il minimo);
@@ -50,6 +52,8 @@ uso (`AUTH_SESSION_IDLE_MINUTES`). La pagina di accesso può mostrare l'avviso d
 (`AUTH_LOGIN_NOTICE`).
 
 ## Permessi applicati dal server
+
+![Matrice RBAC Ruoli e Permessi](../assets/screenshots/03-rbac-roles-it.png)
 
 Ogni operazione dell'API richiede uno scope (`read`, `edge` o `admin`). Gran parte delle
 operazioni `admin` richiede anche uno dei quattro permessi della matrice dei ruoli:

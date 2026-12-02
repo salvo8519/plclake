@@ -20,6 +20,8 @@ automatically; outside production `AUTH_SEED_DEMO_USERS=true` adds a demo operat
 
 Administrators manage accounts in **Users**:
 
+![Users and active sessions view](../assets/screenshots/11-users-sessions-en.png)
+
 - passwords have at least 12 characters, for every account (`AUTH_PASSWORD_MIN_LENGTH` can raise
   the minimum);
 - a password set or reset by an administrator is temporary: the user must choose a new one at
@@ -45,6 +47,8 @@ use (`AUTH_SESSION_IDLE_MINUTES`). The sign-in page can show the plant's notice
 (`AUTH_LOGIN_NOTICE`).
 
 ## Permissions enforced by the server
+
+![Roles and Permissions RBAC matrix](../assets/screenshots/03-rbac-roles-en.png)
 
 Each API operation requires a scope (`read`, `edge` or `admin`). Most `admin` operations also
 require one of four permissions of the role matrix:

@@ -30,6 +30,10 @@ tools that need it.
     open item of the [roadmap](project/roadmap.md). PLCLake reads data and never commands a
     machine: see the [disclaimer](disclaimer.md).
 
+## Live platform preview
+
+![PLCLake live telemetry streaming console](assets/screenshots/00-live-stream-demo-en.gif)
+
 <div class="grid cards pl-features" markdown>
 
 -   __One gateway for the plant network__
@@ -89,14 +93,27 @@ tools that need it.
 
 </div>
 
+## Product modules at a glance
+
+PLCLake is organised into four functional areas in the web console so technical and non-technical
+teams share the same source of truth:
+
+| Area | Console modules | Functional role | Guide |
+| --- | --- | --- | --- |
+| Operations | **Live Simulation**, **Fleet Evaluation**, **Plant Connections** | Real-time telemetry & Pipeline Health monitoring, per-machine OEE/energy KPIs, and OT protocol endpoint setup | [Quick start](getting-started/quickstart.md), [Plant connections](guides/plant-connections.md) |
+| Configuration | **PLC Catalog**, **Job Configuration**, **Notifications & Alerts** | Machine data contracts, aggregation windows and anomaly thresholds, SMTP/webhook alerting, and Mailpit diagnostics | [PLC catalog](data/catalog.md), [Data overview](data/overview.md), [Operations](guides/operations.md) |
+| Administration | **Users**, **Roles & Permissions**, **API Tokens**, **Audit Log** | Account and session lifecycle, server-enforced RBAC matrix, scoped key rotation, and searchable compliance trail | [API keys and users](guides/api-keys-and-users.md), [Security model](concepts/security-model.md) |
+| API & BI | **API Docs (Scalar)**, PostgreSQL views, Grafana & Power BI | 64-operation OpenAPI 3.1 contract, CSV/JSON extraction, starter dashboards, and optional Parquet cold storage | [API reference](reference/api.md), [Grafana and Power BI](data/bi-grafana-power-bi.md) |
+
 ## Who it is for
 
 | You are | You get | Start with |
 | --- | --- | --- |
-| Production or IT manager | A clear picture of what PLCLake collects, where it runs, what it costs to operate and where its limits are | [Architecture](concepts/architecture.md), [hot and cold storage](concepts/hot-cold-storage.md), [security model](concepts/security-model.md) |
+| CTO or technical director | Explicit architecture trade-offs, fail-closed security baseline, signed supply chain and zero vendor lock-in | [Architecture](concepts/architecture.md), [ADRs](project/adr/index.md), [security model](concepts/security-model.md), [verify release](guides/verify-release.md) |
+| Business or solution architect | Clear boundaries between OT collection, catalog governance, SQL/BI views and optional cold Parquet storage | [Data overview](data/overview.md), [hot and cold storage](concepts/hot-cold-storage.md), [Grafana and Power BI](data/bi-grafana-power-bi.md) |
 | Installer or system integrator | Requirements, installation on-premise or on Kubernetes, edge gateway set-up, backup, upgrade and troubleshooting | [Installation](getting-started/installation.md), [on-premise deployment](guides/deploy-on-premise.md), [edge gateway](guides/edge-gateway.md) |
 | Administrator or operator | Users and roles, plant connections, alerts, the catalog and the live console | [Quick start](getting-started/quickstart.md), [API keys and users](guides/api-keys-and-users.md), [plant connections](guides/plant-connections.md) |
-| Analyst or BI technician | Where the data lives, how to extract it, join it with other sources and use it in Grafana, Power BI or datasets | [Data overview](data/overview.md), [extraction](data/extraction.md), [Grafana and Power BI](data/bi-grafana-power-bi.md) |
+| Analyst or BI technician | Where the data lives, how to extract it, join it with other sources and use it in Grafana, Power BI or datasets | [Data overview](data/overview.md), [extraction](data/extraction.md), [datasets](data/datasets.md) |
 
 ## What you get on day one
 
