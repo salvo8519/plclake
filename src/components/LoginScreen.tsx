@@ -1,19 +1,19 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Eye, EyeOff, KeyRound, Lock } from 'lucide-react';
+import { Eye, EyeOff, Moon, Sun } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { APP_NAME, APP_VERSION_TAG } from '../config/appMeta';
+import type { PublicSecurityPolicy } from '../config/securityPolicy';
+import { setAppLanguage } from '../i18n';
+import { normalizeLanguage, SUPPORTED_LANGUAGES } from '../i18n/types';
 import type {
   RolePermissionPolicy,
   SessionUserInfo,
   UserAccountPublic,
 } from '../types/pipeline';
-import { ERP_INPUT_CLASS } from '../theme/tokens';
 import { apiFetch, getSessionApiKey, setSessionApiKey } from '../utils/apiAuth';
-import { useIdleTimeout } from '../utils/idleTimeout';
 import { extractErrorMessage } from '../utils/formatters';
-import type { PublicSecurityPolicy } from '../config/securityPolicy';
+import { useIdleTimeout } from '../utils/idleTimeout';
 import { ChangePasswordForm } from './ChangePasswordForm';
-import { BrandMark, Button, LanguageSwitcher } from './ui';
 
 interface LoginScreenProps {
   authEnforced: boolean;
@@ -24,17 +24,22 @@ interface LoginScreenProps {
     user: SessionUserInfo;
     permissions: RolePermissionPolicy;
   }) => void;
-  /** Present when a user is already signed in (Switch User): returns to the console unchanged. */
+  /** Present when returning to the console is allowed (Switch User or unauthenticated local dev). */
   onCancel?: () => void;
 }
 
-// Built-in role accounts for local quick-fill. Passwords are never shipped in the bundle:
-// they come from the server environment (or are generated and printed at first boot).
-const DEMO_ACCOUNTS = [
-  { role: 'admin' as const, email: 'admin@plant.local' },
-  { role: 'operator' as const, email: 'operator@plant.local' },
-  { role: 'viewer' as const, email: 'controller@plant.local' },
-] as const;
+type LoginTheme = 'dark' | 'light';
+const LOGIN_THEME_STORAGE_KEY = 'plclake.loginTheme';
+
+function readStoredTheme(): LoginTheme {
+  try {
+    const saved = window.localStorage.getItem(LOGIN_THEME_STORAGE_KEY);
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch {
+    // Ignore storage access failures in restricted contexts
+  }
+  return 'dark';
+}
 
 // Minimal permissions if the server does not send them: nothing beyond the workbench.
 const FALLBACK_PERMISSIONS: RolePermissionPolicy = {
@@ -46,8 +51,10 @@ const FALLBACK_PERMISSIONS: RolePermissionPolicy = {
 };
 
 export function LoginScreen({ authEnforced, policy, info, onAuthenticated, onCancel }: LoginScreenProps) {
-  const { t } = useTranslation('common');
-  // The default admin login is suggested only on a local, unauthenticated setup.
+  const { i18n, t } = useTranslation('common');
+  const activeLang = normalizeLanguage(i18n.resolvedLanguage ?? i18n.language);
+  const [theme, setTheme] = useState<LoginTheme>(readStoredTheme);
+  // Suggest the default admin email only on a local, unauthenticated setup.
   const [email, setEmail] = useState(authEnforced ? '' : 'admin@plant.local');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -60,11 +67,24 @@ export function LoginScreen({ authEnforced, policy, info, onAuthenticated, onCan
     if (authEnforced) setEmail((prev) => (prev === 'admin@plant.local' ? '' : prev));
   }, [authEnforced]);
 
+  const toggleTheme = () => {
+    setTheme((prev) => {
+      const next: LoginTheme = prev === 'dark' ? 'light' : 'dark';
+      try {
+        window.localStorage.setItem(LOGIN_THEME_STORAGE_KEY, next);
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
+
   const abandonPending = () => {
     void apiFetch('/api/v1/auth/logout', { method: 'POST' }).catch(() => undefined);
     setSessionApiKey(null);
     setPending(null);
   };
+
   // The temporary session of a mandatory password change follows the same idle rule.
   useIdleTimeout(policy.sessionIdleMinutes, pending !== null, () => {
     abandonPending();
@@ -130,172 +150,233 @@ export function LoginScreen({ authEnforced, policy, info, onAuthenticated, onCan
     }
   };
 
+  const isDark = theme === 'dark';
+
+  const inputClass =
+    'w-full h-11 px-3.5 text-[13.5px] font-mono rounded-xl border transition-colors duration-150 ' +
+    'bg-[#f8fafc] border-[#cbd5e1] text-ink placeholder:text-slate-400 ' +
+    'focus:outline-none focus:bg-white focus:border-brand focus:ring-2 focus:ring-brand/15 ' +
+    'dark:bg-[#0B1622] dark:border-[#243A52] dark:text-slate-100 dark:placeholder:text-slate-500 ' +
+    'dark:focus:bg-[#09131D] dark:focus:border-[#C88A1E] dark:focus:ring-[#C88A1E]/25';
+
   return (
-    <div className="min-h-screen bg-canvas flex flex-col justify-between">
-      <header className="h-14 bg-chrome border-b-2 border-accent px-6 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2.5 text-white min-w-0">
-          <BrandMark size="md" showWordmark />
-          <span className="text-xs text-slate-400 hidden sm:inline truncate">
-            · {t('app.brandTagline')}
+    <div
+      className={`${isDark ? 'dark login-bg-dark' : 'login-bg-light'} min-h-screen flex flex-col transition-colors duration-200`}
+    >
+      {/* Single top-right Dark / Light theme switch (non-overlapping on mobile & desktop) */}
+      <div className="w-full flex justify-end px-4 pt-4 sm:px-6 sm:pt-5 shrink-0">
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-label={isDark ? t('auth.switchToLight') : t('auth.switchToDark')}
+          title={isDark ? t('auth.switchToLight') : t('auth.switchToDark')}
+          className="inline-flex items-center gap-2 h-10 px-3.5 rounded-xl text-xs font-medium whitespace-nowrap cursor-pointer transition-colors duration-150 bg-white/90 text-slate-700 border border-slate-200/90 shadow-sm hover:bg-white hover:text-ink dark:bg-[#101F30]/90 dark:text-slate-200 dark:border-[#22364C] dark:hover:bg-[#16293E] dark:hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dark:focus-visible:outline-[#C88A1E]"
+        >
+          {isDark ? (
+            <Sun className="w-4 h-4 text-[#E0A944] shrink-0" />
+          ) : (
+            <Moon className="w-4 h-4 text-brand shrink-0" />
+          )}
+          <span>{isDark ? t('auth.themeLight') : t('auth.themeDark')}</span>
+        </button>
+      </div>
+
+      <main className="flex-1 w-full max-w-[420px] mx-auto flex flex-col items-center justify-center px-4 pt-2 pb-8">
+        {/* Centered official PLCLake mark + wordmark */}
+        <div className="flex flex-col items-center text-center mb-6 select-none">
+          <div className="p-0.5 rounded-[18px] shadow-md dark:shadow-[0_10px_30px_rgba(0,0,0,0.45)] ring-1 ring-slate-900/10 dark:ring-[#273E56]">
+            <svg
+              viewBox="0 0 64 64"
+              className="w-12 h-12 block"
+              role="img"
+              aria-label={APP_NAME}
+            >
+              <rect
+                x="2"
+                y="2"
+                width="60"
+                height="60"
+                rx="14"
+                fill={isDark ? '#122334' : '#0B1622'}
+              />
+              <rect x="11.5" y="14" width="17" height="28" rx="3.5" fill="#FFFFFF" />
+              <rect x="31.5" y="14" width="9" height="28" rx="3" fill="#FFFFFF" />
+              <rect x="43.5" y="14" width="9" height="28" rx="3" fill="#FFFFFF" />
+              <rect
+                x="16.5"
+                y="19.5"
+                width="7"
+                height="7"
+                rx="1.2"
+                transform="rotate(45 20 23)"
+                fill="#C88A1E"
+              />
+              <rect x="9.5" y="46" width="45" height="4" rx="2" fill="#FFFFFF" fillOpacity="0.5" />
+            </svg>
+          </div>
+          <span className="mt-3.5 font-display text-[22px] font-semibold tracking-tight text-ink dark:text-slate-50">
+            {APP_NAME}
           </span>
         </div>
-        <LanguageSwitcher tone="dark" />
-      </header>
 
-      <main className="flex-1 flex items-center justify-center p-4 sm:p-6">
-        <div className="w-full max-w-md bg-white border border-hairline rounded-[2px] overflow-hidden">
-          <div className="px-6 py-5 border-b border-hairline bg-[#f8f9fa]">
-            <div className="flex items-center gap-2 text-ink">
-              <Lock className="w-4 h-4 text-accent-ink" />
-              <h1 className="text-base font-semibold">
-                {pending ? t('password.mandatoryTitle') : t('auth.operatorSignIn')}
-              </h1>
-            </div>
-            <p className="text-xs text-slate-600 mt-1">
+        {/* Material 3 elevated sign-in card */}
+        <section className="w-full rounded-2xl bg-white dark:bg-[#0F1E2E] border border-slate-200/90 dark:border-[#1E3348] shadow-[0_18px_48px_-14px_rgba(11,22,34,0.14)] dark:shadow-[0_24px_60px_-14px_rgba(0,0,0,0.6)] p-7 sm:p-8">
+          <div className="mb-6">
+            <h1 className="text-[19px] font-semibold tracking-tight text-ink dark:text-slate-50">
+              {pending ? t('password.mandatoryTitle') : t('auth.operatorSignIn')}
+            </h1>
+            <p className="mt-1.5 text-[13px] leading-relaxed text-slate-600 dark:text-slate-400">
               {t('auth.operatorSignInDesc')}
             </p>
           </div>
 
           {pending ? (
-            <div className="p-6">
-              <ChangePasswordForm
-                minLength={policy.passwordMinLength}
-                mandatory
-                onChanged={() => onAuthenticated(pending)}
-                onCancel={abandonPending}
-              />
-            </div>
+            <ChangePasswordForm
+              minLength={policy.passwordMinLength}
+              mandatory
+              onChanged={() => onAuthenticated(pending)}
+              onCancel={abandonPending}
+            />
           ) : (
-          <form onSubmit={handleSubmit} className="p-6 space-y-4">
-            {(idleNotice ?? info) && (
-              <div
-                role="status"
-                className="px-3.5 py-2.5 bg-amber-50 border border-amber-200 rounded-[2px] text-xs text-amber-900"
-              >
-                {idleNotice ?? info}
-              </div>
-            )}
-            {policy.loginNotice && (
-              <div
-                data-testid="login-notice"
-                className="px-3.5 py-2.5 bg-[#f8f9fa] border border-hairline-strong rounded-[2px] text-xs text-slate-800 whitespace-pre-line"
-              >
-                {policy.loginNotice}
-              </div>
-            )}
-            {error && (
-              <div className="px-3.5 py-2.5 bg-red-50 border border-red-200 rounded-[2px] text-xs text-red-900">
-                {error}
-              </div>
-            )}
-
-            <div>
-              <label
-                htmlFor="erp-login-email"
-                className="block text-xs font-medium text-slate-700 mb-1"
-              >
-                {t('auth.workEmail')}
-              </label>
-              <input
-                id="erp-login-email"
-                type="email"
-                required
-                autoComplete="username"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="operator@plant.local"
-                className={`${ERP_INPUT_CLASS} font-mono`}
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="erp-login-password"
-                className="block text-xs font-medium text-slate-700 mb-1"
-              >
-                {t('auth.password')}
-              </label>
-              <div className="relative">
-                <input
-                  id="erp-login-password"
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className={`${ERP_INPUT_CLASS} font-mono pr-9`}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
-                  title={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
-                  className="absolute inset-y-0 right-0 px-2.5 flex items-center text-slate-500 hover:text-ink transition-colors cursor-pointer"
+            <form onSubmit={handleSubmit} className="space-y-4">
+              {(idleNotice ?? info) && (
+                <div
+                  role="status"
+                  className="px-3.5 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/45 border border-amber-200/90 dark:border-amber-800/70 text-xs text-amber-900 dark:text-amber-200 leading-relaxed"
                 >
-                  {showPassword ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
+                  {idleNotice ?? info}
+                </div>
+              )}
+
+              {policy.loginNotice && (
+                <div
+                  data-testid="login-notice"
+                  className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#132539] border border-slate-200 dark:border-[#243A52] text-xs text-slate-700 dark:text-slate-300 whitespace-pre-line leading-relaxed"
+                >
+                  {policy.loginNotice}
+                </div>
+              )}
+
+              {error && (
+                <div
+                  role="alert"
+                  className="px-3.5 py-2.5 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/70 text-xs text-red-900 dark:text-red-200 leading-relaxed"
+                >
+                  {error}
+                </div>
+              )}
+
+              <div>
+                <label
+                  htmlFor="erp-login-email"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                >
+                  {t('auth.workEmail')}
+                </label>
+                <input
+                  id="erp-login-email"
+                  type="email"
+                  required
+                  autoComplete="username"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="operator@plant.local"
+                  className={inputClass}
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="erp-login-password"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                >
+                  {t('auth.password')}
+                </label>
+                <div className="relative">
+                  <input
+                    id="erp-login-password"
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className={`${inputClass} pr-11`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
+                    title={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
+                    className="absolute inset-y-0 right-0 px-3 flex items-center text-slate-500 hover:text-ink dark:text-slate-400 dark:hover:text-slate-100 transition-colors cursor-pointer"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div className="pt-2 space-y-2.5">
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="w-full h-11 rounded-xl text-[13.5px] font-semibold tracking-tight cursor-pointer transition-colors duration-150 disabled:opacity-55 disabled:cursor-not-allowed bg-brand text-white hover:bg-brand-hover dark:bg-[#C88A1E] dark:text-[#0B1622] dark:hover:bg-[#D69B32] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dark:focus-visible:outline-[#C88A1E]"
+                >
+                  {isSubmitting ? t('auth.verifying') : t('auth.signInButton')}
                 </button>
-              </div>
-            </div>
 
-            <Button
-              type="submit"
-              variant="primary"
-              size="md"
-              disabled={isSubmitting}
-              className="w-full font-semibold"
-            >
-              <KeyRound className="w-3.5 h-3.5" />
-              {isSubmitting ? t('auth.verifying') : t('auth.signInButton')}
-            </Button>
-            {onCancel && (
-              <Button type="button" variant="secondary" size="md" onClick={onCancel} className="w-full">
-                {t('actions.cancel')}
-              </Button>
-            )}
-
-            {!authEnforced && (
-              <div className="pt-4 border-t border-hairline space-y-2">
-                <div className="text-[11px] font-medium text-slate-600">
-                  {t('auth.quickFillTitle')}
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {DEMO_ACCOUNTS.map((acct) => (
-                    <button
-                      key={acct.role}
-                      type="button"
-                      onClick={() => {
-                        setEmail(acct.email);
-                        setPassword('');
-                        setError(null);
-                      }}
-                      className="px-2 py-1.5 text-left bg-[#f8f9fa] hover:bg-[#eef1f4] border border-hairline-strong rounded-[2px] cursor-pointer transition-colors"
-                    >
-                      <div className="text-[11px] font-semibold text-ink">
-                        {t(`auth.roles.${acct.role}`)}
-                      </div>
-                      <div className="text-[10px] font-mono text-slate-500 truncate">
-                        {acct.role}
-                      </div>
-                    </button>
-                  ))}
-                </div>
+                {onCancel && (
+                  <button
+                    type="button"
+                    onClick={onCancel}
+                    className="w-full h-10 rounded-xl text-[13px] font-medium cursor-pointer transition-colors duration-150 text-slate-600 hover:text-ink hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-[#16293E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dark:focus-visible:outline-[#C88A1E]"
+                  >
+                    {t('actions.cancel')}
+                  </button>
+                )}
               </div>
-            )}
-          </form>
+            </form>
           )}
+        </section>
+
+        {/* Quiet unboxed version & language metadata */}
+        <div className="mt-6 flex items-center gap-3 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+          <span>
+            {APP_NAME} {APP_VERSION_TAG}
+          </span>
+          <span aria-hidden="true" className="opacity-45">
+            ·
+          </span>
+          <div role="group" aria-label={t('header.language')} className="inline-flex items-center gap-1.5">
+            {SUPPORTED_LANGUAGES.map((lang, idx) => {
+              const isSelected = activeLang === lang;
+              return (
+                <span key={lang} className="inline-flex items-center gap-1.5">
+                  {idx > 0 && (
+                    <span aria-hidden="true" className="opacity-35">
+                      /
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setAppLanguage(lang)}
+                    aria-pressed={isSelected}
+                    className={`uppercase tracking-wider cursor-pointer transition-colors ${
+                      isSelected
+                        ? 'text-ink dark:text-slate-100 font-semibold'
+                        : 'text-slate-500 hover:text-ink dark:text-slate-400 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    {lang}
+                  </button>
+                </span>
+              );
+            })}
+          </div>
         </div>
       </main>
-
-      <footer className="py-3 px-6 text-center text-[11px] text-slate-500 border-t border-hairline bg-white font-mono">
-        {APP_NAME} {APP_VERSION_TAG} ·{' '}
-        {t('auth.footerSummary', {
-          policy: authEnforced ? t('auth.authPolicyStrict') : t('auth.authPolicyLocal'),
-        })}
-      </footer>
     </div>
   );
 }

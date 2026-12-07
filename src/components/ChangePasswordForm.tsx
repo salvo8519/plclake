@@ -66,7 +66,7 @@ export function ChangePasswordForm({ minLength, mandatory = false, onChanged, on
     autoFocus = false
   ) => (
     <div>
-      <label htmlFor={id} className="block text-xs font-medium text-slate-700 mb-1">
+      <label htmlFor={id} className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
         {label}
       </label>
       <input
@@ -78,20 +78,20 @@ export function ChangePasswordForm({ minLength, mandatory = false, onChanged, on
         autoFocus={autoFocus}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className={`${ERP_INPUT_CLASS} font-mono`}
+        className={`${ERP_INPUT_CLASS} h-11 rounded-xl font-mono dark:bg-[#0B1622] dark:border-[#243A52] dark:text-slate-100 dark:focus:border-accent`}
       />
     </div>
   );
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <p className="text-xs text-slate-600">
+      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
         {mandatory ? t('password.mandatoryIntro') : t('password.intro')} {t('password.rules', { min: minLength })}
       </p>
       {error && (
         <div
           role="alert"
-          className="px-3.5 py-2.5 bg-red-50 border border-red-200 rounded-[2px] text-xs text-red-900"
+          className="px-3.5 py-2.5 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/70 rounded-xl text-xs text-red-900 dark:text-red-200"
         >
           {error}
         </div>
@@ -99,12 +99,24 @@ export function ChangePasswordForm({ minLength, mandatory = false, onChanged, on
       {field('pw-current', t('password.current'), current, setCurrent, 'current-password', true)}
       {field('pw-new', t('password.new'), next, setNext, 'new-password')}
       {field('pw-confirm', t('password.confirm'), confirm, setConfirm, 'new-password')}
-      <div className="flex gap-2">
-        <Button type="submit" variant="primary" size="md" disabled={submitting} className="flex-1 font-semibold">
+      <div className="flex gap-2.5 pt-1">
+        <Button
+          type="submit"
+          variant="primary"
+          size="md"
+          disabled={submitting}
+          className="flex-1 h-11 rounded-xl font-semibold dark:bg-accent dark:text-[#0B1622] dark:hover:bg-accent-hover"
+        >
           {submitting ? t('password.saving') : t('password.submit')}
         </Button>
         {onCancel && (
-          <Button type="button" variant="secondary" size="md" onClick={onCancel}>
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            onClick={onCancel}
+            className="h-11 rounded-xl dark:bg-transparent dark:border-[#243A52] dark:text-slate-200 dark:hover:bg-[#14263B]"
+          >
             {mandatory ? t('header.signOut') : t('password.cancel')}
           </Button>
         )}

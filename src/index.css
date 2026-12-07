@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   /* Centralized Typography Tokens */
@@ -126,4 +127,34 @@
 
 .erp-table-scroll::-webkit-scrollbar-thumb:hover {
   background-color: var(--color-scrollbar-thumb-hover);
+}
+
+/* Architectural drafting-grid backdrops for the standalone sign-in screen */
+.login-bg-dark {
+  background-color: #07101a;
+  background-image:
+    radial-gradient(64% 52% at 18% 12%, rgba(22, 50, 79, 0.52) 0%, rgba(7, 16, 26, 0) 68%),
+    radial-gradient(48% 42% at 86% 88%, rgba(200, 138, 30, 0.14) 0%, rgba(7, 16, 26, 0) 64%),
+    linear-gradient(to right, rgba(148, 163, 184, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.055) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 48px 48px, 48px 48px;
+}
+
+.login-bg-light {
+  background-color: #f2f5f8;
+  background-image:
+    radial-gradient(62% 50% at 16% 10%, rgba(22, 50, 79, 0.09) 0%, rgba(242, 245, 248, 0) 66%),
+    radial-gradient(46% 40% at 88% 90%, rgba(200, 138, 30, 0.11) 0%, rgba(242, 245, 248, 0) 64%),
+    linear-gradient(to right, rgba(15, 23, 42, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.045) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 48px 48px, 48px 48px;
+}
+
+.dark input:-webkit-autofill,
+.dark input:-webkit-autofill:hover,
+.dark input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px #0b1622 inset;
+  -webkit-text-fill-color: #f1f5f9;
+  caret-color: #f1f5f9;
+  transition: background-color 9999s ease-in-out 0s;
 }

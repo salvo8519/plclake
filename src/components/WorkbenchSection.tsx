@@ -502,8 +502,14 @@ export function WorkbenchSection({
       ? 'RustFS S3'
       : t('operations:workbench.featuresTable.storageLocal');
 
+  const prevHealthRef = useRef<{ runId: string | null; level: 'idle' | 'stable' | 'degraded' | 'critical' }>({
+    runId: null,
+    level: 'idle',
+  });
+
   const pipelineHealth = useMemo(() => {
     if (!liveRun || liveRun.totalCallsEmitted === 0) {
+      prevHealthRef.current = { runId: liveRun?.runId ?? null, level: 'idle' };
       return {
         level: 'idle' as const,
         label: t('operations:workbench.health.idle'),
@@ -514,6 +520,9 @@ export function WorkbenchSection({
       };
     }
 
+    const prevLevel =
+      prevHealthRef.current.runId === liveRun.runId ? prevHealthRef.current.level : 'stable';
+
     const total = Math.max(1, liveRun.totalCallsEmitted);
     const validPct = ((liveRun.validEventsCount / total) * 100).toFixed(1);
     const quarantineRatePct = (liveRun.quarantinedCount / total) * 100;
@@ -522,7 +531,9 @@ export function WorkbenchSection({
     const anomalousWindows = liveRun.anomalousWindowsCount;
     const anomalyRatePct = totalWindows > 0 ? (anomalousWindows / totalWindows) * 100 : 0;
 
-    const recentSlice = liveRun.recentLogs.slice(0, 25);
+    // Evaluate over the full rolling recentLogs buffer (up to 180 events) instead of a tiny
+    // 25-event slice so binomial jitter in a nominal 5% fault scenario does not flap the badge.
+    const recentSlice = liveRun.recentLogs;
     const recentFaultCount = recentSlice.filter((e) => e.level === 'ERROR').length;
     const recentFaultRatePct =
       recentSlice.length > 0 ? (recentFaultCount / recentSlice.length) * 100 : 0;
@@ -534,12 +545,20 @@ export function WorkbenchSection({
       totalWin: totalWindows,
     });
 
+    const hasWarmSample = total >= 40 && recentSlice.length >= 40;
+
+    // Apply hysteresis between entering and leaving Degraded/Critical states so values near a
+    // threshold never oscillate rapidly tick-to-tick.
+    const criticalQuarantineThreshold = prevLevel === 'critical' ? 12.5 : 14;
+    const criticalFaultThreshold = prevLevel === 'critical' ? 14 : 16;
     const isCritical =
-      quarantineRatePct >= 14 ||
-      recentFaultRatePct >= 18 ||
-      (totalWindows >= 4 && anomalyRatePct >= 80 && recentFaultRatePct >= 10);
+      hasWarmSample &&
+      (quarantineRatePct >= criticalQuarantineThreshold ||
+        recentFaultRatePct >= criticalFaultThreshold ||
+        (totalWindows >= 4 && anomalyRatePct >= 80 && recentFaultRatePct >= 11));
 
     if (isCritical) {
+      prevHealthRef.current = { runId: liveRun.runId, level: 'critical' };
       return {
         level: 'critical' as const,
         label: t('operations:workbench.health.critical'),
@@ -550,13 +569,17 @@ export function WorkbenchSection({
       };
     }
 
+    const degradedQuarantineThreshold = prevLevel === 'degraded' || prevLevel === 'critical' ? 8.5 : 9.5;
+    const degradedFaultThreshold = prevLevel === 'degraded' || prevLevel === 'critical' ? 8 : 10;
     const isDegraded =
-      quarantineRatePct >= 9 ||
-      recentFaultRatePct >= 8 ||
       liveRun.status === 'paused' ||
-      (totalWindows >= 2 && anomalyRatePct >= 50 && recentFaultRatePct >= 5);
+      (hasWarmSample &&
+        (quarantineRatePct >= degradedQuarantineThreshold ||
+          recentFaultRatePct >= degradedFaultThreshold ||
+          (totalWindows >= 4 && anomalyRatePct >= 65 && recentFaultRatePct >= 8.5)));
 
     if (isDegraded) {
+      prevHealthRef.current = { runId: liveRun.runId, level: 'degraded' };
       return {
         level: 'degraded' as const,
         label: t('operations:workbench.health.degraded'),
@@ -570,6 +593,7 @@ export function WorkbenchSection({
       };
     }
 
+    prevHealthRef.current = { runId: liveRun.runId, level: 'stable' };
     return {
       level: 'stable' as const,
       label: t('operations:workbench.health.stable'),

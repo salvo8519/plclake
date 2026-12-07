@@ -8,7 +8,6 @@ import {
   FileText,
   KeyRound,
   Layers,
-  LogIn,
   LogOut,
   Menu,
   Network,
@@ -642,7 +641,7 @@ export default function App() {
           onAuthenticated={(payload) => {
             void handleAuthenticated(payload);
           }}
-          onCancel={currentUser ? () => setShowLoginModal(false) : undefined}
+          onCancel={currentUser || !authEnforced ? () => setShowLoginModal(false) : undefined}
         />
       </Suspense>
     );
@@ -974,10 +973,9 @@ export default function App() {
                   onClick={() => void handleSignOut()}
                   aria-label={t('header.signOut')}
                   title={t('header.signOut')}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 bg-white hover:bg-[#f4f6f9] border border-hairline-strong rounded-[2px] cursor-pointer whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
+                  className="w-8 h-8 inline-flex items-center justify-center text-slate-600 hover:text-ink bg-white hover:bg-[#f4f6f9] border border-hairline-strong rounded-[2px] cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
                 >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span className="hidden md:inline">{t('header.signOut')}</span>
+                  <LogOut className="w-4 h-4" />
                 </button>
               </div>
             ) : (
@@ -988,10 +986,11 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setShowLoginModal(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-brand hover:bg-brand-hover rounded-[2px] cursor-pointer whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
+                  aria-label={t('header.signOut')}
+                  title={t('header.signOut')}
+                  className="w-8 h-8 inline-flex items-center justify-center text-slate-600 hover:text-ink bg-white hover:bg-[#f4f6f9] border border-hairline-strong rounded-[2px] cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
                 >
-                  <LogIn className="w-3.5 h-3.5" />
-                  {t('header.signIn')}
+                  <LogOut className="w-4 h-4" />
                 </button>
               </div>
             )}
