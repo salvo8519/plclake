@@ -2,6 +2,13 @@
 
 Thank you for your interest in contributing. This repository is maintained as an **Open Core single-plant industrial telemetry platform** designed for rapid on-premise deployment.
 
+## Coding Agents
+
+Coding agents (Claude Code, Codex, Copilot and others) follow
+[AGENTS.md](https://github.com/salvo8519/plclake/blob/main/AGENTS.md): the folder map, the
+verified commands, the hard rules and the way of working, in a short form. This guide stays the
+reference for people.
+
 ## Scope Guidance
 
 - **In Scope (Open Source Core):**
