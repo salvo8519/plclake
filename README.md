@@ -52,10 +52,14 @@ and serves clean time-windowed data to a live console, alerts, SQL, OpenAPI 3.1,
 
 ## Live Platform Showcase
 
+<p align="center">
+  <img src="docs/assets/showcase.png" alt="PLCLake live operations console with streaming telemetry and pipeline health" width="100%" />
+</p>
+
 ### Real-Time Telemetry Streaming
 
 <p align="center">
-  <img src="docs/_shared/assets/screenshots/00-live-stream-demo-en.gif" alt="PLCLake live telemetry streaming console demo" width="100%" />
+  <img src="docs/assets/showcase.gif" alt="PLCLake live telemetry streaming console demo" width="100%" />
 </p>
 
 <p align="center">
