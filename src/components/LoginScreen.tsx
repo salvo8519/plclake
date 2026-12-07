@@ -7,8 +7,10 @@ import { setAppLanguage } from '../i18n';
 import { normalizeLanguage, SUPPORTED_LANGUAGES } from '../i18n/types';
 import type {
   RolePermissionPolicy,
+  RolePermissionsResponse,
   SessionUserInfo,
   UserAccountPublic,
+  UserRole,
 } from '../types/pipeline';
 import { apiFetch, getSessionApiKey, setSessionApiKey } from '../utils/apiAuth';
 import { extractErrorMessage } from '../utils/formatters';
@@ -30,6 +32,15 @@ interface LoginScreenProps {
 
 type LoginTheme = 'dark' | 'light';
 const LOGIN_THEME_STORAGE_KEY = 'plclake.loginTheme';
+
+const SIMULATED_ROLES: ReadonlyArray<{
+  role: UserRole;
+  email: string;
+}> = [
+  { role: 'admin', email: 'admin@plant.local' },
+  { role: 'operator', email: 'operator@plant.local' },
+  { role: 'viewer', email: 'controller@plant.local' },
+];
 
 function readStoredTheme(): LoginTheme {
   try {
@@ -59,6 +70,7 @@ export function LoginScreen({ authEnforced, policy, info, onAuthenticated, onCan
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [simulatingRole, setSimulatingRole] = useState<UserRole | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<{ user: SessionUserInfo; permissions: RolePermissionPolicy } | null>(null);
   const [idleNotice, setIdleNotice] = useState<string | null>(null);
@@ -92,6 +104,47 @@ export function LoginScreen({ authEnforced, policy, info, onAuthenticated, onCan
       t('header.signedOutIdle', { count: policy.sessionIdleMinutes, minutes: policy.sessionIdleMinutes })
     );
   });
+
+  const handleSimulateRole = async (target: (typeof SIMULATED_ROLES)[number]) => {
+    // Strictly disabled whenever the server enforces authentication.
+    if (authEnforced) return;
+    setSimulatingRole(target.role);
+    setError(null);
+    setIdleNotice(null);
+    try {
+      const previousToken = getSessionApiKey();
+      setSessionApiKey(null);
+      if (previousToken) {
+        void fetch('/api/v1/auth/logout', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${previousToken}` },
+        }).catch(() => undefined);
+      }
+      let rolePermissions = FALLBACK_PERMISSIONS;
+      const resp = await apiFetch('/api/v1/roles/permissions');
+      if (resp.ok) {
+        const data = (await resp.json()) as Partial<RolePermissionsResponse>;
+        const matrixPolicy = data.matrix?.[target.role];
+        if (matrixPolicy) {
+          rolePermissions = matrixPolicy;
+        }
+      }
+      onAuthenticated({
+        user: {
+          id: `preview-${target.role}`,
+          email: target.email,
+          fullName: t(`auth.roles.${target.role}`),
+          role: target.role,
+          authSource: 'local-preview',
+        },
+        permissions: rolePermissions,
+      });
+    } catch (err) {
+      setError(extractErrorMessage(err, t('auth.errors.unableToAuth')));
+    } finally {
+      setSimulatingRole(null);
+    }
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -321,7 +374,7 @@ export function LoginScreen({ authEnforced, policy, info, onAuthenticated, onCan
               <div className="pt-2 space-y-2.5">
                 <button
                   type="submit"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || simulatingRole !== null}
                   className="w-full h-11 rounded-xl text-[13.5px] font-semibold tracking-tight cursor-pointer transition-colors duration-150 disabled:opacity-55 disabled:cursor-not-allowed bg-brand text-white hover:bg-brand-hover dark:bg-[#C88A1E] dark:text-[#0B1622] dark:hover:bg-[#D69B32] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dark:focus-visible:outline-[#C88A1E]"
                 >
                   {isSubmitting ? t('auth.verifying') : t('auth.signInButton')}
@@ -331,12 +384,39 @@ export function LoginScreen({ authEnforced, policy, info, onAuthenticated, onCan
                   <button
                     type="button"
                     onClick={onCancel}
-                    className="w-full h-10 rounded-xl text-[13px] font-medium cursor-pointer transition-colors duration-150 text-slate-600 hover:text-ink hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-[#16293E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dark:focus-visible:outline-[#C88A1E]"
+                    disabled={isSubmitting || simulatingRole !== null}
+                    className="w-full h-10 rounded-xl text-[13px] font-medium cursor-pointer transition-colors duration-150 disabled:opacity-50 text-slate-600 hover:text-ink hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-[#16293E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dark:focus-visible:outline-[#C88A1E]"
                   >
                     {t('actions.cancel')}
                   </button>
                 )}
               </div>
+
+              {!authEnforced && (
+                <div className="pt-4 mt-1 border-t border-slate-200/80 dark:border-[#1E3348]">
+                  <div
+                    role="group"
+                    aria-label={t('auth.simulateRoleAria')}
+                    className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#0B1622] border border-slate-200/80 dark:border-[#1E3348]"
+                  >
+                    {SIMULATED_ROLES.map((item) => {
+                      const isLoading = simulatingRole === item.role;
+                      return (
+                        <button
+                          key={item.role}
+                          type="button"
+                          data-testid={`simulate-role-${item.role}`}
+                          disabled={isSubmitting || simulatingRole !== null}
+                          onClick={() => void handleSimulateRole(item)}
+                          className="h-9 px-2 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer transition-colors duration-150 disabled:opacity-55 disabled:cursor-not-allowed text-slate-700 hover:bg-white hover:text-ink hover:shadow-xs dark:text-slate-300 dark:hover:bg-[#16293E] dark:hover:text-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand dark:focus-visible:outline-[#C88A1E]"
+                        >
+                          {isLoading ? '...' : t(`auth.roleTabs.${item.role}`)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </form>
           )}
         </section>

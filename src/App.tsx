@@ -542,8 +542,11 @@ export default function App() {
         // Keep the built-in defaults: the server enforces its own policy anyway.
       }
       const auth = await refreshAuthState();
+      if (!auth?.user) {
+        setShowLoginModal(true);
+      }
       setAuthReady(true);
-      if (auth?.authEnforced && !auth.user) {
+      if (!auth?.user) {
         return;
       }
       await loadWorkspaceData(simulationAvailable && Boolean(auth?.permissions.canControlSimulation ?? true));
@@ -581,7 +584,10 @@ export default function App() {
     ) {
       setActiveView(payload.permissions.allowedViews[0]);
     }
-    await loadWorkspaceData(false);
+    await loadWorkspaceData(
+      payload.permissions.canControlSimulation &&
+        !securityPolicy.disabledFeatures.includes('simulation')
+    );
   };
 
   const handleSignOut = async () => {
@@ -594,10 +600,8 @@ export default function App() {
     setShowPasswordDrawer(false);
     setInfoMsg(null);
     closeStream();
-    const nextAuth = await refreshAuthState();
-    if (nextAuth?.authEnforced) {
-      setShowLoginModal(true);
-    }
+    await refreshAuthState();
+    setShowLoginModal(true);
   };
 
   // A plant can switch the simulation off (PLCLAKE_DISABLED_FEATURES): the controls then behave as
@@ -641,7 +645,7 @@ export default function App() {
           onAuthenticated={(payload) => {
             void handleAuthenticated(payload);
           }}
-          onCancel={currentUser || !authEnforced ? () => setShowLoginModal(false) : undefined}
+          onCancel={currentUser ? () => setShowLoginModal(false) : undefined}
         />
       </Suspense>
     );
@@ -734,8 +738,8 @@ export default function App() {
         );
       })}
 
-      {/* Direct synchronized bilingual Scalar API Documentation link (hidden when switched off) */}
-      {!securityPolicy.disabledFeatures.includes('api-docs') && (
+      {/* Direct synchronized bilingual Scalar API Documentation link (admin-only, hidden when switched off) */}
+      {!securityPolicy.disabledFeatures.includes('api-docs') && permissions.canManageUsers && (
       <div className={expanded ? 'pt-3 border-t border-chrome-border space-y-0.5' : 'pt-2.5 border-t border-chrome-border'}>
         {expanded && (
           <div className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.09em] text-[#7c90a6] whitespace-nowrap">
@@ -964,7 +968,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setShowLoginModal(true)}
-                  className="px-2.5 py-1.5 text-[11px] font-medium text-slate-700 bg-white hover:bg-[#f4f6f9] border border-hairline-strong rounded-[2px] cursor-pointer whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
+                  className="hidden sm:inline-flex px-2.5 py-1.5 text-[11px] font-medium text-slate-700 bg-white hover:bg-[#f4f6f9] border border-hairline-strong rounded-[2px] cursor-pointer whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
                 >
                   {t('header.switchUser')}
                 </button>

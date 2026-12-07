@@ -459,7 +459,7 @@ export interface SessionUserInfo {
   email: string;
   fullName: string;
   role: UserRole;
-  authSource: 'session' | 'oidc-proxy';
+  authSource: 'session' | 'oidc-proxy' | 'local-preview';
   mustChangePassword?: boolean;
   /** Personal keys created before this time are suspended (password reset by someone else). */
   keysSuspendedBefore?: string;
