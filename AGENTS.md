@@ -32,6 +32,7 @@ AI coding agent.
 | `scripts/` | Docs generators and gates (`gen-reference`, `check-i18n-docs`, `build-docs`) |
 | `docs/en/`, `docs/it/` | Documentation site (Zensical); English is the source |
 | `docs/_shared/` | Generated OpenAPI files, screenshots, brand assets |
+| `docs/assets/showcase.png` | Main screenshot at a fixed public path (see "Showcase image") |
 | `docs/assessments/iec62443-4-2.yaml` | Source of the IEC 62443 self-assessment pages |
 | `i18n/` | Italian texts of generated reference sections and their lock file |
 | `config/app.json` | Product name and version (single source of the version) |
@@ -109,6 +110,31 @@ npm run admin:reset-password -- --email admin@plant.local
   `deploy/onprem/docker-compose.yml` and `deploy/onprem/.env.onprem.example` is updated by hand.
 - **No icons, emoji or decorative symbols** in code, docs, commits or pull requests.
 - **Never bypass the hooks** (`--no-verify`): fix what they report.
+
+## Showcase image
+
+Every public project keeps ONE main screenshot at a fixed path, used by the
+profile README, the portfolio site and the LinkedIn carousels.
+
+- **Path**: `docs/assets/showcase.png`. This path never changes. Do not move
+  or rename the file when the docs are reorganised: other sites link to it.
+- **To update it**, overwrite the same file. Never create `showcase-v2.png`
+  or similar.
+- **What it shows**: the product in use, at the moment that explains what it
+  does (live data, a result, a dashboard). Not a logo, a banner or a diagram.
+- **Format**: PNG, 16:10, 1920 × 1200 pixels, under 1 MB. English interface.
+  The important part sits in the top-left area, which stays visible when the
+  image is cropped.
+- **Content**: realistic demo data only. No personal data, real customer
+  names, credentials, tokens or internal hostnames.
+- **README**: the first screenshot of the README is this same file, with a
+  relative path (`docs/assets/showcase.png`).
+- **No product screen yet** (a library, a CLI at an early stage): leave the
+  file out. The portfolio shows the project without an image. Never add a
+  placeholder.
+- **Optional animation**: `docs/assets/showcase.gif`, 8 to 15 seconds,
+  under 5 MB, the same moment as the screenshot, no idle cursor or loading
+  screens. Used only in the README.
 
 ## Way of working
 

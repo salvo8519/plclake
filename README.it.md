@@ -1,4 +1,4 @@
-<!-- i18n source: README.md source_hash: bd3caee23b5f -->
+<!-- i18n source: README.md source_hash: cd2d152a7d8f -->
 <div align="center">
 
 <a href="https://salvo8519.github.io/plclake/it/">
@@ -52,6 +52,10 @@ e rende disponibili dati puliti per finestre temporali a console live, alert, SQ
 ---
 
 ## Panoramica Visiva della Piattaforma
+
+<p align="center">
+  <img src="docs/assets/showcase.png" alt="Console operativa live di PLCLake con telemetria in streaming e salute della pipeline" width="100%" />
+</p>
 
 ### Streaming Telemetrico in Tempo Reale
 
