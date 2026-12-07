@@ -42,6 +42,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
+      # The guides run the shell scripts directly (./backup.sh, ./install-onprem.sh): a script
+      # committed without the executable bit (an editor on Windows or in the browser) fails for
+      # the installer with "Permission denied". Fix with: git update-index --chmod=+x <file>
+      - name: Shell scripts are executable
+        run: |
+          bad="$(git ls-files -s -- '*.sh' | awk '$1 != "100755" {print $4}')"
+          if [ -n "$bad" ]; then
+            echo "::error::Not executable in git (run: git update-index --chmod=+x <file>):"
+            echo "$bad"
+            exit 1
+          fi
+
       - name: Setup Node.js 22
         uses: actions/setup-node@v6
         with:
