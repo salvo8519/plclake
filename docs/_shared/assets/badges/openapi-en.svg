@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="195" height="20" role="img" aria-label="OpenAPI: 3.1.0 · 64 operations">
+  <title>OpenAPI: 3.1.0 · 64 operations</title>
+  <g shape-rendering="crispEdges">
+    <rect width="62" height="20" fill="#0B1622" />
+    <rect x="62" width="133" height="20" fill="#16324F" />
+  </g>
+  <g fill="#FFFFFF" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="110">
+    <text x="310" y="140" transform="scale(.1)" fill="#FFFFFF">OpenAPI</text>
+    <text x="1285" y="140" transform="scale(.1)" fill="#FFFFFF">3.1.0 · 64 operations</text>
+  </g>
+</svg>

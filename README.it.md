@@ -1,4 +1,4 @@
-<!-- i18n source: README.md source_hash: cd2d152a7d8f -->
+<!-- i18n source: README.md source_hash: 1dc1bb77269a -->
 <div align="center">
 
 <a href="https://salvo8519.github.io/plclake/it/">
@@ -18,28 +18,30 @@ e rende disponibili dati puliti per finestre temporali a console live, alert, SQ
 <!-- BADGES:START -->
 <p align="center">
   <a href="https://github.com/salvo8519/plclake/actions/workflows/ci.yml"><img src="https://github.com/salvo8519/plclake/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://salvo8519.github.io/plclake/it/"><img src="https://github.com/salvo8519/plclake/actions/workflows/docs.yml/badge.svg" alt="Docs" /></a>
-  <a href="https://salvo8519.github.io/plclake/project/release-notes/"><img src="https://img.shields.io/badge/versione-v1.2.0-C88A1E?style=flat-square&labelColor=0B1622" alt="Release" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/licenza-Apache--2.0-C88A1E?style=flat-square&labelColor=0B1622" alt="License" /></a>
+  <a href="https://github.com/salvo8519/plclake/actions/workflows/docs.yml"><img src="https://github.com/salvo8519/plclake/actions/workflows/docs.yml/badge.svg" alt="Docs" /></a>
+  <a href="https://salvo8519.github.io/plclake/project/release-notes/"><img src="docs/_shared/assets/badges/release-it.svg" alt="Versione v1.2.0" /></a>
+  <a href="LICENSE"><img src="docs/_shared/assets/badges/license-it.svg" alt="Licenza Apache-2.0" /></a>
   <br />
-  <a href="https://salvo8519.github.io/plclake/it/getting-started/installation/"><img src="https://img.shields.io/badge/Node.js-22-16324F?style=flat-square&labelColor=0B1622" alt="Node.js" /></a>
-  <a href="https://salvo8519.github.io/plclake/it/guides/edge-gateway/"><img src="https://img.shields.io/badge/edge%20gateway-Python%203.11-16324F?style=flat-square&labelColor=0B1622" alt="Python" /></a>
-  <a href="https://salvo8519.github.io/plclake/it/concepts/hot-cold-storage/"><img src="https://img.shields.io/badge/PostgreSQL-16-16324F?style=flat-square&labelColor=0B1622" alt="PostgreSQL" /></a>
-  <a href="https://salvo8519.github.io/plclake/it/reference/api/"><img src="https://img.shields.io/badge/OpenAPI-3.1.0%20%C2%B7%2064%20operazioni-16324F?style=flat-square&labelColor=0B1622" alt="OpenAPI" /></a>
-  <a href="https://salvo8519.github.io/plclake/it/guides/deploy-on-premise/"><img src="https://img.shields.io/badge/deploy-Docker%20Compose%20%C2%B7%20Helm-16324F?style=flat-square&labelColor=0B1622" alt="Deploy" /></a>
+  <a href="https://salvo8519.github.io/plclake/it/getting-started/installation/"><img src="docs/_shared/assets/badges/node.svg" alt="Node.js 22" /></a>
+  <a href="https://salvo8519.github.io/plclake/it/guides/edge-gateway/"><img src="docs/_shared/assets/badges/python.svg" alt="Edge Gateway Python 3.11" /></a>
+  <a href="https://salvo8519.github.io/plclake/it/concepts/hot-cold-storage/"><img src="docs/_shared/assets/badges/postgres.svg" alt="PostgreSQL 16" /></a>
+  <a href="https://salvo8519.github.io/plclake/it/reference/api/"><img src="docs/_shared/assets/badges/openapi-it.svg" alt="OpenAPI 3.1.0" /></a>
+  <a href="https://salvo8519.github.io/plclake/it/guides/deploy-on-premise/"><img src="docs/_shared/assets/badges/deploy.svg" alt="Docker Compose & Helm" /></a>
   <br />
-  <a href="https://salvo8519.github.io/plclake/it/reference/plc-types/"><img src="https://img.shields.io/badge/protocolli-OPC%20UA%20%C2%B7%20Modbus%20TCP%20%C2%B7%20MQTT%20%C2%B7%20HTTP-16324F?style=flat-square&labelColor=0B1622" alt="Protocols" /></a>
-  <a href="https://salvo8519.github.io/plclake/it/data/bi-grafana-power-bi/"><img src="https://img.shields.io/badge/BI-Grafana%20%C2%B7%20Power%20BI-16324F?style=flat-square&labelColor=0B1622" alt="BI" /></a>
-  <a href="https://salvo8519.github.io/plclake/it/"><img src="https://img.shields.io/badge/docs-English%20%C2%B7%20Italiano-16324F?style=flat-square&labelColor=0B1622" alt="Docs EN IT" /></a>
+  <a href="https://salvo8519.github.io/plclake/it/reference/plc-types/"><img src="docs/_shared/assets/badges/protocols-it.svg" alt="Protocolli industriali" /></a>
+  <a href="https://salvo8519.github.io/plclake/it/data/bi-grafana-power-bi/"><img src="docs/_shared/assets/badges/bi.svg" alt="Grafana & Power BI" /></a>
+  <a href="https://salvo8519.github.io/plclake/it/"><img src="docs/_shared/assets/badges/docs.svg" alt="Docs English / Italiano" /></a>
 </p>
 <!-- BADGES:END -->
 
-**[Documentazione Live](https://salvo8519.github.io/plclake/it/)** ·
-**[API Interattive (Scalar)](https://salvo8519.github.io/plclake/it/api/scalar.html?lang=it)** ·
-**[Architettura](https://salvo8519.github.io/plclake/it/concepts/architecture/)** ·
-**[ADR](https://salvo8519.github.io/plclake/project/adr/)** ·
-**[Verifica Release](https://salvo8519.github.io/plclake/it/guides/verify-release/)** ·
-**[Installazione](https://salvo8519.github.io/plclake/it/getting-started/installation/)**
+<p align="center">
+  <a href="https://salvo8519.github.io/plclake/it/"><strong>Documentazione Live</strong></a> ·
+  <a href="https://salvo8519.github.io/plclake/it/api/scalar.html?lang=it"><strong>API Interattive (Scalar)</strong></a> ·
+  <a href="https://salvo8519.github.io/plclake/it/concepts/architecture/"><strong>Architettura</strong></a> ·
+  <a href="https://salvo8519.github.io/plclake/project/adr/"><strong>ADR</strong></a> ·
+  <a href="https://salvo8519.github.io/plclake/it/guides/verify-release/"><strong>Verifica Release</strong></a> ·
+  <a href="https://salvo8519.github.io/plclake/it/getting-started/installation/"><strong>Installazione</strong></a>
+</p>
 
 </div>
 

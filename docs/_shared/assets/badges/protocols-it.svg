@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="297" height="20" role="img" aria-label="protocolli: OPC UA · Modbus TCP · MQTT · HTTP">
+  <title>protocolli: OPC UA · Modbus TCP · MQTT · HTTP</title>
+  <g shape-rendering="crispEdges">
+    <rect width="68" height="20" fill="#0B1622" />
+    <rect x="68" width="229" height="20" fill="#16324F" />
+  </g>
+  <g fill="#FFFFFF" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="110">
+    <text x="340" y="140" transform="scale(.1)" fill="#FFFFFF">protocolli</text>
+    <text x="1825" y="140" transform="scale(.1)" fill="#FFFFFF">OPC UA · Modbus TCP · MQTT · HTTP</text>
+  </g>
+</svg>

@@ -35,8 +35,10 @@ import {
   sourceHash,
 } from './lib/docs-i18n.ts';
 import {
+  BADGES_ASSET_REL_DIR,
   buildBadgesBlock,
   collectCodeMetrics,
+  collectExpectedBadgeSvgs,
   extractBadgesSection,
 } from './sync-readme-badges.ts';
 
@@ -330,6 +332,16 @@ function checkReadmeBadges() {
         'readme:badges',
         `${file} badges are out of sync with package.json/code. Run "npm run sync:badges".`
       );
+    }
+  }
+
+  const badgeDir = path.join(ROOT_DIR, BADGES_ASSET_REL_DIR);
+  for (const [filename, expectedSvg] of collectExpectedBadgeSvgs(metrics)) {
+    const svgPath = path.join(badgeDir, filename);
+    if (!fs.existsSync(svgPath)) {
+      fail('readme:badges', `Missing generated badge SVG ${BADGES_ASSET_REL_DIR}/${filename}. Run "npm run sync:badges".`);
+    } else if (fs.readFileSync(svgPath, 'utf-8').trim() !== expectedSvg.trim()) {
+      fail('readme:badges', `Stale generated badge SVG ${BADGES_ASSET_REL_DIR}/${filename}. Run "npm run sync:badges".`);
     }
   }
 }

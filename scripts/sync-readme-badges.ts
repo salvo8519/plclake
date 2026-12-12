@@ -3,10 +3,9 @@
  * #C88A1E; see docs/en/project/brand.md), into README.md (EN) and README.it.md (IT) between
  * <!-- BADGES:START --> and <!-- BADGES:END --> markers.
  *
- * Three rows, every badge a link: project status (CI, docs, release, licence), the stack the
- * code actually runs on (versions read from the Dockerfiles, Compose and the OpenAPI document),
- * and what PLCLake connects to. Badges link to the documentation page that explains them, in
- * the language of the README.
+ * Static badges are rendered as self-hosted flat-square SVGs under docs/_shared/assets/badges/
+ * instead of relying on external img.shields.io calls that intermittently fail through GitHub's
+ * Camo image proxy. Live workflow status badges (CI and Docs) stay served directly by GitHub.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,10 +20,11 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 
 const BADGES_START = '<!-- BADGES:START -->';
 const BADGES_END = '<!-- BADGES:END -->';
+export const BADGES_ASSET_REL_DIR = 'docs/_shared/assets/badges';
 
-const MIDNIGHT = '0B1622';
-const STEEL = '16324F';
-const BRASS = 'C88A1E';
+const MIDNIGHT = '#0B1622';
+const STEEL = '#16324F';
+const BRASS = '#C88A1E';
 
 const REPO_URL = 'https://github.com/salvo8519/plclake';
 const DOCS_URL = 'https://salvo8519.github.io/plclake/';
@@ -38,6 +38,15 @@ export interface CodeMetrics {
   postgresMajor: string;
   hasCiWorkflow: boolean;
   hasDocsWorkflow: boolean;
+}
+
+export interface LocalBadgeSpec {
+  filename: string;
+  href: string;
+  alt: string;
+  label: string;
+  message: string;
+  color: string;
 }
 
 function readIfExists(rel: string): string {
@@ -80,28 +89,179 @@ export function collectCodeMetrics(): CodeMetrics {
   };
 }
 
-function encodeShieldSegment(value: string): string {
-  return encodeURIComponent(value.replace(/-/g, '--').replace(/_/g, '__'));
+function escapeXml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
-function shieldUrl(label: string, message: string, color: string): string {
-  const pathPart = `${encodeShieldSegment(label)}-${encodeShieldSegment(message)}-${color}`;
-  const params = new URLSearchParams({ style: 'flat-square', labelColor: MIDNIGHT });
-  return `https://img.shields.io/badge/${pathPart}?${params.toString()}`;
+/** Approximate Verdana 11px width in pixels, slightly generous so glyphs never clip across OS font renderers. */
+function measureBadgeTextPx(text: string): number {
+  let width = 0;
+  for (const ch of text) {
+    if (ch === ' ') width += 4.2;
+    else if ('ilI.,·!|:;'.includes(ch)) width += 3.6;
+    else if ('fjrt()-/'.includes(ch)) width += 4.6;
+    else if ('mwMW@'.includes(ch)) width += 9.8;
+    else if ('ABCDEFGHKNOPQRSTUVXYZ'.includes(ch)) width += 7.8;
+    else if ('0123456789'.includes(ch)) width += 7.0;
+    else width += 6.7;
+  }
+  return Math.ceil(width);
+}
+
+/** Generates a crisp 20px-tall flat-square SVG badge matching GitHub workflow badge proportions. */
+export function renderFlatSquareBadgeSvg(label: string, message: string, color: string): string {
+  const padX = 14;
+  const labelW = measureBadgeTextPx(label) + padX;
+  const msgW = measureBadgeTextPx(message) + padX;
+  const totalW = labelW + msgW;
+  const labelX = (labelW / 2) * 10;
+  const msgX = (labelW + msgW / 2) * 10;
+  const title = escapeXml(`${label}: ${message}`);
+  const safeLabel = escapeXml(label);
+  const safeMsg = escapeXml(message);
+
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${totalW}" height="20" role="img" aria-label="${title}">`,
+    `  <title>${title}</title>`,
+    `  <g shape-rendering="crispEdges">`,
+    `    <rect width="${labelW}" height="20" fill="${MIDNIGHT}" />`,
+    `    <rect x="${labelW}" width="${msgW}" height="20" fill="${color}" />`,
+    `  </g>`,
+    `  <g fill="#FFFFFF" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="110">`,
+    `    <text x="${labelX}" y="140" transform="scale(.1)" fill="#FFFFFF">${safeLabel}</text>`,
+    `    <text x="${msgX}" y="140" transform="scale(.1)" fill="#FFFFFF">${safeMsg}</text>`,
+    `  </g>`,
+    `</svg>`,
+    '',
+  ].join('\n');
 }
 
 function linkedBadge(href: string, alt: string, src: string): string {
   return `<a href="${href}"><img src="${src}" alt="${alt}" /></a>`;
 }
 
-function shield(href: string, alt: string, label: string, message: string, color = STEEL): string {
-  return linkedBadge(href, alt, shieldUrl(label, message, color));
-}
-
-export function buildBadgesBlock(lang: SupportedLanguage, metrics: CodeMetrics = collectCodeMetrics()): string {
+export function getLocalBadgeSpecs(
+  lang: SupportedLanguage,
+  metrics: CodeMetrics = collectCodeMetrics()
+): { status: LocalBadgeSpec[]; stack: LocalBadgeSpec[]; scope: LocalBadgeSpec[] } {
   const isIt = lang === 'it';
   // Pages that exist in both languages; English-only project pages stay on the English site.
   const docs = (page: string) => `${DOCS_URL}${isIt ? 'it/' : ''}${page}`;
+
+  const status: LocalBadgeSpec[] = [
+    {
+      filename: isIt ? 'release-it.svg' : 'release-en.svg',
+      href: `${DOCS_URL}project/release-notes/`,
+      alt: isIt ? `Versione v${metrics.appVersion}` : `Release v${metrics.appVersion}`,
+      label: isIt ? 'versione' : 'release',
+      message: `v${metrics.appVersion}`,
+      color: BRASS,
+    },
+    {
+      filename: isIt ? 'license-it.svg' : 'license-en.svg',
+      href: 'LICENSE',
+      alt: isIt ? 'Licenza Apache-2.0' : 'License Apache-2.0',
+      label: isIt ? 'licenza' : 'license',
+      message: 'Apache-2.0',
+      color: BRASS,
+    },
+  ];
+
+  const stack: LocalBadgeSpec[] = [
+    {
+      filename: 'node.svg',
+      href: docs('getting-started/installation/'),
+      alt: `Node.js ${metrics.nodeMajor}`,
+      label: 'Node.js',
+      message: metrics.nodeMajor,
+      color: STEEL,
+    },
+    {
+      filename: 'python.svg',
+      href: docs('guides/edge-gateway/'),
+      alt: `Edge Gateway Python ${metrics.pythonVersion}`,
+      label: 'edge gateway',
+      message: `Python ${metrics.pythonVersion}`,
+      color: STEEL,
+    },
+    {
+      filename: 'postgres.svg',
+      href: docs('concepts/hot-cold-storage/'),
+      alt: `PostgreSQL ${metrics.postgresMajor}`,
+      label: 'PostgreSQL',
+      message: metrics.postgresMajor,
+      color: STEEL,
+    },
+    {
+      filename: isIt ? 'openapi-it.svg' : 'openapi-en.svg',
+      href: docs('reference/api/'),
+      alt: `OpenAPI ${metrics.openapiVersion}`,
+      label: 'OpenAPI',
+      message: `${metrics.openapiVersion} · ${metrics.endpointCount} ${isIt ? 'operazioni' : 'operations'}`,
+      color: STEEL,
+    },
+    {
+      filename: 'deploy.svg',
+      href: docs('guides/deploy-on-premise/'),
+      alt: 'Docker Compose & Helm',
+      label: 'deploy',
+      message: 'Docker Compose · Helm',
+      color: STEEL,
+    },
+  ];
+
+  const scope: LocalBadgeSpec[] = [
+    {
+      filename: isIt ? 'protocols-it.svg' : 'protocols-en.svg',
+      href: docs('reference/plc-types/'),
+      alt: isIt ? 'Protocolli industriali' : 'Industrial protocols',
+      label: isIt ? 'protocolli' : 'protocols',
+      message: 'OPC UA · Modbus TCP · MQTT · HTTP',
+      color: STEEL,
+    },
+    {
+      filename: 'bi.svg',
+      href: docs('data/bi-grafana-power-bi/'),
+      alt: 'Grafana & Power BI',
+      label: 'BI',
+      message: 'Grafana · Power BI',
+      color: STEEL,
+    },
+    {
+      filename: 'docs.svg',
+      href: docs(''),
+      alt: 'Docs English / Italiano',
+      label: 'docs',
+      message: 'English · Italiano',
+      color: STEEL,
+    },
+  ];
+
+  return { status, stack, scope };
+}
+
+/** All unique local SVG badges across English and Italian READMEs. */
+export function collectExpectedBadgeSvgs(metrics: CodeMetrics = collectCodeMetrics()): Map<string, string> {
+  const svgs = new Map<string, string>();
+  for (const lang of ['en', 'it'] as const) {
+    const groups = getLocalBadgeSpecs(lang, metrics);
+    for (const spec of [...groups.status, ...groups.stack, ...groups.scope]) {
+      if (!svgs.has(spec.filename)) {
+        svgs.set(spec.filename, renderFlatSquareBadgeSvg(spec.label, spec.message, spec.color));
+      }
+    }
+  }
+  return svgs;
+}
+
+export function buildBadgesBlock(lang: SupportedLanguage, metrics: CodeMetrics = collectCodeMetrics()): string {
+  const groups = getLocalBadgeSpecs(lang, metrics);
+  const toLocalLink = (spec: LocalBadgeSpec) =>
+    linkedBadge(spec.href, spec.alt, `${BADGES_ASSET_REL_DIR}/${spec.filename}`);
 
   const status: string[] = [];
   if (metrics.hasCiWorkflow) {
@@ -110,31 +270,14 @@ export function buildBadgesBlock(lang: SupportedLanguage, metrics: CodeMetrics =
     );
   }
   if (metrics.hasDocsWorkflow) {
-    status.push(linkedBadge(docs(''), 'Docs', `${REPO_URL}/actions/workflows/docs.yml/badge.svg`));
+    status.push(
+      linkedBadge(`${REPO_URL}/actions/workflows/docs.yml`, 'Docs', `${REPO_URL}/actions/workflows/docs.yml/badge.svg`)
+    );
   }
-  status.push(
-    shield(`${DOCS_URL}project/release-notes/`, 'Release', isIt ? 'versione' : 'release', `v${metrics.appVersion}`, BRASS),
-    shield('LICENSE', 'License', isIt ? 'licenza' : 'license', 'Apache-2.0', BRASS)
-  );
+  status.push(...groups.status.map(toLocalLink));
 
-  const stack = [
-    shield(docs('getting-started/installation/'), 'Node.js', 'Node.js', metrics.nodeMajor),
-    shield(docs('guides/edge-gateway/'), 'Python', 'edge gateway', `Python ${metrics.pythonVersion}`),
-    shield(docs('concepts/hot-cold-storage/'), 'PostgreSQL', 'PostgreSQL', metrics.postgresMajor),
-    shield(
-      docs('reference/api/'),
-      'OpenAPI',
-      'OpenAPI',
-      `${metrics.openapiVersion} · ${metrics.endpointCount} ${isIt ? 'operazioni' : 'operations'}`
-    ),
-    shield(docs('guides/deploy-on-premise/'), 'Deploy', 'deploy', 'Docker Compose · Helm'),
-  ];
-
-  const scope = [
-    shield(docs('reference/plc-types/'), 'Protocols', isIt ? 'protocolli' : 'protocols', 'OPC UA · Modbus TCP · MQTT · HTTP'),
-    shield(docs('data/bi-grafana-power-bi/'), 'BI', 'BI', 'Grafana · Power BI'),
-    shield(docs(''), 'Docs EN IT', 'docs', 'English · Italiano'),
-  ];
+  const stack = groups.stack.map(toLocalLink);
+  const scope = groups.scope.map(toLocalLink);
 
   const row = (badges: string[]) => badges.map((b) => `  ${b}`);
   return [
@@ -166,6 +309,22 @@ export function extractBadgesSection(content: string): string | null {
   return content.slice(startIdx, endIdx + BADGES_END.length);
 }
 
+function syncBadgeSvgAssets(metrics: CodeMetrics): number {
+  const outDir = path.join(ROOT_DIR, BADGES_ASSET_REL_DIR);
+  fs.mkdirSync(outDir, { recursive: true });
+  const expected = collectExpectedBadgeSvgs(metrics);
+
+  for (const existing of fs.readdirSync(outDir)) {
+    if (existing.endsWith('.svg') && !expected.has(existing)) {
+      fs.unlinkSync(path.join(outDir, existing));
+    }
+  }
+  for (const [filename, svg] of expected) {
+    fs.writeFileSync(path.join(outDir, filename), svg, 'utf-8');
+  }
+  return expected.size;
+}
+
 function syncPackageJsonMeta() {
   const pkgPath = path.join(ROOT_DIR, 'package.json');
   const pkgRaw = fs.readFileSync(pkgPath, 'utf-8');
@@ -195,6 +354,7 @@ function main() {
   syncPackageJsonMeta();
   syncHelmChartVersion();
   const metrics = collectCodeMetrics();
+  const svgCount = syncBadgeSvgAssets(metrics);
   const targets: Array<{ file: string; lang: SupportedLanguage }> = [
     { file: path.join(ROOT_DIR, 'README.md'), lang: 'en' },
     { file: path.join(ROOT_DIR, 'README.it.md'), lang: 'it' },
@@ -211,7 +371,7 @@ function main() {
   }
 
   console.log(
-    `[sync:badges] Metrics -> ${APP_META.name} v${metrics.appVersion}, ${metrics.endpointCount} OpenAPI operations, Node.js ${metrics.nodeMajor}, Python ${metrics.pythonVersion}, PostgreSQL ${metrics.postgresMajor}.`
+    `[sync:badges] Generated ${svgCount} local SVG badges -> ${APP_META.name} v${metrics.appVersion}, ${metrics.endpointCount} OpenAPI operations, Node.js ${metrics.nodeMajor}, Python ${metrics.pythonVersion}, PostgreSQL ${metrics.postgresMajor}.`
   );
 }
 

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="133" height="20" role="img" aria-label="license: Apache-2.0">
+  <title>license: Apache-2.0</title>
+  <g shape-rendering="crispEdges">
+    <rect width="55" height="20" fill="#0B1622" />
+    <rect x="55" width="78" height="20" fill="#C88A1E" />
+  </g>
+  <g fill="#FFFFFF" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="110">
+    <text x="275" y="140" transform="scale(.1)" fill="#FFFFFF">license</text>
+    <text x="940" y="140" transform="scale(.1)" fill="#FFFFFF">Apache-2.0</text>
+  </g>
+</svg>

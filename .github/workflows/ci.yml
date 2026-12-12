@@ -1,4 +1,4 @@
-name: CI — TypeCheck, Biome, Ruff, Security Tests & Edge Drivers
+name: CI
 
 on:
   push:
