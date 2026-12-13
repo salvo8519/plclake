@@ -1,12 +1,12 @@
 {
   "users": {
-    "title": "Utenti Impianto",
-    "subtitle": "Gestisci directory operatori, sessioni revocabili autenticate con scrypt e stato del ciclo di vita degli account.",
-    "addUser": "Crea Utente",
-    "addFirstUser": "Aggiungi Primo Utente",
+    "title": "Utenti",
+    "subtitle": "Account di impianto, ruoli assegnati e sessioni attive.",
+    "addUser": "Nuovo utente",
+    "addFirstUser": "Aggiungi primo utente",
     "searchPlaceholder": "Cerca per email, nome o ruolo...",
-    "filterAllRoles": "Tutti i Ruoli",
-    "loading": "Caricamento account operatore...",
+    "filterAllRoles": "Tutti i ruoli",
+    "loading": "Caricamento account utente...",
     "empty": "Nessun account utente configurato finora.",
     "youBadge": "(Tu)",
     "never": "Mai",
@@ -14,36 +14,36 @@
     "disabled": "Disabilitato",
     "table": {
       "colEmail": "Email",
-      "colFullName": "Nome Completo",
+      "colFullName": "Nome completo",
       "colRole": "Ruolo",
-      "colLastLogin": "Ultimo Accesso (UTC)",
+      "colLastLogin": "Ultimo accesso (UTC)",
       "colStatus": "Stato",
       "colActions": "Azioni",
       "actionsAria": "Azioni per {{email}}",
-      "editUser": "Modifica Utente",
-      "disableAccount": "Disabilita Account",
-      "enableAccount": "Abilita Account",
+      "editUser": "Modifica utente",
+      "disableAccount": "Disabilita account",
+      "enableAccount": "Abilita account",
       "colSessions": "Sessioni aperte",
       "endSessions": "Chiudi sessioni"
     },
     "drawer": {
-      "titleEdit": "Modifica Utente — {{email}}",
-      "titleNew": "Nuovo Account Utente Impianto",
+      "titleEdit": "Modifica utente — {{email}}",
+      "titleNew": "Nuovo account utente",
       "subtitleEdit": "Aggiorna ruolo assegnato, stato dell'account o reimposta la password.",
-      "subtitleNew": "Crea un nuovo account operatore con hashing password scrypt.",
-      "saveChanges": "Salva Modifiche",
-      "createAccount": "Crea Account",
-      "workEmail": "Email Aziendale",
-      "fullName": "Nome Completo",
-      "assignedRole": "Ruolo Assegnato",
+      "subtitleNew": "Crea un nuovo account di impianto con ruolo assegnato.",
+      "saveChanges": "Salva modifiche",
+      "createAccount": "Crea account",
+      "workEmail": "Email aziendale",
+      "fullName": "Nome completo",
+      "assignedRole": "Ruolo assegnato",
       "roleAdminDesc": "admin — Accesso amministrativo completo",
       "roleOperatorDesc": "operator — Operatività impianto e allerte",
-      "roleViewerDesc": "viewer — Monitoraggio BI e audit in sola lettura",
-      "resetPasswordLabel": "Reimposta Password (opzionale, min {{min}} caratteri)",
-      "initialPasswordLabel": "Password Iniziale (min {{min}} caratteri)",
+      "roleViewerDesc": "viewer — Consultazione BI e audit in sola lettura",
+      "resetPasswordLabel": "Reimposta password (opzionale, min {{min}} caratteri)",
+      "initialPasswordLabel": "Password iniziale (min {{min}} caratteri)",
       "resetPasswordPlaceholder": "Lascia vuoto per mantenere la password attuale",
       "initialPasswordPlaceholder": "Minimo {{min}} caratteri",
-      "accountActive": "Account Attivo (deselezionando si revocano subito le sessioni attive)"
+      "accountActive": "Account attivo (deselezionando si chiudono subito le sessioni attive)"
     },
     "messages": {
       "errFullNameRequired": "Il nome completo è obbligatorio.",
@@ -54,13 +54,13 @@
       "errCreateStatus": "Impossibile creare l'utente ({{status}})",
       "errSaveGeneric": "Impossibile salvare l'account utente",
       "updatedOk": "Account utente {{email}} aggiornato.",
-      "createdOk": "Account {{email}} creato (password cifrata con scrypt).",
+      "createdOk": "Account {{email}} creato.",
       "errStatusToggle": "Impossibile aggiornare lo stato dell'utente.",
       "statusActiveOk": "{{email}} è ora attivo.",
-      "statusDisabledOk": "{{email}} è ora disabilitato (sessioni revocate).",
+      "statusDisabledOk": "{{email}} è ora disabilitato (sessioni chiuse).",
       "errSaveMatrixStatus": "Impossibile salvare i permessi dei ruoli ({{status}})",
       "errSaveMatrixGeneric": "Impossibile salvare i permessi dei ruoli",
-      "matrixSavedOk": "Matrice permessi salvata. Menu di navigazione e policy di accesso aggiornati.",
+      "matrixSavedOk": "Permessi salvati. Menu di navigazione e criteri di accesso aggiornati.",
       "errEndSessions": "Impossibile chiudere le sessioni.",
       "sessionsEndedOk": "Chiuse {{count}} sessioni di {{email}}.",
       "confirmEndSessions": "Chiudere tutte le sessioni della console di {{email}}? L'utente dovrà accedere di nuovo."
@@ -71,36 +71,36 @@
     "mustChangePassword": "Deve cambiare la password"
   },
   "roleMatrix": {
-    "title": "Accessi e Permessi per Ruolo",
-    "subtitle": "Confronta e modifica simultaneamente la visibilità delle viste di menu e le capacità operative di tutti i ruoli.",
-    "readOnlyHint": "Sola lettura (richiesto Amministratore)",
+    "title": "Ruoli e permessi",
+    "subtitle": "Visibilità delle sezioni e azioni consentite per ciascun ruolo.",
+    "readOnlyHint": "Sola lettura (richiesto Admin)",
     "unsavedChanges": "Modifiche non salvate",
     "discard": "Annulla",
-    "resetDefaults": "Ripristina Predefiniti",
-    "savePermissions": "Salva Permessi Ruoli",
+    "resetDefaults": "Ripristina predefiniti",
+    "savePermissions": "Salva permessi",
     "saving": "Salvataggio...",
     "savedAt": "Salvato il {{timestamp}}",
-    "helperHint": "Usa le caselle di intestazione di gruppo per attivare o disattivare un'intera sezione di menu. Ogni ruolo configurabile deve mantenere almeno 1 vista attiva.",
+    "helperHint": "Usa le caselle di gruppo per attivare o disattivare un'intera sezione del menu. Ogni ruolo deve mantenere almeno 1 vista attiva.",
     "accountsAcrossRoles": "{{count}} {{accountWord}} su {{roles}} ruoli",
     "accountSingular": "account",
     "accountPlural": "account",
-    "columnHeader": "Vista Menu / Permesso Operativo",
+    "columnHeader": "Sezione / permesso operativo",
     "roleMeta": "{{users}} {{userWord}} · {{views}}/{{total}} viste",
     "userSingular": "utente",
     "userPlural": "utenti",
-    "groupMenuViews": "Viste Menu {{group}}",
-    "capabilitiesHeader": "Capacità Operative e Azioni",
+    "groupMenuViews": "Sezioni {{group}}",
+    "capabilitiesHeader": "Azioni operative",
     "minViewTitle": "Almeno una vista di menu deve rimanere abilitata per questo ruolo",
     "ariaAdminGroup": "Accesso Admin a tutte le viste {{group}}",
     "ariaToggleGroup": "Attiva/disattiva tutte le viste {{group}} per {{role}}",
     "ariaAdminView": "Accesso Admin a {{view}}",
     "ariaRoleView": "Accesso {{role}} a {{view}}",
-    "ariaAdminCaps": "Admin dispone di tutte le capacità operative",
-    "ariaToggleCaps": "Attiva/disattiva tutte le capacità operative per {{role}}",
-    "ariaAdminCap": "Capacità Admin {{cap}}",
-    "ariaRoleCap": "Capacità {{role}} {{cap}}",
-    "adminOnlyCapabilityHint": "Riservato al ruolo Admin: la gestione utenti comprende l'emissione di chiavi API e la modifica di questa matrice. Assegna il ruolo Admin agli account che devono gestire gli utenti.",
-    "adminOnlyViewHint": "Riservata al ruolo Admin: la pagina gestisce utenti, ruoli o chiavi API.",
+    "ariaAdminCaps": "Admin dispone di tutte le azioni operative",
+    "ariaToggleCaps": "Attiva/disattiva tutte le azioni operative per {{role}}",
+    "ariaAdminCap": "Permesso Admin {{cap}}",
+    "ariaRoleCap": "Permesso {{role}} {{cap}}",
+    "adminOnlyCapabilityHint": "Riservato al ruolo Admin: la gestione utenti comprende l'emissione di chiavi API e la modifica di questa matrice. Assegna Admin agli account che gestiscono gli utenti.",
+    "adminOnlyViewHint": "Riservata al ruolo Admin: questa pagina gestisce utenti, ruoli o chiavi API.",
     "groups": {
       "Operations": "Operazioni",
       "Configuration": "Configurazione",
@@ -108,62 +108,62 @@
     },
     "views": {
       "workbench": {
-        "label": "Simulazione Live",
-        "summary": "Workbench flussi in tempo reale, coda telemetrica e feed anomalie"
+        "label": "Simulazione live",
+        "summary": "Simulazione telemetrica in tempo reale, flusso log e ispezione quarantena"
       },
       "fleet": {
-        "label": "Valutazione Flotta",
-        "summary": "Rollup KPI, metriche di disponibilità e ispezione pacchetti in quarantena"
+        "label": "Valutazione flotta",
+        "summary": "Disponibilità macchine, consumi energetici e riepilogo anomalie"
       },
       "connections": {
-        "label": "Connessioni Impianto",
-        "summary": "Endpoint OT, target gateway OPC-UA / Modbus / MQTT"
+        "label": "Connessioni impianto",
+        "summary": "Endpoint PLC e contatori, policy di rete e kit di installazione on-premise"
       },
       "plc_catalog": {
         "label": "Catalogo PLC",
-        "summary": "Schemi macchina, mappatura registri e profili PLC personalizzati"
+        "summary": "Profili macchina, canali telemetrici e contratti di output"
       },
       "job_config": {
-        "label": "Configurazione Job",
-        "summary": "Soglie di windowing, policy watermark e retention storage"
+        "label": "Configurazione job",
+        "summary": "Finestre di aggregazione, soglie di anomalia e criteri di archiviazione"
       },
       "notifications": {
-        "label": "Notifiche e Allerte",
-        "summary": "Coda allerte, canali SMTP / Webhook e diagnostica Mailpit"
+        "label": "Notifiche e allerte",
+        "summary": "Canali email e webhook, regole di allerta e diagnostica Mailpit"
       },
       "users": {
         "label": "Utenti",
-        "summary": "Directory operatori, credenziali e ciclo di vita degli account"
+        "summary": "Account di impianto, ruoli, password e sessioni attive"
       },
       "roles": {
-        "label": "Ruoli e Permessi",
-        "summary": "Policy RBAC per ruolo, visibilità viste di menu e capacità operative"
+        "label": "Ruoli e permessi",
+        "summary": "Visibilità delle sezioni e azioni consentite per ruolo"
       },
       "tokens": {
         "label": "Token API",
-        "summary": "Ciclo di vita X-API-Key scoped, hash cifrati AES-256-GCM e test Scalar"
+        "summary": "Credenziali X-API-Key con scope per BI, script ed edge gateway"
       },
       "audit": {
-        "label": "Registro Audit",
-        "summary": "Tracciamento di accessi, configurazioni ed eventi operativi, con email degli utenti e indirizzi dei client"
+        "label": "Registro audit",
+        "summary": "Storico di accessi, modifiche di configurazione e operazioni registrate"
       }
     },
     "capabilities": {
       "canControlSimulation": {
-        "label": "Controlla Simulazione Live",
-        "description": "Avvia, metti in pausa, riprendi e arresta le simulazioni di flusso"
+        "label": "Controlla simulazione live",
+        "description": "Avvia, metti in pausa, riprendi e arresta le simulazioni"
       },
       "canWriteConfig": {
-        "label": "Modifica Catalogo, Connessioni e Policy Job",
-        "description": "Crea/modifica schemi PLC, connessioni OT e parametri della pipeline"
+        "label": "Modifica catalogo, connessioni e job",
+        "description": "Crea o modifica profili PLC, connessioni di impianto e parametri job"
       },
       "canManageAlerts": {
-        "label": "Gestisci Allerte e Diagnostica",
-        "description": "Prendi in carico allerte, modifica canali SMTP/Webhook, esegui diagnostica Mailpit"
+        "label": "Gestisci allerte e diagnostica",
+        "description": "Prendi in carico allerte, modifica canali email/webhook ed esegui diagnostica SMTP"
       },
       "canManageUsers": {
-        "label": "Gestisci Utenti e Matrice Ruoli",
-        "description": "Crea account, cambia ruoli e configura la visibilità dei menu RBAC"
+        "label": "Gestisci utenti e ruoli",
+        "description": "Crea account, assegna ruoli e modifica i permessi delle sezioni"
       }
     },
     "roles": {
@@ -173,8 +173,8 @@
     }
   },
   "audit": {
-    "title": "Registro di audit di sicurezza e operazioni",
-    "subtitle": "Traccia ogni evento di autenticazione, modifica RBAC, variazione catalogo PLC, rotazione chiavi e presa in carico allerte.",
+    "title": "Registro audit",
+    "subtitle": "Storico di accessi, modifiche di configurazione, chiavi API e gestione allerte.",
     "refresh": "Aggiorna",
     "exportCsv": "Esporta CSV",
     "filters": {
@@ -183,7 +183,7 @@
       "actionPlaceholder": "Filtra azione (POST /users)...",
       "actionAria": "Filtra per azione",
       "outcomeAria": "Filtra per esito",
-      "outcomeAll": "Tutti gli Esiti",
+      "outcomeAll": "Tutti gli esiti",
       "outcomeOk": "OK (2xx)",
       "outcomeDenied": "Negato (401/403)",
       "outcomeError": "Errore (4xx/5xx)",
@@ -193,11 +193,11 @@
     },
     "table": {
       "colTimestamp": "Timestamp (UTC)",
-      "colActor": "Attore e Ruolo",
+      "colActor": "Attore e ruolo",
       "colAction": "Azione",
       "colResource": "Risorsa",
       "colOutcome": "Esito",
-      "colRequestId": "ID Richiesta",
+      "colRequestId": "ID richiesta",
       "loading": "Caricamento registro audit...",
       "empty": "Nessuna voce del registro audit corrisponde ai filtri attivi."
     },
@@ -206,30 +206,30 @@
     }
   },
   "tokens": {
-    "title": "Gestione Chiavi e Token API",
-    "subtitle": "Emetti, ruota e revoca credenziali X-API-Key con scope per strumenti BI, script ed edge gateway. Le chiavi in chiaro sono mostrate una sola volta e salvate cifrate at rest (AES-256-GCM su SHA-256). La rotazione è manuale.",
-    "mintSandbox": "Genera Chiave Test 1h",
-    "mintingSandbox": "Generazione...",
-    "issueKey": "Emetti Chiave API",
-    "openScalar": "Apri API Scalar",
+    "title": "Token API",
+    "subtitle": "Credenziali X-API-Key con scope per integrazioni BI, script ed edge gateway.",
+    "mintSandbox": "Chiave di test 1h",
+    "mintingSandbox": "Creazione...",
+    "issueKey": "Nuova chiave API",
+    "openScalar": "Docs API",
     "readOnlyHint": "Sola lettura (richiesto Admin per emettere o revocare chiavi)",
     "kpi": {
-      "activeKeys": "Chiavi Attive",
-      "activeSub": "Cifrate at rest (AES-256-GCM)",
-      "totalCalls": "Chiamate API Autenticate",
-      "totalCallsSub": "Tracciate in Audit & Log JSON",
-      "expiringSoon": "In Scadenza entro 7 Giorni",
-      "expiringSoonSub": "Ruotare prima della scadenza TTL",
-      "revokedExpired": "Revocate / Scadute",
-      "revokedExpiredSub": "Conservate per tracciabilità audit"
+      "activeKeys": "Chiavi attive",
+      "activeSub": "Salvate cifrate a riposo (AES-256-GCM)",
+      "totalCalls": "Chiamate API autenticate",
+      "totalCallsSub": "Tracciate in audit e log JSON",
+      "expiringSoon": "In scadenza entro 7 giorni",
+      "expiringSoonSub": "Ruotare manualmente prima del TTL",
+      "revokedExpired": "Revocate o scadute",
+      "revokedExpiredSub": "Conservate per storico audit"
     },
     "reveal": {
-      "title": "Nuova Chiave API Emessa — Copia Ora (Visibile Una Sola Volta)",
-      "warning": "Per sicurezza la chiave in chiaro non viene mai salvata sul server e non potrà più essere visualizzata dopo la chiusura di questo banner.",
-      "copyKey": "Copia X-API-Key",
-      "copiedKey": "Chiave Copiata",
-      "copyCurl": "Copia Test cURL",
-      "copiedCurl": "cURL Copiato",
+      "title": "Nuova chiave API emessa — copiala ora",
+      "warning": "Visibile una sola volta. La chiave in chiaro non viene salvata sul server e non potrà più essere visualizzata dopo la chiusura di questo banner.",
+      "copyKey": "Copia chiave",
+      "copiedKey": "Chiave copiata",
+      "copyCurl": "Copia cURL",
+      "copiedCurl": "cURL copiato",
       "testInScalar": "Testa in Scalar",
       "dismiss": "Chiudi"
     },
@@ -238,14 +238,14 @@
       "searchAria": "Cerca chiavi API",
       "all": "Tutte",
       "active": "Attive",
-      "inactive": "Revocate e Scadute"
+      "inactive": "Revocate e scadute"
     },
     "table": {
-      "colName": "Nome Chiave e Prefisso",
-      "colOwner": "Account Proprietario",
+      "colName": "Nome chiave e prefisso",
+      "colOwner": "Account proprietario",
       "colScopes": "Scope",
       "colStatus": "Stato",
-      "colUsage": "Utilizzo e Ultimo Accesso",
+      "colUsage": "Utilizzo e ultimo accesso",
       "colExpiry": "Scadenza (UTC)",
       "colActions": "Azioni",
       "sandboxTag": "SANDBOX",
@@ -253,17 +253,17 @@
       "noExpiry": "Nessuna scadenza",
       "callsCount": "{{count}} chiamate",
       "actionsAria": "Azioni per {{name}}",
-      "rotateKey": "Ruota Chiave",
-      "revokeKey": "Revoca Chiave",
-      "copyPrefix": "Copia Prefisso",
-      "inspectAudit": "Ispeziona Registro Audit",
-      "loading": "Caricamento chiavi API gestite...",
+      "rotateKey": "Ruota chiave",
+      "revokeKey": "Revoca chiave",
+      "copyPrefix": "Copia prefisso",
+      "inspectAudit": "Vedi nel registro audit",
+      "loading": "Caricamento chiavi API...",
       "empty": "Nessuna chiave API corrisponde al filtro attivo.",
       "emptyInitial": "Nessuna chiave API emessa finora. Creane una per integrare sistemi esterni tramite X-API-Key."
     },
     "status": {
       "active": "Attiva",
-      "expiring_soon": "In Scadenza",
+      "expiring_soon": "In scadenza",
       "expired": "Scaduta",
       "revoked": "Revocata"
     },
@@ -271,41 +271,41 @@
       "read": "read",
       "edge": "edge",
       "admin": "admin",
-      "readDesc": "Lettura KPI, catalogo PLC e snapshot live (strumenti BI / Grafana / script); il registro audit solo se il ruolo del proprietario ha la vista Registro Audit",
-      "edgeDesc": "Invio batch telemetrici e sync config collector OT (Edge Gateway / Bridge PLC)",
-      "adminDesc": "Scrittura amministrativa completa: catalogo, connessioni, allerte, utenti e gestione chiavi"
+      "readDesc": "Lettura KPI, catalogo PLC e snapshot live (BI, Grafana, script); registro audit solo se il ruolo del proprietario può vederlo",
+      "edgeDesc": "Invio batch telemetrici e sync configurazione collector OT (edge gateway / bridge PLC)",
+      "adminDesc": "Scrittura amministrativa completa: catalogo, connessioni, allerte, utenti e chiavi API"
     },
     "drawer": {
-      "title": "Emetti Nuova Chiave API",
-      "subtitle": "Genera una X-API-Key revocabile associata a scope a privilegi minimi e a un account proprietario.",
-      "keyName": "Nome Chiave",
-      "keyNamePlaceholder": "es. Power BI Analisi Impianto, Worker Sync MES",
-      "description": "Scopo Integrazione (opzionale)",
-      "descriptionPlaceholder": "Descrivi il sistema esterno o la pipeline che utilizza questa chiave",
-      "owner": "Account Proprietario (Attribuzione Audit)",
-      "scopesLabel": "Scope Autorizzati (Privilegi Minimi)",
-      "ttlLabel": "Policy di Scadenza (TTL)",
-      "ttl1h": "1 ora (Sandbox / Test)",
-      "ttl24h": "24 ore (Integrazione temporanea)",
+      "title": "Nuova chiave API",
+      "subtitle": "Genera una X-API-Key revocabile con scope minimi e proprietario. Mostrata una sola volta; la rotazione è manuale.",
+      "keyName": "Nome chiave",
+      "keyNamePlaceholder": "es. Power BI analisi impianto, worker sync MES",
+      "description": "Scopo (opzionale)",
+      "descriptionPlaceholder": "Descrivi il sistema esterno o la pipeline che usa questa chiave",
+      "owner": "Account proprietario (attribuzione audit)",
+      "scopesLabel": "Scope autorizzati",
+      "ttlLabel": "Scadenza (TTL)",
+      "ttl1h": "1 ora (sandbox / test)",
+      "ttl24h": "24 ore (integrazione temporanea)",
       "ttl7d": "7 giorni",
       "ttl30d": "30 giorni",
-      "ttl90d": "90 giorni (Consigliato produzione)",
+      "ttl90d": "90 giorni (consigliata in produzione)",
       "ttl365d": "365 giorni",
-      "ttlNever": "Nessuna scadenza (Solo rotazione manuale)",
-      "submit": "Genera Chiave API",
+      "ttlNever": "Nessuna scadenza (solo rotazione manuale)",
+      "submit": "Genera chiave API",
       "submitting": "Generazione..."
     },
     "messages": {
       "errNameRequired": "Il nome della chiave deve avere almeno 2 caratteri.",
       "errScopeRequired": "Seleziona almeno uno scope di autorizzazione.",
       "errIssue": "Impossibile emettere la chiave API ({{status}})",
-      "errSandbox": "Impossibile generare la chiave sandbox ({{status}})",
+      "errSandbox": "Impossibile creare la chiave di test ({{status}})",
       "errRotate": "Impossibile ruotare la chiave API ({{status}})",
       "errRevoke": "Impossibile revocare la chiave API ({{status}})",
-      "issuedOk": "Chiave API \"{{name}}\" emessa. Copiala dal banner sicuro qui sotto.",
-      "sandboxOk": "Chiave di test sandbox 1h \"{{name}}\" generata. Clicca \"Testa in Scalar\" per provare subito gli endpoint.",
+      "issuedOk": "Chiave API \"{{name}}\" emessa. Copiala dal banner in alto.",
+      "sandboxOk": "Chiave di test 1h \"{{name}}\" creata. Clicca \"Testa in Scalar\" per provare gli endpoint.",
       "rotatedOk": "Chiave \"{{name}}\" ruotata: la chiave precedente è stata revocata e la sostitutiva è pronta.",
-      "revokedOk": "Chiave API \"{{name}}\" revocata. Tutte le richieste successive con questa chiave riceveranno 401.",
+      "revokedOk": "Chiave API \"{{name}}\" revocata. Le richieste successive con questa chiave riceveranno 401.",
       "prefixCopied": "Prefisso chiave {{prefix}} copiato negli appunti."
     },
     "pagination": {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Activity,
@@ -29,8 +29,16 @@ import {
   ERP_INPUT_COMPACT_CLASS,
   ERP_SEGMENTED_GROUP_CLASS,
   ERP_TABLE_HEAD_ROW_CLASS,
+  ERP_TABLE_ROW_TONE_CLASS,
 } from '../theme/tokens';
-import { DEFAULT_TABLE_PAGE_SIZE, paginateItems, TablePagination } from './ui';
+import {
+  ActionBar,
+  Button,
+  buttonStyles,
+  DataTable,
+  DEFAULT_TABLE_PAGE_SIZE,
+  paginateItems,
+} from './ui';
 
 const MAILPIT_DOCKER_CMD = 'docker compose -f docker-compose.mailpit.yml up -d';
 
@@ -185,7 +193,11 @@ export function SmtpDiagnosticsPanel({
     [apiBaseUrl, searchQuery, t]
   );
 
+  const didInitialFetchRef = useRef(false);
+
   useEffect(() => {
+    if (didInitialFetchRef.current) return;
+    didInitialFetchRef.current = true;
     void fetchMailpitStatus();
     void fetchInbox();
   }, [fetchInbox, fetchMailpitStatus]);
@@ -326,17 +338,17 @@ export function SmtpDiagnosticsPanel({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* Embedded Mailpit API Status Indicator Card (Queue Depth & Connection Status) */}
       <section
         aria-label={t('smtpDiagnostics.statusCardAria')}
-        className="bg-white border border-hairline rounded-[2px] p-5 space-y-3.5"
+        className="bg-surface border border-hairline rounded-md shadow-[0_1px_2px_rgba(11,22,34,0.04)] dark:shadow-none p-4 sm:p-5 space-y-3.5"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <Activity className="w-4 h-4 text-brand shrink-0" />
             <div>
-              <h2 className="text-[13px] font-semibold tracking-tight text-ink">
+              <h2 className="text-[13.5px] font-semibold tracking-tight text-ink">
                 {t('smtpDiagnostics.statusTitle')}
               </h2>
               <p className="text-[11px] text-slate-500">
@@ -346,25 +358,26 @@ export function SmtpDiagnosticsPanel({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 w-full sm:w-auto shrink-0">
             <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer whitespace-nowrap">
               <input
                 type="checkbox"
                 checked={autoPollStatus}
                 onChange={(e) => setAutoPollStatus(e.target.checked)}
-                className="rounded-[2px] border-hairline-strong accent-brand"
+                className="rounded border-hairline-strong accent-brand"
               />
               {t('smtpDiagnostics.autoRefresh')}
             </label>
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="sm"
               disabled={isLoadingStatus}
               onClick={() => void fetchMailpitStatus()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-[#f4f6f9] border border-hairline-strong rounded-[2px] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              className="w-full sm:w-auto"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isLoadingStatus ? 'animate-spin' : ''}`} />
               {isLoadingStatus ? t('smtpDiagnostics.checking') : t('smtpDiagnostics.checkStatus')}
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -469,10 +482,10 @@ export function SmtpDiagnosticsPanel({
       </section>
 
       {/* SMTP Target Summary & Handshake Verification Strip */}
-      <section className="bg-white border border-hairline rounded-[2px] p-5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      <section className="bg-surface border border-hairline rounded-md shadow-[0_1px_2px_rgba(11,22,34,0.04)] dark:shadow-none p-4 sm:p-5 space-y-3">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">
-            <h2 className="text-[13px] font-semibold tracking-tight text-ink">
+            <h2 className="text-[13.5px] font-semibold tracking-tight text-ink">
               {t('smtpDiagnostics.relayTitle')}
             </h2>
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 font-mono tabular-nums">
@@ -508,24 +521,20 @@ export function SmtpDiagnosticsPanel({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={onNavigateToConfig}
-              className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-[#f4f6f9] border border-hairline-strong rounded-[2px] transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-            >
+          <ActionBar className="shrink-0">
+            <Button variant="secondary" size="sm" onClick={onNavigateToConfig}>
               {t('smtpDiagnostics.editSmtpSettings')}
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
               disabled={isVerifying}
               onClick={() => void handleVerifySmtp()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-chrome hover:bg-[#13294b] rounded-[2px] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
             >
               <ShieldCheck className="w-3.5 h-3.5" />
               {isVerifying ? t('smtpDiagnostics.verifying') : t('smtpDiagnostics.verifyHandshake')}
-            </button>
-          </div>
+            </Button>
+          </ActionBar>
         </div>
 
         {verifyResult && (
@@ -562,11 +571,11 @@ export function SmtpDiagnosticsPanel({
       </section>
 
       {/* Main 2-Column Diagnostics Split: Test Email Composer (Left) + Mailpit API Results (Right) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         {/* Left: Test Email Composer */}
-        <section className="xl:col-span-5 bg-white border border-hairline rounded-[2px] p-5 space-y-4">
+        <section className="xl:col-span-5 bg-surface border border-hairline rounded-md shadow-[0_1px_2px_rgba(11,22,34,0.04)] dark:shadow-none p-4 sm:p-5 space-y-4">
           <div className="border-b border-hairline pb-3">
-            <h2 className="text-[13px] font-semibold tracking-tight text-ink flex items-center gap-2">
+            <h2 className="text-[13.5px] font-semibold tracking-tight text-ink flex items-center gap-2">
               <Send className="w-4 h-4 text-brand" />
               {t('smtpDiagnostics.composerTitle')}
             </h2>
@@ -616,18 +625,20 @@ export function SmtpDiagnosticsPanel({
               />
             </div>
 
-            <div className="flex items-center justify-between gap-3 pt-3 border-t border-hairline">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-hairline">
               <span className="text-[11px] text-slate-500 font-mono truncate">
                 {t('smtpDiagnostics.viaHost', { host: smtpConfig.host, port: smtpConfig.port })}
               </span>
-              <button
+              <Button
                 type="submit"
+                variant="primary"
+                size="sm"
                 disabled={isSending}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-medium text-white bg-brand hover:bg-brand-hover rounded-[2px] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                className="w-full sm:w-auto"
               >
                 <Send className="w-3.5 h-3.5" />
                 {isSending ? t('smtpDiagnostics.sending') : t('smtpDiagnostics.sendTestEmail')}
-              </button>
+              </Button>
             </div>
           </form>
 
@@ -690,10 +701,10 @@ export function SmtpDiagnosticsPanel({
         </section>
 
         {/* Right: Live Mailpit API Inbox Inspector */}
-        <section className="xl:col-span-7 bg-white border border-hairline rounded-[2px] p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-3">
+        <section className="xl:col-span-7 bg-surface border border-hairline rounded-md shadow-[0_1px_2px_rgba(11,22,34,0.04)] dark:shadow-none p-4 sm:p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-hairline pb-3">
             <div>
-              <h2 className="text-[13px] font-semibold tracking-tight text-ink flex items-center gap-2">
+              <h2 className="text-[13.5px] font-semibold tracking-tight text-ink flex items-center gap-2">
                 <Mail className="w-4 h-4 text-brand" />
                 {t('smtpDiagnostics.inboxTitle')}
               </h2>
@@ -727,41 +738,42 @@ export function SmtpDiagnosticsPanel({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <ActionBar className="shrink-0">
               {apiBaseUrl && (
                 <a
                   href={apiBaseUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-[#f4f6f9] border border-hairline-strong rounded-[2px] transition-colors whitespace-nowrap shrink-0"
+                  className={buttonStyles('secondary', 'sm')}
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
                   {t('smtpDiagnostics.mailpitUi')}
                 </a>
               )}
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="sm"
                 disabled={isLoadingInbox}
                 onClick={() => void fetchInbox()}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-[#f4f6f9] border border-hairline-strong rounded-[2px] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isLoadingInbox ? 'animate-spin' : ''}`} />
                 {t('smtpDiagnostics.refresh')}
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
+                fullWidthMobile={Boolean(apiBaseUrl)}
                 disabled={isClearingInbox || !inbox?.reachable || (inbox?.total ?? 0) === 0}
                 onClick={() => void handleClearInbox()}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-red-700 bg-white hover:bg-red-50 border border-hairline-strong rounded-[2px] transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 {t('smtpDiagnostics.clearInbox')}
-              </button>
-            </div>
+              </Button>
+            </ActionBar>
           </div>
 
           {/* Mailpit API Endpoint & Search Bar */}
-          <form onSubmit={handleSearchSubmit} className="grid grid-cols-1 md:grid-cols-12 gap-2 items-end">
+          <form onSubmit={handleSearchSubmit} className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
             <div className="md:col-span-5">
               <label htmlFor="mailpit-api-url" className="block text-[11px] font-medium text-slate-600 mb-1">
                 {t('smtpDiagnostics.apiBaseUrlLabel')}
@@ -789,14 +801,16 @@ export function SmtpDiagnosticsPanel({
               />
             </div>
             <div className="md:col-span-2">
-              <button
+              <Button
                 type="submit"
+                variant="secondary"
+                size="sm"
                 disabled={isLoadingInbox}
-                className="w-full inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-[#f4f6f9] border border-hairline-strong rounded-[2px] transition-colors cursor-pointer whitespace-nowrap"
+                className="w-full"
               >
                 <Search className="w-3.5 h-3.5" />
                 {t('smtpDiagnostics.queryBtn')}
-              </button>
+              </Button>
             </div>
           </form>
 
@@ -821,17 +835,13 @@ export function SmtpDiagnosticsPanel({
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <code className="px-2.5 py-1.5 bg-[#f8f9fb] border border-hairline-strong rounded-[2px] text-[11px] font-mono text-ink">
+                <code className="px-2.5 py-1.5 bg-[#f8f9fb] border border-hairline-strong rounded-md text-[11px] font-mono text-ink max-w-full overflow-x-auto">
                   {MAILPIT_DOCKER_CMD}
                 </code>
-                <button
-                  type="button"
-                  onClick={copyMailpitCmd}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium bg-white hover:bg-[#f4f6f9] border border-hairline-strong rounded-[2px] text-slate-700 transition-colors cursor-pointer"
-                >
+                <Button variant="secondary" size="xs" onClick={copyMailpitCmd}>
                   {copiedCmd ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Copy className="w-3.5 h-3.5" />}
                   {copiedCmd ? t('smtpDiagnostics.copied') : t('smtpDiagnostics.copyCommand')}
-                </button>
+                </Button>
               </div>
             </div>
           ) : inbox && inbox.messages.length === 0 ? (
@@ -850,59 +860,57 @@ export function SmtpDiagnosticsPanel({
 
               return (
                 <div className="overflow-hidden">
-                  <div className="erp-table-scroll">
-                    <table className="w-full min-w-[520px] text-left border-collapse text-xs">
-                      <thead>
-                        <tr className={ERP_TABLE_HEAD_ROW_CLASS}>
-                          <th className="py-2.5 px-3">{t('smtpDiagnostics.colReceived')}</th>
-                          <th className="py-2.5 px-3">{t('smtpDiagnostics.colSubjectRecipients')}</th>
-                          <th className="py-2.5 px-3 text-right">{t('smtpDiagnostics.colSize')}</th>
+                  <DataTable
+                    minWidthClass="min-w-[520px]"
+                    colCount={3}
+                    head={
+                      <tr className={ERP_TABLE_HEAD_ROW_CLASS}>
+                        <th className="py-2.5 px-3">{t('smtpDiagnostics.colReceived')}</th>
+                        <th className="py-2.5 px-3">{t('smtpDiagnostics.colSubjectRecipients')}</th>
+                        <th className="py-2.5 px-3 text-right">{t('smtpDiagnostics.colSize')}</th>
+                      </tr>
+                    }
+                    pagination={{
+                      currentPage: safeInboxPage,
+                      totalItems: allMessages.length,
+                      pageSize: DEFAULT_TABLE_PAGE_SIZE,
+                      maxVisiblePages: 3,
+                      onPageChange: setInboxPage,
+                      itemLabel: t('smtpDiagnostics.paginationMessages'),
+                      hideWhenSinglePage: true,
+                    }}
+                  >
+                    {pagedMessages.map((msg) => {
+                      const isSelected = msg.id === selectedId;
+                      return (
+                        <tr
+                          key={msg.id}
+                          onClick={() => void handleSelectMessage(msg.id)}
+                          className={`cursor-pointer ${
+                            isSelected ? ERP_TABLE_ROW_TONE_CLASS.selected : ERP_TABLE_ROW_TONE_CLASS.default
+                          }`}
+                        >
+                          <td className="py-2 px-3 font-mono text-[11px] text-slate-600 whitespace-nowrap tabular-nums align-top">
+                            {new Date(msg.createdAt).toLocaleTimeString()}
+                          </td>
+                          <td className="py-2 px-3 align-top">
+                            <div className="font-medium text-ink">{msg.subject}</div>
+                            <div className="text-[11px] text-slate-500 font-mono truncate max-w-md">
+                              {msg.from} &rarr; {msg.to.join(', ')}
+                            </div>
+                            {msg.snippet && (
+                              <div className="text-[11px] text-slate-500 truncate max-w-md mt-0.5">
+                                {msg.snippet}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2 px-3 font-mono text-[11px] text-slate-600 text-right whitespace-nowrap tabular-nums align-top">
+                            {formatBytes(msg.sizeBytes)}
+                          </td>
                         </tr>
-                      </thead>
-                      <tbody className="divide-y divide-hairline">
-                        {pagedMessages.map((msg) => {
-                          const isSelected = msg.id === selectedId;
-                          return (
-                            <tr
-                              key={msg.id}
-                              onClick={() => void handleSelectMessage(msg.id)}
-                              className={`cursor-pointer transition-colors ${
-                                isSelected ? 'bg-brand-subtle' : 'hover:bg-[#f8f9fb]'
-                              }`}
-                            >
-                              <td className="py-2 px-3 font-mono text-[11px] text-slate-600 whitespace-nowrap tabular-nums align-top">
-                                {new Date(msg.createdAt).toLocaleTimeString()}
-                              </td>
-                              <td className="py-2 px-3 align-top">
-                                <div className="font-medium text-ink">{msg.subject}</div>
-                                <div className="text-[11px] text-slate-500 font-mono truncate max-w-md">
-                                  {msg.from} &rarr; {msg.to.join(', ')}
-                                </div>
-                                {msg.snippet && (
-                                  <div className="text-[11px] text-slate-500 truncate max-w-md mt-0.5">
-                                    {msg.snippet}
-                                  </div>
-                                )}
-                              </td>
-                              <td className="py-2 px-3 font-mono text-[11px] text-slate-600 text-right whitespace-nowrap tabular-nums align-top">
-                                {formatBytes(msg.sizeBytes)}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  <TablePagination
-                    currentPage={safeInboxPage}
-                    totalItems={allMessages.length}
-                    pageSize={DEFAULT_TABLE_PAGE_SIZE}
-                    maxVisiblePages={3}
-                    onPageChange={setInboxPage}
-                    itemLabel={t('smtpDiagnostics.paginationMessages')}
-                    hideWhenSinglePage
-                  />
+                      );
+                    })}
+                  </DataTable>
                 </div>
               );
             })()
@@ -912,7 +920,7 @@ export function SmtpDiagnosticsPanel({
 
       {/* Selected Mailpit Message Detail Inspector */}
       {(selectedId || detailError) && (
-        <section className="bg-white border border-hairline rounded-[2px] p-5 space-y-3">
+        <section className="bg-surface border border-hairline rounded-md shadow-[0_1px_2px_rgba(11,22,34,0.04)] dark:shadow-none p-4 sm:p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-3">
             <div>
               <h3 className="text-[13px] font-semibold tracking-tight text-ink">
@@ -945,13 +953,13 @@ export function SmtpDiagnosticsPanel({
               )}
             </div>
 
-            <div className={`${ERP_SEGMENTED_GROUP_CLASS} shrink-0`}>
+            <div className={`${ERP_SEGMENTED_GROUP_CLASS} shrink-0 max-w-full overflow-x-auto`}>
               {(['text', 'html', 'headers'] as const).map((tab) => (
                 <button
                   key={tab}
                   type="button"
                   onClick={() => setInspectorTab(tab)}
-                  className={`px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`px-3 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                     inspectorTab === tab
                       ? 'bg-brand text-white'
                       : 'text-slate-600 hover:bg-[#f4f6f9] hover:text-ink'
@@ -975,7 +983,7 @@ export function SmtpDiagnosticsPanel({
             <div className="text-xs text-red-700">{detailError}</div>
           ) : selectedDetail ? (
             inspectorTab === 'text' ? (
-              <pre className="p-3.5 bg-[#f8f9fb] border border-hairline rounded-[2px] text-xs font-mono text-slate-800 whitespace-pre-wrap overflow-x-auto max-h-80">
+              <pre className="p-3.5 bg-[#f8f9fb] border border-hairline rounded-md text-xs font-mono text-slate-800 whitespace-pre-wrap overflow-x-auto max-h-80">
                 {selectedDetail.text || t('smtpDiagnostics.noPlainText')}
               </pre>
             ) : inspectorTab === 'html' ? (
@@ -984,7 +992,7 @@ export function SmtpDiagnosticsPanel({
                   title={t('smtpDiagnostics.htmlPreviewTitle')}
                   sandbox=""
                   srcDoc={selectedDetail.html}
-                  className="w-full h-72 border border-hairline rounded-[2px] bg-white"
+                  className="w-full h-72 border border-hairline rounded-md bg-white"
                 />
               ) : (
                 <div className="py-4 text-xs text-slate-500">
@@ -1001,8 +1009,8 @@ export function SmtpDiagnosticsPanel({
                       </tr>
                     ) : (
                       Object.entries(selectedDetail.headers).map(([hdrName, values]) => (
-                        <tr key={hdrName}>
-                          <td className="py-1.5 px-3 text-slate-600 font-semibold whitespace-nowrap align-top bg-[#f8f9fa] w-44">
+                        <tr key={hdrName} className={ERP_TABLE_ROW_TONE_CLASS.default}>
+                          <td className="py-1.5 px-3 text-slate-700 dark:text-[#d2e0ee] font-semibold whitespace-nowrap align-top bg-[#f8f9fa] dark:bg-[#14283e] w-44">
                             {hdrName}
                           </td>
                           <td className="py-1.5 px-3 text-slate-800 break-all">

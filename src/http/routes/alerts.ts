@@ -7,6 +7,14 @@ import { getRequestContext, logInternalError } from '../requestInput.ts';
 export function registerAlertRoutes(apiRouter: Router, ctx: HttpContext): void {
   const { alertEngine, authAuditManager, resolveActor, requireScope, requireFeature, probeRateLimit } = ctx;
   const mailInboxEnabled = requireFeature(OPTIONAL_FEATURES.mailInbox);
+  const isPolicyBlocked = (error: string | null | undefined): boolean =>
+    Boolean(
+      error &&
+        (error.includes('SSRF_BLOCKED') ||
+          error.startsWith('Invalid Mailpit URL') ||
+          error.startsWith('Mailpit URL') ||
+          error.startsWith('Mailpit Web UI'))
+    );
 
   apiRouter.get('/alerts', requireScope('read'), (req, res) => {
     // Chat and incident webhook URLs usually embed their own access token (Slack, Teams), so
@@ -71,7 +79,7 @@ export function registerAlertRoutes(apiRouter: Router, ctx: HttpContext): void {
         recipient: typeof req.body?.recipient === 'string' ? req.body.recipient : undefined,
         webhookUrl: typeof req.body?.webhookUrl === 'string' ? req.body.webhookUrl : undefined,
       });
-      res.status(outcome.status === 'sent' ? 200 : 502).json({ outcome });
+      res.status(outcome.status !== 'sent' && isPolicyBlocked(outcome.error) ? 502 : 200).json({ outcome });
     } catch (err) {
       logInternalError(err, 'Alert channel test failed', requestId);
       res.status(500).json({
@@ -121,7 +129,7 @@ export function registerAlertRoutes(apiRouter: Router, ctx: HttpContext): void {
   // SMTP Diagnostics & Mailpit REST API Proxy
   apiRouter.post('/alerts/smtp/verify', probeRateLimit, requireScope('admin', 'canManageAlerts'), async (_req, res) => {
     const result = await alertEngine.verifySmtpConnection();
-    res.status(result.reachable ? 200 : 502).json(result);
+    res.status(!result.reachable && isPolicyBlocked(result.error) ? 502 : 200).json(result);
   });
 
   apiRouter.post('/alerts/smtp/send-test', probeRateLimit, requireScope('admin', 'canManageAlerts'), async (req, res) => {
@@ -132,7 +140,7 @@ export function registerAlertRoutes(apiRouter: Router, ctx: HttpContext): void {
         subject: typeof req.body?.subject === 'string' ? req.body.subject : undefined,
         body: typeof req.body?.body === 'string' ? req.body.body : undefined,
       });
-      res.status(result.outcome.status === 'sent' ? 200 : 502).json(result);
+      res.status(result.outcome.status !== 'sent' && isPolicyBlocked(result.outcome.error) ? 502 : 200).json(result);
     } catch (err) {
       logInternalError(err, 'SMTP diagnostic send failed', requestId);
       res.status(500).json({
@@ -146,7 +154,7 @@ export function registerAlertRoutes(apiRouter: Router, ctx: HttpContext): void {
   apiRouter.get('/alerts/mailpit/status', mailInboxEnabled, requireScope('admin', 'canManageAlerts'), async (req, res) => {
     const apiBaseUrl = typeof req.query.apiBaseUrl === 'string' ? req.query.apiBaseUrl : undefined;
     const result = await alertEngine.fetchMailpitStatus(apiBaseUrl);
-    res.status(result.connected ? 200 : 502).json(result);
+    res.status(!result.connected && isPolicyBlocked(result.error) ? 502 : 200).json(result);
   });
 
   apiRouter.get('/alerts/mailpit/messages', mailInboxEnabled, requireScope('admin', 'canManageAlerts'), async (req, res) => {
@@ -154,18 +162,18 @@ export function registerAlertRoutes(apiRouter: Router, ctx: HttpContext): void {
     const query = typeof req.query.query === 'string' ? req.query.query : undefined;
     const apiBaseUrl = typeof req.query.apiBaseUrl === 'string' ? req.query.apiBaseUrl : undefined;
     const result = await alertEngine.fetchMailpitMessages({ limit, query, apiBaseUrl });
-    res.status(result.reachable ? 200 : 502).json(result);
+    res.status(!result.reachable && isPolicyBlocked(result.error) ? 502 : 200).json(result);
   });
 
   apiRouter.get('/alerts/mailpit/messages/:id', mailInboxEnabled, requireScope('admin', 'canManageAlerts'), async (req, res) => {
     const apiBaseUrl = typeof req.query.apiBaseUrl === 'string' ? req.query.apiBaseUrl : undefined;
     const result = await alertEngine.fetchMailpitMessageDetail(req.params.id, apiBaseUrl);
-    res.status(result.reachable ? 200 : 502).json(result);
+    res.status(!result.reachable && isPolicyBlocked(result.error) ? 502 : 200).json(result);
   });
 
   apiRouter.delete('/alerts/mailpit/messages', mailInboxEnabled, requireScope('admin', 'canManageAlerts'), async (req, res) => {
     const apiBaseUrl = typeof req.query.apiBaseUrl === 'string' ? req.query.apiBaseUrl : undefined;
     const result = await alertEngine.clearMailpitInbox(apiBaseUrl);
-    res.status(result.cleared ? 200 : 502).json(result);
+    res.status(!result.cleared && isPolicyBlocked(result.error) ? 502 : 200).json(result);
   });
 }

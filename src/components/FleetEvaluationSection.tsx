@@ -5,9 +5,17 @@ import type { LiveRunSnapshot, MachineDomain, MachineState } from '../types/pipe
 import {
   ERP_INPUT_COMPACT_CLASS,
   ERP_SEGMENTED_GROUP_CLASS,
-  ERP_TABLE_HEAD_ROW_CLASS,
+  ERP_TABLE_ROW_TONE_CLASS,
 } from '../theme/tokens';
-import { DEFAULT_TABLE_PAGE_SIZE, paginateItems, TablePagination } from './ui';
+import {
+  Button,
+  DataTable,
+  DEFAULT_TABLE_PAGE_SIZE,
+  paginateItems,
+  SectionCard,
+  SectionHeader,
+  StatusIndicator,
+} from './ui';
 
 interface FleetEvaluationSectionProps {
   liveRun: LiveRunSnapshot | null;
@@ -250,28 +258,24 @@ export function FleetEvaluationSection({ liveRun }: FleetEvaluationSectionProps)
   };
 
   return (
-    <div className="space-y-5">
-      <section className="bg-white border border-hairline rounded-[2px] overflow-hidden">
-        <div className="px-5 py-4 border-b border-hairline flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div>
-            <h1 className="text-[15px] font-semibold tracking-tight text-ink">
-              {t('fleet.title')}
-            </h1>
-            <p className="text-xs text-slate-600 mt-0.5">
-              {t('fleet.subtitle')}
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            disabled={filteredRollups.length === 0}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-hairline-strong hover:bg-[#f4f6f9] disabled:opacity-50 rounded-[2px] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" />
-            {t('fleet.exportCsv')}
-          </button>
-        </div>
+    <div className="space-y-4">
+      <SectionCard>
+        <SectionHeader
+          as="h1"
+          title={t('fleet.title')}
+          subtitle={t('fleet.subtitle')}
+          actions={
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleExportCsv}
+              disabled={filteredRollups.length === 0}
+            >
+              <Download className="w-3.5 h-3.5" />
+              {t('fleet.exportCsv')}
+            </Button>
+          }
+        />
 
         <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-hairline">
           <div className="px-5 py-4">
@@ -306,17 +310,17 @@ export function FleetEvaluationSection({ liveRun }: FleetEvaluationSectionProps)
             </div>
           </div>
         </div>
-      </section>
+      </SectionCard>
 
-      <section className="bg-white overflow-hidden">
-        <div className="px-5 py-3 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className={`${ERP_SEGMENTED_GROUP_CLASS} w-fit flex-wrap`}>
+      <SectionCard>
+        <div className="px-4 sm:px-5 py-3 bg-surface border-b border-hairline flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className={`${ERP_SEGMENTED_GROUP_CLASS} max-w-full overflow-x-auto`}>
             {availableLines.map((line) => (
               <button
                 key={line}
                 type="button"
                 onClick={() => setLineFilter(line)}
-                className={`px-2.5 py-1.5 text-[11px] font-mono font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-3 text-[11px] font-mono font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   lineFilter === line
                     ? 'bg-brand text-white'
                     : 'text-slate-600 hover:bg-[#f4f6f9] hover:text-ink'
@@ -328,138 +332,132 @@ export function FleetEvaluationSection({ liveRun }: FleetEvaluationSectionProps)
           </div>
 
           <div className="relative w-full sm:w-64">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t('fleet.searchPlaceholder')}
               aria-label={t('fleet.searchAria')}
-              className={`${ERP_INPUT_COMPACT_CLASS} pl-8`}
+              className={`${ERP_INPUT_COMPACT_CLASS} pl-9`}
             />
           </div>
         </div>
 
-        <div className="erp-table-scroll">
-          <table className="w-full min-w-[1180px] text-left border-collapse text-xs">
-            <thead>
-              <tr className={ERP_TABLE_HEAD_ROW_CLASS}>
-                <th className="py-2.5 px-4">{t('fleet.table.colMachine')}</th>
-                <th className="py-2.5 px-3">{t('fleet.table.colLineProfile')}</th>
-                <th className="py-2.5 px-3">{t('fleet.table.colLatestState')}</th>
-                <th className="py-2.5 px-3 text-right">{t('fleet.table.colSamples')}</th>
-                <th className="py-2.5 px-3 text-right">{t('fleet.table.colWindows')}</th>
-                <th className="py-2.5 px-3 text-right">{t('fleet.table.colAnomalous')}</th>
-                <th className="py-2.5 px-3 text-right">{t('fleet.table.colLeadFail')}</th>
-                <th className="py-2.5 px-3 text-right">{t('fleet.table.colPrimary')}</th>
-                <th className="py-2.5 px-3 text-right">{t('fleet.table.colUptime')}</th>
-                <th className="py-2.5 px-3 text-right">{t('fleet.table.colVolume')}</th>
-                <th className="py-2.5 px-3 text-right">{t('fleet.table.colTemp')}</th>
-                <th className="py-2.5 px-3 text-right">{t('fleet.table.colFaultSec')}</th>
-                <th className="py-2.5 px-4 text-right">{t('fleet.table.colMissedBeats')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-hairline">
-              {filteredRollups.length === 0 ? (
-                <tr>
-                  <td colSpan={13} className="py-8 text-center text-slate-500">
-                    {t('fleet.table.empty')}
-                  </td>
-                </tr>
-              ) : (
-                pagedRollups.map((row) => {
-                  const anomalyPct =
-                    row.windowsCount > 0
-                      ? ((row.anomalousWindows / row.windowsCount) * 100).toFixed(0)
-                      : '0';
-                  return (
-                    <tr key={row.machineId} className="hover:bg-[#f8f9fb] transition-colors">
-                      <td className="py-2 px-4 font-mono font-semibold text-slate-900">
-                        {row.machineId}
-                      </td>
-                      <td className="py-2 px-3 text-slate-600 font-mono">
-                        {row.lineId} · {row.machineType}{' '}
-                        <span className="text-slate-400">({row.domain})</span>
-                      </td>
-                      <td
-                        className={`py-2 px-3 font-mono font-medium ${
-                          row.latestState === 'FAULT'
-                            ? 'text-red-700'
-                            : row.latestState === 'DEGRADED'
-                            ? 'text-amber-700'
-                            : row.latestState === 'RUNNING'
-                            ? 'text-emerald-700'
-                            : 'text-slate-600'
-                        }`}
-                      >
-                        {row.latestState}
-                      </td>
-                      <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-800">
-                        {row.totalSamples.toLocaleString()}
-                      </td>
-                      <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-800">
-                        {row.windowsCount}
-                      </td>
-                      <td
-                        className={`py-2 px-3 text-right font-mono tabular-nums font-medium ${
-                          row.anomalousWindows > 0 ? 'text-red-700' : 'text-emerald-700'
-                        }`}
-                      >
-                        {row.anomalousWindows} ({anomalyPct}%)
-                      </td>
-                      <td
-                        className={`py-2 px-3 text-right font-mono tabular-nums font-medium ${
-                          row.leadFailWindows > 0 ? 'text-amber-700' : 'text-slate-700'
-                        }`}
-                      >
-                        {row.leadFailWindows}
-                      </td>
-                      <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-800 whitespace-nowrap">
-                        {row.primaryMeanAvg.toFixed(1)} / {row.primaryPeak.toFixed(1)}{' '}
-                        <span className="text-slate-500">{row.primaryMetricUnit}</span>
-                      </td>
-                      <td
-                        className={`py-2 px-3 text-right font-mono tabular-nums font-medium ${
-                          row.availabilityPct === null
-                            ? 'text-slate-500'
-                            : row.availabilityPct < 95
-                            ? 'text-amber-700'
-                            : 'text-emerald-700'
-                        }`}
-                      >
-                        {row.availabilityPct === null ? '--' : `${row.availabilityPct.toFixed(1)}%`}
-                      </td>
-                      <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-900 whitespace-nowrap">
-                        {row.baOutputEstimate}
-                      </td>
-                      <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-800 whitespace-nowrap">
-                        {row.tempMeanAvg === null ? '--' : row.tempMeanAvg.toFixed(1)} /{' '}
-                        {row.tempPeak === null ? '--' : row.tempPeak.toFixed(1)} C
-                      </td>
-                      <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-800">
-                        {row.faultSecTotal.toFixed(1)}
-                      </td>
-                      <td className="py-2 px-4 text-right font-mono tabular-nums text-slate-800">
-                        {row.missingHeartbeatsTotal}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          minWidthClass="min-w-[1180px]"
+          isEmpty={filteredRollups.length === 0}
+          emptyMessage={t('fleet.table.empty')}
+          columns={[
+            { key: 'machine', label: t('fleet.table.colMachine'), className: 'px-4' },
+            { key: 'profile', label: t('fleet.table.colLineProfile'), className: 'px-3' },
+            { key: 'state', label: t('fleet.table.colLatestState'), className: 'px-3' },
+            { key: 'samples', label: t('fleet.table.colSamples'), align: 'right', className: 'px-3' },
+            { key: 'windows', label: t('fleet.table.colWindows'), align: 'right', className: 'px-3' },
+            { key: 'anomalous', label: t('fleet.table.colAnomalous'), align: 'right', className: 'px-3' },
+            { key: 'leadFail', label: t('fleet.table.colLeadFail'), align: 'right', className: 'px-3' },
+            { key: 'primary', label: t('fleet.table.colPrimary'), align: 'right', className: 'px-3' },
+            { key: 'uptime', label: t('fleet.table.colUptime'), align: 'right', className: 'px-3' },
+            { key: 'volume', label: t('fleet.table.colVolume'), align: 'right', className: 'px-3' },
+            { key: 'temp', label: t('fleet.table.colTemp'), align: 'right', className: 'px-3' },
+            { key: 'faultSec', label: t('fleet.table.colFaultSec'), align: 'right', className: 'px-3' },
+            { key: 'missedBeats', label: t('fleet.table.colMissedBeats'), align: 'right', className: 'px-4' },
+          ]}
+          pagination={{
+            currentPage: safePage,
+            totalItems: filteredRollups.length,
+            pageSize: DEFAULT_TABLE_PAGE_SIZE,
+            maxVisiblePages: 3,
+            onPageChange: setCurrentPage,
+            itemLabel: t('fleet.pagination.machines'),
+            hideWhenSinglePage: true,
+          }}
+        >
+          {pagedRollups.map((row) => {
+            const anomalyPct =
+              row.windowsCount > 0
+                ? ((row.anomalousWindows / row.windowsCount) * 100).toFixed(0)
+                : '0';
+            const rowToneClass =
+              row.latestState === 'FAULT'
+                ? ERP_TABLE_ROW_TONE_CLASS.danger
+                : row.latestState === 'DEGRADED'
+                  ? ERP_TABLE_ROW_TONE_CLASS.warn
+                  : ERP_TABLE_ROW_TONE_CLASS.default;
+            const stateTone =
+              row.latestState === 'FAULT'
+                ? 'danger'
+                : row.latestState === 'DEGRADED'
+                  ? 'warn'
+                  : row.latestState === 'RUNNING'
+                    ? 'ok'
+                    : 'neutral';
 
-        <TablePagination
-          currentPage={safePage}
-          totalItems={filteredRollups.length}
-          pageSize={DEFAULT_TABLE_PAGE_SIZE}
-          maxVisiblePages={3}
-          onPageChange={setCurrentPage}
-          itemLabel={t('fleet.pagination.machines')}
-          hideWhenSinglePage
-        />
-      </section>
+            return (
+              <tr key={row.machineId} className={rowToneClass}>
+                <td className="py-2 px-4 font-mono font-semibold text-slate-900">
+                  {row.machineId}
+                </td>
+                <td className="py-2 px-3 text-slate-600 font-mono">
+                  {row.lineId} · {row.machineType}{' '}
+                  <span className="text-slate-400">({row.domain})</span>
+                </td>
+                <td className="py-2 px-3 whitespace-nowrap">
+                  <StatusIndicator tone={stateTone} label={row.latestState} />
+                </td>
+                <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-800">
+                  {row.totalSamples.toLocaleString()}
+                </td>
+                <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-800">
+                  {row.windowsCount}
+                </td>
+                <td
+                  className={`py-2 px-3 text-right font-mono tabular-nums font-semibold ${
+                    row.anomalousWindows > 0 ? 'text-status-danger' : 'text-status-ok'
+                  }`}
+                >
+                  {row.anomalousWindows} ({anomalyPct}%)
+                </td>
+                <td
+                  className={`py-2 px-3 text-right font-mono tabular-nums font-semibold ${
+                    row.leadFailWindows > 0 ? 'text-status-warn' : 'text-slate-700'
+                  }`}
+                >
+                  {row.leadFailWindows}
+                </td>
+                <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-800 whitespace-nowrap">
+                  {row.primaryMeanAvg.toFixed(1)} / {row.primaryPeak.toFixed(1)}{' '}
+                  <span className="text-slate-500">{row.primaryMetricUnit}</span>
+                </td>
+                <td
+                  className={`py-2 px-3 text-right font-mono tabular-nums font-semibold ${
+                    row.availabilityPct === null
+                      ? 'text-slate-500'
+                      : row.availabilityPct < 95
+                        ? 'text-status-warn'
+                        : 'text-status-ok'
+                  }`}
+                >
+                  {row.availabilityPct === null ? '--' : `${row.availabilityPct.toFixed(1)}%`}
+                </td>
+                <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-900 whitespace-nowrap">
+                  {row.baOutputEstimate}
+                </td>
+                <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-800 whitespace-nowrap">
+                  {row.tempMeanAvg === null ? '--' : row.tempMeanAvg.toFixed(1)} /{' '}
+                  {row.tempPeak === null ? '--' : row.tempPeak.toFixed(1)} C
+                </td>
+                <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-800">
+                  {row.faultSecTotal.toFixed(1)}
+                </td>
+                <td className="py-2 px-4 text-right font-mono tabular-nums text-slate-800">
+                  {row.missingHeartbeatsTotal}
+                </td>
+              </tr>
+            );
+          })}
+        </DataTable>
+      </SectionCard>
     </div>
   );
 }

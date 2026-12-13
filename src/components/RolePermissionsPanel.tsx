@@ -6,7 +6,6 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
-  ShieldCheck,
   Undo2,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -23,7 +22,7 @@ import {
   isViewGrantable,
   type RoleCapabilityKey,
 } from '../config/rolePolicy.ts';
-import { ERP_TABLE_HEAD_ROW_CLASS } from '../theme/tokens';
+import { ERP_TABLE_HEAD_ROW_CLASS, ERP_TABLE_ROW_TONE_CLASS } from '../theme/tokens';
 import { formatUtcTimestamp } from '../utils/formatters';
 import { Button, ErpCheckbox, SectionCard, SectionHeader } from './ui';
 
@@ -290,11 +289,10 @@ export function RolePermissionsPanel({
     users.length === 1 ? t('roleMatrix.accountSingular') : t('roleMatrix.accountPlural');
 
   return (
-    <SectionCard borderless ariaLabelledBy="role-access-panel-heading">
+    <SectionCard ariaLabelledBy="role-access-panel-heading">
       <SectionHeader
         as={headingAs}
         id="role-access-panel-heading"
-        icon={<ShieldCheck className="w-4 h-4" />}
         title={t('roleMatrix.title')}
         subtitle={
           <>
@@ -315,7 +313,7 @@ export function RolePermissionsPanel({
               </Button>
             )}
             {!isAdminSession && (
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 mr-1 whitespace-nowrap">
+              <span className="col-span-2 sm:col-span-1 justify-center sm:justify-start inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 sm:mr-1 whitespace-nowrap">
                 <Lock className="w-3.5 h-3.5 text-slate-500" />
                 {t('roleMatrix.readOnlyHint')}
               </span>
@@ -324,9 +322,9 @@ export function RolePermissionsPanel({
             {hasUnsavedChanges && (
               <span
                 role="status"
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-800 mr-1 whitespace-nowrap"
+                className="col-span-2 sm:col-span-1 justify-center sm:justify-start inline-flex items-center gap-1.5 text-xs font-medium text-status-warn sm:mr-1 whitespace-nowrap"
               >
-                <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                <AlertTriangle className="w-3.5 h-3.5 text-status-warn shrink-0" />
                 {t('roleMatrix.unsavedChanges')}
               </span>
             )}
@@ -356,6 +354,7 @@ export function RolePermissionsPanel({
             <Button
               variant="primary"
               size="sm"
+              fullWidthMobile={Boolean(onRefresh) !== hasUnsavedChanges}
               disabled={!isAdminSession || isSavingMatrix || !hasUnsavedChanges}
               onClick={onSaveMatrix}
             >
@@ -367,7 +366,7 @@ export function RolePermissionsPanel({
       />
 
       {/* Helper Strip */}
-      <div className="px-5 py-2.5 bg-white flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+      <div className="px-4 sm:px-5 py-2.5 bg-surface border-b border-hairline flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
         <div className="flex items-center gap-2">
           <CheckSquare className="w-3.5 h-3.5 text-brand shrink-0" />
           <span>{t('roleMatrix.helperHint')}</span>
@@ -428,9 +427,9 @@ export function RolePermissionsPanel({
               return [
                 <tr
                   key={`group-${groupName}`}
-                  className="bg-[#f8f9fa]"
+                  className="bg-[#f8f9fa] dark:bg-[#14283e]"
                 >
-                  <td className="py-2 px-5 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-600">
+                  <td className="py-2 px-5 text-xs font-semibold text-slate-700 dark:text-[#d2e0ee]">
                     {t('roleMatrix.groupMenuViews', { group: groupLabel })}
                   </td>
                   {ROLE_COLUMNS.map(({ id: roleId }) => {
@@ -480,7 +479,7 @@ export function RolePermissionsPanel({
                   const viewLabel = t(`roleMatrix.views.${view.id}.label`);
                   const viewSummary = t(`roleMatrix.views.${view.id}.summary`);
                   return (
-                    <tr key={view.id} className="hover:bg-[#f8f9fb] transition-colors">
+                    <tr key={view.id} className={ERP_TABLE_ROW_TONE_CLASS.default}>
                       <td className="py-2.5 px-5">
                         <div className="font-medium text-ink whitespace-nowrap">
                           {viewLabel}
@@ -541,8 +540,8 @@ export function RolePermissionsPanel({
             })}
 
             {/* Action Capabilities Section Header with Bulk Toggle */}
-            <tr className="bg-[#f8f9fa]">
-              <td className="py-2.5 px-5 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink">
+            <tr className="bg-[#f8f9fa] dark:bg-[#14283e]">
+              <td className="py-2.5 px-5 text-xs font-semibold text-ink dark:text-[#d2e0ee]">
                 {t('roleMatrix.capabilitiesHeader')}
               </td>
               {ROLE_COLUMNS.map(({ id: roleId }) => {
@@ -582,7 +581,7 @@ export function RolePermissionsPanel({
               const capDesc = t(`roleMatrix.capabilities.${cap.key}.description`);
               const adminOnly = !isCapabilityGrantable('operator', cap.key);
               return (
-                <tr key={cap.key} className="hover:bg-[#f8f9fb] transition-colors">
+                <tr key={cap.key} className={ERP_TABLE_ROW_TONE_CLASS.default}>
                   <td className="py-2.5 px-5">
                     <div className="font-medium text-ink">{capLabel}</div>
                     <div className="text-[11px] text-slate-500 mt-0.5">{capDesc}</div>

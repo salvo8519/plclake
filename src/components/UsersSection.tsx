@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { MIN_USER_PASSWORD_LENGTH } from '../config/passwordPolicy.ts';
+import { UI_CACHE_SETTINGS } from '../config/uiSettings';
 import {
   AlertCircle,
   LogOut,
@@ -8,7 +9,6 @@ import {
   RefreshCw,
   Search,
   UserPlus,
-  Users,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type {
@@ -16,12 +16,19 @@ import type {
   UserAccountPublic,
   UserRole,
 } from '../types/pipeline';
-import { ERP_INPUT_CLASS, ERP_TABLE_HEAD_ROW_CLASS } from '../theme/tokens';
+import {
+  ERP_INPUT_CLASS,
+  ERP_INPUT_COMPACT_CLASS,
+  ERP_TABLE_CUE_CLASS,
+  ERP_TABLE_HEAD_ROW_CLASS,
+  ERP_TABLE_ROW_TONE_CLASS,
+} from '../theme/tokens';
 import { apiFetch } from '../utils/apiAuth';
-import { fetchApiJson } from '../utils/apiJson';
 import { extractErrorMessage, formatUtcTimestamp } from '../utils/formatters';
+import { setCachedQuery, useCachedQuery } from '../utils/queryCache';
 import {
   Button,
+  DataTable,
   DEFAULT_TABLE_PAGE_SIZE,
   paginateItems,
   RowActionMenu,
@@ -29,17 +36,18 @@ import {
   SectionHeader,
   SlideOverDrawer,
   StatusBanner,
-  TablePagination,
+  StatusIndicator,
 } from './ui';
 
 interface UsersSectionProps {
   currentUser: SessionUserInfo | null;
 }
 
+const USERS_QUERY_KEY = '/api/v1/users';
+const POLICY_QUERY_KEY = '/api/v1/auth/policy';
+
 export function UsersSection({ currentUser }: UsersSectionProps) {
   const { t } = useTranslation(['administration', 'common']);
-  const [users, setUsers] = useState<UserAccountPublic[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
   const [banner, setBanner] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [usersPage, setUsersPage] = useState(1);
   const [searchQuery, setSearchQuery] = useState('');
@@ -57,32 +65,34 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
   const [drawerError, setDrawerError] = useState<string | null>(null);
 
   const isAdminSession = !currentUser || currentUser.role === 'admin';
-  // The server policy (AUTH_PASSWORD_MIN_LENGTH) can raise the built-in floor.
-  const [minPasswordLength, setMinPasswordLength] = useState(MIN_USER_PASSWORD_LENGTH);
 
-  const loadUsers = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const [usersRes, policyRes] = await Promise.all([
-        fetchApiJson<{ users: UserAccountPublic[] }>('/api/v1/users'),
-        fetchApiJson<{ passwordMinLength?: number }>('/api/v1/auth/policy'),
-      ]);
-      if (policyRes.ok && typeof policyRes.data.passwordMinLength === 'number') {
-        setMinPasswordLength(policyRes.data.passwordMinLength);
-      }
-      if (usersRes.ok) {
-        setUsers(usersRes.data.users ?? []);
-      } else {
-        setBanner({ kind: 'err', text: t('common:errors.loadFailed', { error: usersRes.error }) });
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  }, [t]);
+  const {
+    data: usersPayload,
+    error: usersError,
+    isLoading,
+    refresh: refreshUsers,
+  } = useCachedQuery<{ users: UserAccountPublic[] }>(USERS_QUERY_KEY);
+
+  const { data: policyPayload } = useCachedQuery<{ passwordMinLength?: number }>(
+    POLICY_QUERY_KEY,
+    { staleTimeMs: UI_CACHE_SETTINGS.referenceStaleMs }
+  );
+
+  const users = useMemo(() => usersPayload?.users ?? [], [usersPayload]);
+  const minPasswordLength =
+    typeof policyPayload?.passwordMinLength === 'number'
+      ? policyPayload.passwordMinLength
+      : MIN_USER_PASSWORD_LENGTH;
 
   useEffect(() => {
-    void loadUsers();
-  }, [loadUsers]);
+    if (usersError) {
+      setBanner({ kind: 'err', text: t('common:errors.loadFailed', { error: usersError }) });
+    }
+  }, [usersError, t]);
+
+  const commitUsers = (nextUsers: UserAccountPublic[]) => {
+    setCachedQuery(USERS_QUERY_KEY, { users: nextUsers });
+  };
 
   const filteredUsers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -176,7 +186,7 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
             payload.error || t('administration:users.messages.errUpdateStatus', { status: resp.status })
           );
         }
-        setUsers(payload.users ?? users);
+        commitUsers(payload.users ?? users);
         closeUserDrawer();
         setBanner({
           kind: 'ok',
@@ -202,7 +212,7 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
             payload.error || t('administration:users.messages.errCreateStatus', { status: resp.status })
           );
         }
-        setUsers(payload.users ?? users);
+        commitUsers(payload.users ?? users);
         closeUserDrawer();
         setBanner({
           kind: 'ok',
@@ -234,7 +244,7 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
       });
       return;
     }
-    setUsers(payload.users ?? users);
+    commitUsers(payload.users ?? users);
     setBanner({
       kind: 'ok',
       text: !user.active
@@ -256,7 +266,7 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
       setBanner({ kind: 'err', text: payload.error || t('administration:users.messages.errEndSessions') });
       return;
     }
-    setUsers(payload.users ?? users);
+    commitUsers(payload.users ?? users);
     setBanner({
       kind: 'ok',
       text: t('administration:users.messages.sessionsEndedOk', { email: user.email, count: payload.ended ?? 0 }),
@@ -270,7 +280,7 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
   );
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {banner && (
         <StatusBanner
           kind={banner.kind}
@@ -280,16 +290,14 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
       )}
 
       {/* User Directory Table */}
-      <SectionCard borderless>
+      <SectionCard>
         <SectionHeader
           as="h1"
-          icon={<Users className="w-4 h-4" />}
           title={`${t('administration:users.title')} (${filteredUsers.length})`}
           subtitle={t('administration:users.subtitle')}
-          className="border-b-0"
           actions={
             <>
-              <Button variant="secondary" size="sm" onClick={() => void loadUsers()}>
+              <Button variant="secondary" size="sm" onClick={() => void refreshUsers()}>
                 <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
                 {t('common:actions.refresh')}
               </Button>
@@ -307,9 +315,9 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
         />
 
         {/* Scalable Search & Role Filter Strip */}
-        <div className="px-5 py-2.5 bg-white border-t border-hairline flex flex-wrap items-center gap-2.5">
-          <div className="relative flex-1 min-w-[220px] max-w-sm">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <div className="px-4 sm:px-5 py-3 bg-surface border-b border-hairline flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="relative w-full sm:flex-1 sm:min-w-[220px] sm:max-w-sm">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
               value={searchQuery}
@@ -319,7 +327,7 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
               }}
               placeholder={t('administration:users.searchPlaceholder')}
               aria-label={t('administration:users.searchPlaceholder')}
-              className={`${ERP_INPUT_CLASS} pl-8 py-1.5 text-xs`}
+              className={`${ERP_INPUT_COMPACT_CLASS} pl-9`}
             />
           </div>
           <select
@@ -329,7 +337,7 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
               setUsersPage(1);
             }}
             aria-label={t('administration:users.table.colRole')}
-            className={`${ERP_INPUT_CLASS} w-auto min-w-[150px] py-1.5 text-xs`}
+            className={`${ERP_INPUT_COMPACT_CLASS} w-full sm:w-auto sm:min-w-[160px]`}
           >
             <option value="all">{t('administration:users.filterAllRoles')}</option>
             <option value="admin">{t('administration:roleMatrix.roles.admin')}</option>
@@ -338,131 +346,128 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
           </select>
         </div>
 
-        <div className="erp-table-scroll">
-          <table className="w-full min-w-[780px] text-left border-collapse text-xs">
-            <thead>
-              <tr className={ERP_TABLE_HEAD_ROW_CLASS}>
-                <th className="py-2.5 px-5">{t('administration:users.table.colEmail')}</th>
-                <th className="py-2.5 px-3">{t('administration:users.table.colFullName')}</th>
-                <th className="py-2.5 px-3">{t('administration:users.table.colRole')}</th>
-                <th className="py-2.5 px-3">{t('administration:users.table.colLastLogin')}</th>
-                <th className="py-2.5 px-3 text-right">{t('administration:users.table.colSessions')}</th>
-                <th className="py-2.5 px-3">{t('administration:users.table.colStatus')}</th>
-                <th className="py-2.5 px-5 text-right w-16">{t('administration:users.table.colActions')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-hairline">
-              {isLoading && users.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-8 px-5 text-center text-xs text-slate-500">
-                    {t('administration:users.loading')}
-                  </td>
-                </tr>
-              ) : filteredUsers.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-8 px-5 text-center text-xs text-slate-600">
-                    <p>{t('administration:users.empty')}</p>
-                    {isAdminSession && users.length === 0 && (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        onClick={openNewUserDrawer}
-                        className="mt-2"
-                      >
-                        <UserPlus className="w-3.5 h-3.5" />
-                        {t('administration:users.addFirstUser')}
-                      </Button>
-                    )}
-                  </td>
-                </tr>
-              ) : (
-                pagedUsers.map((u) => (
-                  <tr
-                    key={u.id}
-                    className={!u.active ? 'opacity-60 bg-slate-50/50' : 'hover:bg-[#f8f9fb] transition-colors'}
+        <DataTable
+          minWidthClass="min-w-[780px]"
+          colCount={7}
+          isLoading={isLoading && !usersPayload}
+          head={
+            <tr className={ERP_TABLE_HEAD_ROW_CLASS}>
+              <th className="py-2.5 px-5">{t('administration:users.table.colEmail')}</th>
+              <th className="py-2.5 px-3">{t('administration:users.table.colFullName')}</th>
+              <th className="py-2.5 px-3">{t('administration:users.table.colRole')}</th>
+              <th className="py-2.5 px-3">{t('administration:users.table.colLastLogin')}</th>
+              <th className="py-2.5 px-3 text-right">{t('administration:users.table.colSessions')}</th>
+              <th className="py-2.5 px-3">{t('administration:users.table.colStatus')}</th>
+              <th className="py-2.5 px-5 text-right w-16">{t('administration:users.table.colActions')}</th>
+            </tr>
+          }
+          pagination={{
+            currentPage: safeUsersPage,
+            totalItems: filteredUsers.length,
+            pageSize: DEFAULT_TABLE_PAGE_SIZE,
+            maxVisiblePages: 3,
+            onPageChange: setUsersPage,
+            itemLabel: t('administration:users.pagination.accounts'),
+            hideWhenSinglePage: true,
+          }}
+        >
+          {filteredUsers.length === 0 ? (
+            <tr>
+              <td colSpan={7} className="py-8 px-5 text-center text-xs text-slate-600">
+                <p>{t('administration:users.empty')}</p>
+                {isAdminSession && users.length === 0 && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={openNewUserDrawer}
+                    className="mt-2"
                   >
-                    <td className="py-2.5 px-5 font-mono font-medium text-ink">
-                      {u.email}
-                      {currentUser?.id === u.id && (
-                        <span className="ml-2 text-[10px] font-sans font-semibold uppercase text-brand">
-                          {t('administration:users.youBadge')}
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-3 text-slate-800">{u.fullName}</td>
-                    <td className="py-2.5 px-3 font-mono text-slate-700 uppercase text-[11px]">
-                      {t(`administration:roleMatrix.roles.${u.role}`)}
-                    </td>
-                    <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600 tabular-nums">
-                      {formatUtcTimestamp(u.lastLoginAt, t('administration:users.never'))}
-                    </td>
-                    <td className="py-2.5 px-3 font-mono text-[11px] text-slate-700 tabular-nums text-right">
-                      {u.activeSessions ?? 0}
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <span
-                        className={`font-mono text-[11px] font-semibold uppercase ${
-                          u.active ? 'text-emerald-700' : 'text-slate-500'
-                        }`}
-                      >
-                        {u.active ? t('administration:users.active') : t('administration:users.disabled')}
-                      </span>
-                      {u.active && u.mustChangePassword && (
-                        <span className="block text-[10px] text-amber-800">
-                          {t('administration:users.mustChangePassword')}
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-5 text-right whitespace-nowrap">
-                      <RowActionMenu
-                        ariaLabel={t('administration:users.table.actionsAria', { email: u.email })}
-                        disabled={!isAdminSession}
-                        items={[
-                          {
-                            id: 'edit',
-                            label: t('administration:users.table.editUser'),
-                            icon: <Pencil className="w-3.5 h-3.5" />,
-                            onClick: () => openEditUserDrawer(u),
-                            disabled: !isAdminSession,
-                          },
-                          {
-                            id: 'end-sessions',
-                            label: t('administration:users.table.endSessions'),
-                            icon: <LogOut className="w-3.5 h-3.5" />,
-                            onClick: () => void handleEndSessions(u),
-                            // Your own sessions end with Sign Out, not from here.
-                            disabled: !isAdminSession || !u.activeSessions || u.id === currentUser?.id,
-                          },
-                          {
-                            id: 'toggle-status',
-                            label: u.active
-                              ? t('administration:users.table.disableAccount')
-                              : t('administration:users.table.enableAccount'),
-                            icon: <Power className="w-3.5 h-3.5" />,
-                            tone: u.active ? 'danger' : 'default',
-                            dividerBefore: true,
-                            onClick: () => void handleQuickToggleStatus(u),
-                            disabled: !isAdminSession,
-                          },
-                        ]}
+                    <UserPlus className="w-3.5 h-3.5" />
+                    {t('administration:users.addFirstUser')}
+                  </Button>
+                )}
+              </td>
+            </tr>
+          ) : (
+            pagedUsers.map((u) => (
+              <tr
+                key={u.id}
+                className={
+                  u.active ? ERP_TABLE_ROW_TONE_CLASS.default : ERP_TABLE_ROW_TONE_CLASS.disabled
+                }
+              >
+                <td className="py-2.5 px-5 font-mono font-medium text-ink">
+                  {u.email}
+                  {currentUser?.id === u.id && (
+                    <span className={`ml-2 text-[10px] font-sans font-semibold uppercase ${ERP_TABLE_CUE_CLASS}`}>
+                      {t('administration:users.youBadge')}
+                    </span>
+                  )}
+                </td>
+                <td className="py-2.5 px-3 text-slate-800">{u.fullName}</td>
+                <td className="py-2.5 px-3 font-mono text-slate-700 uppercase text-[11px]">
+                  {t(`administration:roleMatrix.roles.${u.role}`)}
+                </td>
+                <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600 tabular-nums">
+                  {formatUtcTimestamp(u.lastLoginAt, t('administration:users.never'))}
+                </td>
+                <td className="py-2.5 px-3 font-mono text-[11px] text-slate-700 tabular-nums text-right">
+                  {u.activeSessions ?? 0}
+                </td>
+                <td className="py-2.5 px-3">
+                  <StatusIndicator
+                    tone={u.active ? 'ok' : 'neutral'}
+                    label={u.active ? t('administration:users.active') : t('administration:users.disabled')}
+                    mono
+                  />
+                  {u.active && u.mustChangePassword && (
+                    <div className="mt-0.5">
+                      <StatusIndicator
+                        tone="warn"
+                        label={t('administration:users.mustChangePassword')}
+                        className="text-[10px]"
                       />
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        <TablePagination
-          currentPage={safeUsersPage}
-          totalItems={filteredUsers.length}
-          pageSize={DEFAULT_TABLE_PAGE_SIZE}
-          maxVisiblePages={3}
-          onPageChange={setUsersPage}
-          itemLabel={t('administration:users.pagination.accounts')}
-          hideWhenSinglePage
-        />
+                    </div>
+                  )}
+                </td>
+                <td className="py-2.5 px-5 text-right whitespace-nowrap">
+                  <RowActionMenu
+                    ariaLabel={t('administration:users.table.actionsAria', { email: u.email })}
+                    disabled={!isAdminSession}
+                    items={[
+                      {
+                        id: 'edit',
+                        label: t('administration:users.table.editUser'),
+                        icon: <Pencil className="w-3.5 h-3.5" />,
+                        onClick: () => openEditUserDrawer(u),
+                        disabled: !isAdminSession,
+                      },
+                      {
+                        id: 'end-sessions',
+                        label: t('administration:users.table.endSessions'),
+                        icon: <LogOut className="w-3.5 h-3.5" />,
+                        onClick: () => void handleEndSessions(u),
+                        // Your own sessions end with Sign Out, not from here.
+                        disabled: !isAdminSession || !u.activeSessions || u.id === currentUser?.id,
+                      },
+                      {
+                        id: 'toggle-status',
+                        label: u.active
+                          ? t('administration:users.table.disableAccount')
+                          : t('administration:users.table.enableAccount'),
+                        icon: <Power className="w-3.5 h-3.5" />,
+                        tone: u.active ? 'danger' : 'default',
+                        dividerBefore: true,
+                        onClick: () => void handleQuickToggleStatus(u),
+                        disabled: !isAdminSession,
+                      },
+                    ]}
+                  />
+                </td>
+              </tr>
+            ))
+          )}
+        </DataTable>
       </SectionCard>
 
       {/* Right-Side Slide-Over Drawer for Create / Edit User */}
@@ -505,7 +510,7 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
           {drawerError && (
             <div
               role="alert"
-              className="px-3 py-2.5 rounded-[2px] border border-red-200 bg-red-50 text-red-900 text-xs flex items-start gap-2"
+              className="px-3 py-2.5 rounded-md border border-red-200 bg-red-50 text-red-900 text-xs flex items-start gap-2"
             >
               <AlertCircle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
               <span>{drawerError}</span>
@@ -588,7 +593,7 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
                   type="checkbox"
                   checked={formActive}
                   onChange={(e) => setFormActive(e.target.checked)}
-                  className="rounded-[2px] border-hairline-strong accent-brand"
+                  className="rounded border-hairline-strong accent-brand"
                 />
                 {t('administration:users.drawer.accountActive')}
               </label>

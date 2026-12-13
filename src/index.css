@@ -24,24 +24,39 @@
   --color-chrome-active: #162b41;
   --color-chrome-border: #1a2c3f;
 
-  --color-canvas: #f4f5f6;
+  --color-canvas: #f3f5f8;
   --color-surface: #ffffff;
   --color-ink: #101b26;
 
   /* Architectural Neutral Hairline Borders */
-  --color-hairline: #e5e7eb;
-  --color-hairline-strong: #cbd2da;
-  --color-table-head: #f8f9fa;
+  --color-hairline: #e2e8f0;
+  --color-hairline-strong: #cbd5e1;
+  --color-table-head: #f8fafc;
+  --color-table-head-ink: #475569;
+  --color-table-row: #ffffff;
+  --color-table-row-alt: #ffffff;
+  --color-table-row-hover: #f4f6f9;
+  --color-table-row-selected: #eef3f7;
+  --color-table-row-selected-accent: #16324f;
+  --color-table-row-warn: rgba(255, 251, 235, 0.75);
+  --color-table-row-warn-hover: rgba(254, 243, 199, 0.8);
+  --color-table-row-warn-accent: #d97706;
+  --color-table-row-danger: rgba(254, 242, 242, 0.7);
+  --color-table-row-danger-hover: rgba(254, 226, 226, 0.8);
+  --color-table-row-danger-accent: #dc2626;
+  --color-table-row-disabled: rgba(248, 250, 252, 0.7);
+  --color-table-link: #16324f;
 
   /* Semantic Operational Status Colors (strictly separated from Brushed Brass brand accent) */
   --color-status-ok: #0f6b54;
   --color-status-warn: #b45309;
   --color-status-danger: #b4232c;
+  --color-status-neutral: #475569;
 
   /* Scrollbar Tokens */
-  --color-scrollbar-track: #f1f3f5;
-  --color-scrollbar-thumb: #9ca6b2;
-  --color-scrollbar-thumb-hover: #64707d;
+  --color-scrollbar-track: #f1f5f9;
+  --color-scrollbar-thumb: #94a3b8;
+  --color-scrollbar-thumb-hover: #64748b;
 }
 
 @layer base {
@@ -121,7 +136,7 @@
 
 .erp-table-scroll::-webkit-scrollbar-thumb {
   background-color: var(--color-scrollbar-thumb);
-  border-radius: 1px;
+  border-radius: 3px;
   border: 1px solid var(--color-scrollbar-track);
 }
 
@@ -158,3 +173,441 @@
   caret-color: #f1f5f9;
   transition: background-color 9999s ease-in-out 0s;
 }
+
+/* Industrial Midnight Steel Dark Theme aligned with LoginScreen palette */
+.dark {
+  color-scheme: dark;
+  --color-brand: #326ca6;
+  --color-brand-hover: #3f7db9;
+  --color-brand-subtle: #132539;
+  --color-brand-border: #274463;
+
+  --color-accent: #d4a03c;
+  --color-accent-hover: #e0b050;
+  --color-accent-ink: #e4bc69;
+  --color-accent-subtle: #241d11;
+  --color-accent-border: #4f3d1e;
+
+  --color-canvas: #07101a;
+  --color-surface: #0f1e2e;
+  --color-ink: #f1f5f9;
+
+  --color-hairline: #1e3348;
+  --color-hairline-strong: #2a425c;
+  --color-table-head: #14283e;
+  --color-table-head-ink: #d2e0ee;
+  --color-table-row: #0f1e2e;
+  --color-table-row-alt: #132539;
+  --color-table-row-hover: #1b3450;
+  --color-table-row-selected: #193654;
+  --color-table-row-selected-accent: #60a5fa;
+  --color-table-row-warn: rgba(217, 119, 6, 0.16);
+  --color-table-row-warn-hover: rgba(217, 119, 6, 0.24);
+  --color-table-row-warn-accent: #fbbf24;
+  --color-table-row-danger: rgba(220, 38, 38, 0.17);
+  --color-table-row-danger-hover: rgba(220, 38, 38, 0.25);
+  --color-table-row-danger-accent: #f87171;
+  --color-table-row-disabled: #0c1824;
+  --color-table-link: #7cc0ff;
+
+  /* Colorblind-safe high-luminance dark status tones (distinct RGB separation) */
+  --color-status-ok: #5eead4;
+  --color-status-warn: #fde047;
+  --color-status-danger: #fda4af;
+  --color-status-neutral: #cbd5e1;
+
+  --color-scrollbar-track: #0b1622;
+  --color-scrollbar-thumb: #273e56;
+  --color-scrollbar-thumb-hover: #3a5675;
+}
+
+/* Semantic Table Row & Badge Primitives (Light mode preserved; Dark mode high-contrast) */
+tr.erp-row-base {
+  background-color: var(--color-table-row);
+}
+
+tr.erp-row-base:hover {
+  background-color: var(--color-table-row-hover);
+}
+
+tr.erp-row-warn {
+  background-color: var(--color-table-row-warn);
+}
+
+tr.erp-row-warn:hover {
+  background-color: var(--color-table-row-warn-hover);
+}
+
+tr.erp-row-danger {
+  background-color: var(--color-table-row-danger);
+}
+
+tr.erp-row-danger:hover {
+  background-color: var(--color-table-row-danger-hover);
+}
+
+tr.erp-row-selected {
+  background-color: var(--color-table-row-selected);
+}
+
+tr.erp-row-selected:hover {
+  background-color: var(--color-table-row-selected);
+}
+
+tr.erp-row-disabled {
+  background-color: var(--color-table-row-disabled);
+}
+
+tr.erp-row-disabled:hover {
+  background-color: var(--color-table-row-hover);
+}
+
+/* Light-mode disabled rows retain subtle visual softening without killing contrast */
+:not(.dark) tr.erp-row-disabled {
+  color: #64748b;
+}
+
+/* Dark-mode crisp left accent bars on highlighted rows (immune to border-collapse quirks) */
+.dark tr.erp-row-warn > td:first-child {
+  box-shadow: inset 3px 0 0 var(--color-table-row-warn-accent);
+}
+
+.dark tr.erp-row-danger > td:first-child {
+  box-shadow: inset 3px 0 0 var(--color-table-row-danger-accent);
+}
+
+.dark tr.erp-row-selected > td:first-child {
+  box-shadow: inset 3px 0 0 var(--color-table-row-selected-accent);
+}
+
+.dark tr.erp-row-disabled > td:first-child {
+  box-shadow: inset 3px 0 0 #476482;
+}
+
+.erp-table-cue {
+  color: var(--color-table-link);
+}
+
+/* Centralized Scope / Tag Badges (Light mode matches original ERP tones; Dark mode high contrast) */
+.erp-scope-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem 0.5rem;
+  border-radius: 0.25rem;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.erp-scope-badge-admin {
+  background-color: #eef3f8;
+  color: #16324f;
+  border-color: #c7d5e2;
+}
+
+.erp-scope-badge-edge {
+  background-color: #ecfdf5;
+  color: #065f46;
+  border-color: #a7f3d0;
+}
+
+.erp-scope-badge-read {
+  background-color: #f1f5f9;
+  color: #334155;
+  border-color: #cbd5e1;
+}
+
+.erp-scope-badge-sandbox {
+  background-color: #fffbeb;
+  color: #92400e;
+  border-color: #fde68a;
+}
+
+.erp-scope-badge-neutral {
+  background-color: #f8fafc;
+  color: #475569;
+  border-color: #e2e8f0;
+}
+
+.dark .erp-scope-badge-admin {
+  background-color: rgba(56, 139, 253, 0.18);
+  color: #93c5fd;
+  border-color: rgba(96, 165, 250, 0.4);
+}
+
+.dark .erp-scope-badge-edge {
+  background-color: rgba(45, 212, 191, 0.16);
+  color: #5eead4;
+  border-color: rgba(94, 234, 212, 0.38);
+}
+
+.dark .erp-scope-badge-read {
+  background-color: rgba(148, 163, 184, 0.18);
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.38);
+}
+
+.dark .erp-scope-badge-sandbox {
+  background-color: rgba(245, 158, 11, 0.18);
+  color: #fde047;
+  border-color: rgba(251, 191, 36, 0.42);
+}
+
+.dark .erp-scope-badge-neutral {
+  background-color: rgba(148, 163, 184, 0.14);
+  color: #cbd5e1;
+  border-color: rgba(148, 163, 184, 0.3);
+}
+
+/* Dark-Mode Global Table Legibility & Subtle Zebra Striping */
+.dark .plclake-console table thead th,
+.dark [role="dialog"] table thead th {
+  background-color: var(--color-table-head);
+  color: var(--color-table-head-ink);
+  border-color: var(--color-hairline-strong);
+}
+
+.dark .plclake-console table tbody tr:nth-child(odd):not(.erp-row-warn):not(.erp-row-danger):not(.erp-row-selected):not(.erp-row-disabled),
+.dark [role="dialog"] table tbody tr:nth-child(odd):not(.erp-row-warn):not(.erp-row-danger):not(.erp-row-selected):not(.erp-row-disabled) {
+  background-color: var(--color-table-row);
+}
+
+.dark .plclake-console table tbody tr:nth-child(even):not(.erp-row-warn):not(.erp-row-danger):not(.erp-row-selected):not(.erp-row-disabled),
+.dark [role="dialog"] table tbody tr:nth-child(even):not(.erp-row-warn):not(.erp-row-danger):not(.erp-row-selected):not(.erp-row-disabled) {
+  background-color: var(--color-table-row-alt);
+}
+
+.dark .plclake-console table tbody tr:not(.erp-row-warn):not(.erp-row-danger):not(.erp-row-selected):hover,
+.dark [role="dialog"] table tbody tr:not(.erp-row-warn):not(.erp-row-danger):not(.erp-row-selected):hover {
+  background-color: var(--color-table-row-hover);
+}
+
+.dark .plclake-console table tbody td,
+.dark [role="dialog"] table tbody td {
+  color: #e2ecf6;
+}
+
+.dark .plclake-console table tbody .text-slate-900,
+.dark .plclake-console table tbody .text-slate-800,
+.dark [role="dialog"] table tbody .text-slate-900,
+.dark [role="dialog"] table tbody .text-slate-800 {
+  color: #f8fafc;
+}
+
+.dark .plclake-console table tbody .text-slate-700,
+.dark .plclake-console table tbody .text-slate-600,
+.dark [role="dialog"] table tbody .text-slate-700,
+.dark [role="dialog"] table tbody .text-slate-600 {
+  color: #cbd5e1;
+}
+
+.dark .plclake-console table tbody .text-slate-500,
+.dark .plclake-console table tbody .text-slate-400,
+.dark [role="dialog"] table tbody .text-slate-500,
+.dark [role="dialog"] table tbody .text-slate-400 {
+  color: #9fb5cc;
+}
+
+.dark .plclake-console table tbody .text-brand,
+.dark [role="dialog"] table tbody .text-brand {
+  color: var(--color-table-link);
+}
+
+.dark .plclake-console .bg-white,
+.dark [role="dialog"] .bg-white,
+.dark [role="menu"].bg-white,
+.dark [role="menu"] .bg-white {
+  background-color: #0f1e2e;
+}
+
+.dark .plclake-console .bg-\[\#f8f9fb\],
+.dark .plclake-console .bg-\[\#f8f9fa\],
+.dark .plclake-console .bg-\[\#f4f5f6\],
+.dark .plclake-console .bg-\[\#f4f6f9\],
+.dark .plclake-console .bg-\[\#eef3f8\],
+.dark .plclake-console .bg-slate-50,
+.dark .plclake-console .bg-slate-50\/50,
+.dark .plclake-console .bg-slate-50\/60,
+.dark .plclake-console .bg-slate-50\/70,
+.dark .plclake-console .bg-slate-100,
+.dark [role="dialog"] .bg-\[\#f8f9fb\],
+.dark [role="dialog"] .bg-\[\#f8f9fa\],
+.dark [role="dialog"] .bg-\[\#f4f5f6\],
+.dark [role="dialog"] .bg-\[\#f4f6f9\],
+.dark [role="dialog"] .bg-\[\#eef3f8\],
+.dark [role="dialog"] .bg-slate-50,
+.dark [role="dialog"] .bg-slate-50\/50,
+.dark [role="dialog"] .bg-slate-50\/60,
+.dark [role="dialog"] .bg-slate-50\/70,
+.dark [role="dialog"] .bg-slate-100 {
+  background-color: #132539;
+}
+
+.dark .plclake-console .bg-slate-200\/80,
+.dark [role="dialog"] .bg-slate-200\/80 {
+  background-color: #1c324a;
+}
+
+.dark .plclake-console .hover\:bg-\[\#f4f5f6\]:hover,
+.dark .plclake-console .hover\:bg-\[\#f4f6f9\]:hover,
+.dark .plclake-console .hover\:bg-\[\#f8f9fb\]:hover,
+.dark .plclake-console .hover\:bg-slate-50:hover,
+.dark .plclake-console .hover\:bg-slate-100:hover,
+.dark .plclake-console .hover\:bg-slate-100\/80:hover,
+.dark .plclake-console .hover\:bg-slate-200\/70:hover,
+.dark [role="dialog"] .hover\:bg-\[\#f4f5f6\]:hover,
+.dark [role="dialog"] .hover\:bg-\[\#f4f6f9\]:hover,
+.dark [role="dialog"] .hover\:bg-slate-50:hover,
+.dark [role="dialog"] .hover\:bg-slate-100:hover,
+.dark [role="dialog"] .hover\:bg-slate-100\/80:hover,
+.dark [role="dialog"] .hover\:bg-slate-200\/70:hover,
+.dark [role="menu"] .hover\:bg-\[\#f4f6f9\]:hover,
+.dark [role="menu"] .focus-visible\:bg-\[\#f4f6f9\]:focus-visible {
+  background-color: #1b3450;
+}
+
+.dark .plclake-console .hover\:bg-\[\#e3ecf7\]:hover,
+.dark .plclake-console .hover\:bg-\[\#e2eaf2\]:hover,
+.dark [role="dialog"] .hover\:bg-\[\#e2eaf2\]:hover {
+  background-color: #1c3652;
+}
+
+.dark .plclake-console .text-slate-900,
+.dark .plclake-console .text-slate-800,
+.dark [role="dialog"] .text-slate-900,
+.dark [role="dialog"] .text-slate-800,
+.dark [role="menu"] .text-slate-900,
+.dark [role="menu"] .text-slate-800 {
+  color: #f1f5f9;
+}
+
+.dark .plclake-console .text-slate-700,
+.dark [role="dialog"] .text-slate-700,
+.dark [role="menu"] .text-slate-700 {
+  color: #d4dfec;
+}
+
+.dark .plclake-console .text-slate-600,
+.dark [role="dialog"] .text-slate-600,
+.dark [role="menu"] .text-slate-600 {
+  color: #b4c6da;
+}
+
+.dark .plclake-console .text-slate-500,
+.dark [role="dialog"] .text-slate-500,
+.dark [role="menu"] .text-slate-500 {
+  color: #96adc4;
+}
+
+.dark .plclake-console .text-slate-400,
+.dark [role="dialog"] .text-slate-400,
+.dark [role="menu"] .text-slate-400 {
+  color: #829ab3;
+}
+
+.dark .plclake-console .bg-emerald-50,
+.dark .plclake-console .bg-emerald-50\/70,
+.dark [role="dialog"] .bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.14);
+}
+
+.dark .plclake-console .border-emerald-200,
+.dark .plclake-console .border-emerald-300,
+.dark [role="dialog"] .border-emerald-200,
+.dark [role="dialog"] .border-emerald-300 {
+  border-color: rgba(94, 234, 212, 0.38);
+}
+
+.dark .plclake-console .text-emerald-700,
+.dark .plclake-console .text-emerald-800,
+.dark .plclake-console .text-emerald-900,
+.dark .plclake-console .text-emerald-950,
+.dark [role="dialog"] .text-emerald-700,
+.dark [role="dialog"] .text-emerald-800,
+.dark [role="dialog"] .text-emerald-900,
+.dark [role="dialog"] .text-emerald-950 {
+  color: #5eead4;
+}
+
+.dark .plclake-console .bg-amber-50,
+.dark .plclake-console .bg-amber-50\/70,
+.dark [role="dialog"] .bg-amber-50,
+.dark [role="dialog"] .bg-amber-50\/70 {
+  background-color: rgba(217, 119, 6, 0.16);
+}
+
+.dark .plclake-console .hover\:bg-amber-50\/70:hover,
+.dark .plclake-console .hover\:bg-amber-100\/70:hover,
+.dark [role="dialog"] .hover\:bg-amber-50\/70:hover,
+.dark [role="dialog"] .hover\:bg-amber-100\/70:hover {
+  background-color: rgba(217, 119, 6, 0.24);
+}
+
+.dark .plclake-console .border-amber-200,
+.dark .plclake-console .border-amber-300,
+.dark [role="dialog"] .border-amber-200,
+.dark [role="dialog"] .border-amber-300 {
+  border-color: rgba(251, 191, 36, 0.42);
+}
+
+.dark .plclake-console .text-amber-700,
+.dark .plclake-console .text-amber-800,
+.dark .plclake-console .text-amber-900,
+.dark .plclake-console .text-amber-950,
+.dark [role="dialog"] .text-amber-700,
+.dark [role="dialog"] .text-amber-800,
+.dark [role="dialog"] .text-amber-900,
+.dark [role="dialog"] .text-amber-950 {
+  color: #fde047;
+}
+
+.dark .plclake-console .bg-red-50,
+.dark .plclake-console .bg-red-50\/60,
+.dark .plclake-console .bg-red-50\/70,
+.dark [role="dialog"] .bg-red-50,
+.dark [role="dialog"] .bg-red-50\/60,
+.dark [role="menu"] .hover\:bg-red-50:hover,
+.dark [role="menu"] .focus-visible\:bg-red-50:focus-visible {
+  background-color: rgba(220, 38, 38, 0.17);
+}
+
+.dark .plclake-console .hover\:bg-red-100\/60:hover,
+.dark .plclake-console .hover\:bg-red-50\/70:hover,
+.dark [role="dialog"] .hover\:bg-red-100\/60:hover {
+  background-color: rgba(220, 38, 38, 0.25);
+}
+
+.dark .plclake-console .border-red-200,
+.dark .plclake-console .border-red-300,
+.dark [role="dialog"] .border-red-200,
+.dark [role="dialog"] .border-red-300 {
+  border-color: rgba(248, 113, 113, 0.4);
+}
+
+.dark .plclake-console .text-red-700,
+.dark .plclake-console .text-red-800,
+.dark .plclake-console .text-red-900,
+.dark [role="dialog"] .text-red-700,
+.dark [role="dialog"] .text-red-800,
+.dark [role="dialog"] .text-red-900,
+.dark [role="menu"] .text-red-700 {
+  color: #fda4af;
+}
+
+.dark .plclake-console .bg-\[\#faf6ec\] {
+  background-color: rgba(200, 138, 30, 0.16);
+}
+
+.dark .plclake-console input:disabled,
+.dark .plclake-console select:disabled,
+.dark .plclake-console textarea:disabled,
+.dark [role="dialog"] input:disabled,
+.dark [role="dialog"] select:disabled,
+.dark [role="dialog"] textarea:disabled {
+  background-color: #0b1622;
+  color: #829ab3;
+}
+
+

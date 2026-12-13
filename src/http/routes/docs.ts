@@ -26,6 +26,7 @@ export function registerDocsRoutes(app: Express, ctx: HttpContext): void {
       hideDarkModeToggle: true,
       hideClientButton: true,
       showDeveloperTools: 'never',
+      agent: { disabled: true },
       telemetry: false,
       authentication: {
         preferredSecurityScheme: 'ApiKeyHeaderAuth',

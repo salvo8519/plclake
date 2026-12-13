@@ -161,6 +161,7 @@ export function sanitizeJobConfig(body: Partial<JobConfig>, fallback: JobConfig)
 
 export const WHITE_LABEL_EDITORIAL_CSS = `
   :root {
+    --scalar-custom-header-height: 48px;
     --scalar-font: "DM Sans", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     --scalar-font-code: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, monospace;
     --scalar-color-1: #101b26;
@@ -175,32 +176,45 @@ export const WHITE_LABEL_EDITORIAL_CSS = `
     --scalar-sidebar-color-1: #101b26;
     --scalar-sidebar-color-2: #475569;
     --scalar-sidebar-border-color: #e5e7eb;
-    --scalar-radius: 2px;
-    --scalar-radius-lg: 2px;
-    --scalar-radius-xl: 2px;
+    --scalar-radius: 4px;
+    --scalar-radius-lg: 4px;
+    --scalar-radius-xl: 4px;
   }
+  html,
   body {
+    margin: 0 !important;
     background: #f4f5f6 !important;
     font-family: var(--scalar-font) !important;
+  }
+  body {
     padding-top: 48px !important;
   }
   /* Industrial Executive Top Bar — Midnight Steel & Brushed Brass */
   .erp-scalar-topbar {
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 48px;
-    z-index: 9999;
-    background: #0b1622;
-    border-bottom: 2px solid #c9a45c;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 20px;
-    font-family: "Plus Jakarta Sans", "DM Sans", -apple-system, sans-serif;
-    color: #ffffff;
-    box-sizing: border-box;
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    height: 48px !important;
+    z-index: 200000 !important;
+    isolation: isolate;
+    pointer-events: auto !important;
+    background: #0b1622 !important;
+    border-bottom: 2px solid #c9a45c !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 12px;
+    padding: 0 20px !important;
+    font-family: "Plus Jakarta Sans", "DM Sans", -apple-system, sans-serif !important;
+    color: #ffffff !important;
+    box-sizing: border-box !important;
+  }
+  .erp-scalar-topbar *,
+  .erp-scalar-topbar *::before,
+  .erp-scalar-topbar *::after {
+    box-sizing: border-box !important;
+    pointer-events: auto !important;
   }
   .erp-scalar-topbar-left {
     display: flex;
@@ -209,7 +223,7 @@ export const WHITE_LABEL_EDITORIAL_CSS = `
     min-width: 0;
   }
   .erp-scalar-topbar-brand {
-    font-size: 13px;
+    font-size: 13.5px;
     font-weight: 700;
     letter-spacing: -0.01em;
     color: #ffffff;
@@ -226,56 +240,88 @@ export const WHITE_LABEL_EDITORIAL_CSS = `
     letter-spacing: 0.04em;
     text-transform: uppercase;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .erp-scalar-topbar-right {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    flex-shrink: 0;
+    display: flex !important;
+    align-items: center !important;
+    gap: 10px !important;
+    flex-shrink: 0 !important;
+    position: relative;
+    z-index: 2;
   }
   .erp-scalar-lang-group {
-    display: inline-flex;
-    align-items: center;
-    border: 1px solid #1a2c3f;
-    background: #122334;
-    border-radius: 2px;
-    padding: 2px;
-    gap: 2px;
+    display: inline-flex !important;
+    align-items: center !important;
+    height: 30px !important;
+    border: 1px solid #243b53 !important;
+    background: #122334 !important;
+    border-radius: 4px !important;
+    padding: 2px !important;
+    gap: 2px !important;
   }
   .erp-scalar-lang-btn {
-    padding: 3px 8px;
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-size: 11px;
-    font-weight: 600;
-    text-transform: uppercase;
-    text-decoration: none;
-    border-radius: 1px;
-    color: #cbd5e1;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 24px !important;
+    min-width: 30px !important;
+    padding: 0 9px !important;
+    font-family: "JetBrains Mono", ui-monospace, monospace !important;
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    line-height: 1 !important;
+    text-transform: uppercase !important;
+    text-decoration: none !important;
+    border-radius: 3px !important;
+    color: #cbd5e1 !important;
+    background: transparent !important;
+    cursor: pointer !important;
+    user-select: none;
     transition: background 0.15s ease, color 0.15s ease;
   }
   .erp-scalar-lang-btn:hover {
-    color: #ffffff;
+    color: #ffffff !important;
+    background: rgba(255, 255, 255, 0.08) !important;
   }
   .erp-scalar-lang-btn.is-active {
-    background: #c9a45c;
-    color: #0b1622;
+    background: #c9a45c !important;
+    color: #0b1622 !important;
   }
   .erp-scalar-back {
-    display: inline-flex;
-    align-items: center;
-    padding: 5px 11px;
-    font-size: 11.5px;
-    font-weight: 600;
-    color: #e2e8f0;
-    background: #122334;
-    border: 1px solid #1a2c3f;
-    border-radius: 2px;
-    text-decoration: none;
-    white-space: nowrap;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 30px !important;
+    min-height: 30px !important;
+    padding: 0 12px !important;
+    font-family: "Plus Jakarta Sans", "DM Sans", -apple-system, sans-serif !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    line-height: 1 !important;
+    color: #e2e8f0 !important;
+    background: #122334 !important;
+    border: 1px solid #243b53 !important;
+    border-radius: 4px !important;
+    text-decoration: none !important;
+    white-space: nowrap !important;
+    cursor: pointer !important;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
   }
   .erp-scalar-back:hover {
-    background: #162b41;
-    color: #ffffff;
+    background: #1b3148 !important;
+    border-color: #365270 !important;
+    color: #ffffff !important;
+  }
+  .erp-scalar-auth-btn:focus-visible,
+  .erp-scalar-lang-btn:focus-visible,
+  .erp-scalar-back:focus-visible,
+  .erp-scalar-modal-close:focus-visible,
+  .erp-scalar-role-btn:focus-visible,
+  .erp-scalar-primary-btn:focus-visible {
+    outline: 2px solid #c9a45c !important;
+    outline-offset: 1px !important;
   }
 
   /* Restrained squared editorial borders on cards, tables, and code objects */
@@ -286,7 +332,7 @@ export const WHITE_LABEL_EDITORIAL_CSS = `
   .scalar-api-reference table,
   .scalar-api-reference pre,
   .scalar-api-reference code {
-    border-radius: 2px !important;
+    border-radius: 4px !important;
     border-color: #e5e7eb !important;
     box-shadow: none !important;
   }
@@ -330,39 +376,50 @@ export const WHITE_LABEL_EDITORIAL_CSS = `
   .open-api-client-button,
   a[href*="scalar.com"],
   .powered-by-scalar,
-  [data-testid="powered-by"] {
+  [data-testid="powered-by"],
+  .agent-scalar,
+  .agent-scalar-overlay,
+  [data-testid="agent-button"],
+  button[aria-label*="Ask AI" i] {
     display: none !important;
   }
 
   /* Scalar API Key / Sandbox Auth Trigger & Modal (Midnight Steel & Brushed Brass) */
   .erp-scalar-auth-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 11px;
-    font-size: 11.5px;
-    font-weight: 600;
-    color: #0b1622;
-    background: #c9a45c;
-    border: 1px solid #c9a45c;
-    border-radius: 2px;
-    cursor: pointer;
-    white-space: nowrap;
-    transition: background 0.15s ease;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 6px !important;
+    height: 30px !important;
+    min-height: 30px !important;
+    padding: 0 12px !important;
+    font-family: "Plus Jakarta Sans", "DM Sans", -apple-system, sans-serif !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    line-height: 1 !important;
+    color: #0b1622 !important;
+    background: #c9a45c !important;
+    border: 1px solid #c9a45c !important;
+    border-radius: 4px !important;
+    cursor: pointer !important;
+    white-space: nowrap !important;
+    transition: background 0.15s ease, border-color 0.15s ease;
   }
   .erp-scalar-auth-btn:hover {
-    background: #d8b56d;
+    background: #d8b56d !important;
+    border-color: #d8b56d !important;
   }
   .erp-scalar-auth-btn.is-ready {
-    background: #0f6b54;
-    border-color: #0f6b54;
-    color: #ffffff;
+    background: #0f6b54 !important;
+    border-color: #0f6b54 !important;
+    color: #ffffff !important;
   }
   .erp-scalar-modal-backdrop {
     display: none;
-    position: fixed;
-    inset: 0;
-    z-index: 10000;
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 200010 !important;
+    isolation: isolate;
     background: rgba(11, 22, 34, 0.62);
     align-items: center;
     justify-content: center;
@@ -370,7 +427,7 @@ export const WHITE_LABEL_EDITORIAL_CSS = `
     font-family: "DM Sans", -apple-system, sans-serif;
   }
   .erp-scalar-modal-backdrop.is-open {
-    display: flex;
+    display: flex !important;
   }
   .erp-scalar-modal {
     width: 100%;
@@ -378,7 +435,7 @@ export const WHITE_LABEL_EDITORIAL_CSS = `
     background: #ffffff;
     border: 1px solid #cbd2da;
     border-top: 3px solid #c9a45c;
-    border-radius: 2px;
+    border-radius: 4px;
     color: #101b26;
     overflow: hidden;
   }
@@ -401,12 +458,17 @@ export const WHITE_LABEL_EDITORIAL_CSS = `
   .erp-scalar-modal-close {
     background: transparent;
     border: 1px solid #cbd2da;
-    border-radius: 2px;
+    border-radius: 4px;
     color: #475569;
-    font-size: 11px;
+    font-size: 11.5px;
     font-weight: 600;
-    padding: 3px 8px;
+    height: 28px;
+    padding: 0 10px;
     cursor: pointer;
+  }
+  .erp-scalar-modal-close:hover {
+    background: #eef3f7;
+    color: #101b26;
   }
   .erp-scalar-modal-bd {
     padding: 16px 18px;
@@ -429,10 +491,11 @@ export const WHITE_LABEL_EDITORIAL_CSS = `
     gap: 8px;
   }
   .erp-scalar-role-btn {
-    padding: 7px 10px;
+    min-height: 32px;
+    padding: 6px 10px;
     border: 1px solid #cbd2da;
     background: #ffffff;
-    border-radius: 2px;
+    border-radius: 4px;
     font-size: 11.5px;
     font-weight: 600;
     color: #16324f;
@@ -449,20 +512,22 @@ export const WHITE_LABEL_EDITORIAL_CSS = `
   }
   .erp-scalar-input {
     flex: 1;
-    padding: 7px 10px;
+    min-height: 32px;
+    padding: 6px 10px;
     border: 1px solid #cbd2da;
-    border-radius: 2px;
+    border-radius: 4px;
     font-family: "JetBrains Mono", monospace;
     font-size: 11.5px;
     color: #101b26;
     background: #ffffff;
   }
   .erp-scalar-primary-btn {
-    padding: 7px 12px;
+    min-height: 32px;
+    padding: 6px 12px;
     background: #16324f;
     color: #ffffff;
     border: 1px solid #16324f;
-    border-radius: 2px;
+    border-radius: 4px;
     font-size: 11.5px;
     font-weight: 600;
     cursor: pointer;
@@ -475,7 +540,7 @@ export const WHITE_LABEL_EDITORIAL_CSS = `
     padding: 10px 12px;
     background: #f8f9fa;
     border: 1px solid #e5e7eb;
-    border-radius: 2px;
+    border-radius: 4px;
     display: none;
     flex-direction: column;
     gap: 6px;
@@ -489,7 +554,7 @@ export const WHITE_LABEL_EDITORIAL_CSS = `
     background: #0b1622;
     color: #c9a45c;
     padding: 7px 9px;
-    border-radius: 2px;
+    border-radius: 4px;
     word-break: break-all;
   }
   .erp-scalar-msg {
@@ -503,6 +568,23 @@ export const WHITE_LABEL_EDITORIAL_CSS = `
   .erp-scalar-msg.is-ok {
     color: #0f6b54;
     font-weight: 600;
+  }
+  @media (max-width: 720px) {
+    .erp-scalar-topbar {
+      padding: 0 12px !important;
+    }
+    .erp-scalar-topbar-sep,
+    .erp-scalar-topbar-sub {
+      display: none !important;
+    }
+    .erp-scalar-topbar-right {
+      gap: 6px !important;
+    }
+    .erp-scalar-auth-btn,
+    .erp-scalar-back {
+      padding: 0 9px !important;
+      font-size: 11.5px !important;
+    }
   }
 `;
 
@@ -588,7 +670,7 @@ export function buildScalarTopBarHtml(options: {
     : '';
 
   return `
-<div class="erp-scalar-topbar" role="banner">
+<div id="erp-scalar-topbar" class="erp-scalar-topbar" role="banner">
   <div class="erp-scalar-topbar-left">
     <span class="erp-scalar-topbar-brand">${safeBrand}</span>
     <span class="erp-scalar-topbar-sep">/</span>
@@ -597,10 +679,10 @@ export function buildScalarTopBarHtml(options: {
   <div class="erp-scalar-topbar-right">
     <button type="button" id="erp-scalar-auth-trigger" class="erp-scalar-auth-btn">${copy.triggerBtn}</button>
     <div class="erp-scalar-lang-group" role="group" aria-label="Language">
-      <a href="${enHref}" class="erp-scalar-lang-btn ${lang === 'en' ? 'is-active' : ''}" onclick="document.cookie='telemetry_erp_lang=en; path=/; max-age=31536000; SameSite=Lax'">EN</a>
-      <a href="${itHref}" class="erp-scalar-lang-btn ${lang === 'it' ? 'is-active' : ''}" onclick="document.cookie='telemetry_erp_lang=it; path=/; max-age=31536000; SameSite=Lax'">IT</a>
+      <a href="${enHref}" data-erp-lang="en" class="erp-scalar-lang-btn ${lang === 'en' ? 'is-active' : ''}" aria-current="${lang === 'en' ? 'page' : 'false'}">EN</a>
+      <a href="${itHref}" data-erp-lang="it" class="erp-scalar-lang-btn ${lang === 'it' ? 'is-active' : ''}" aria-current="${lang === 'it' ? 'page' : 'false'}">IT</a>
     </div>
-    <a href="/?lang=${lang}" class="erp-scalar-back">${safeBackToConsole}</a>
+    <a id="erp-scalar-back-link" href="/?lang=${lang}" class="erp-scalar-back">${safeBackToConsole}</a>
   </div>
 </div>
 
@@ -644,7 +726,9 @@ export function buildScalarTopBarHtml(options: {
 
 <script>
 (function () {
+  var currentLang = ${JSON.stringify(lang)};
   var trigger = document.getElementById('erp-scalar-auth-trigger');
+  var backLink = document.getElementById('erp-scalar-back-link');
   var modal = document.getElementById('erp-scalar-auth-modal');
   var closeBtn = document.getElementById('erp-scalar-modal-close');
   var resultBox = document.getElementById('erp-scalar-result');
@@ -656,8 +740,26 @@ export function buildScalarTopBarHtml(options: {
   var verifyInput = document.getElementById('erp-scalar-verify-input');
   var activeKeyInMemory = '';
 
-  function openModal() { if (modal) modal.classList.add('is-open'); }
-  function closeModal() { if (modal) modal.classList.remove('is-open'); }
+  function syncLangPreference(nextLang) {
+    var safeLang = nextLang === 'it' ? 'it' : 'en';
+    document.cookie = 'telemetry_erp_lang=' + safeLang + '; path=/; max-age=31536000; SameSite=Lax';
+    try {
+      window.localStorage.setItem('telemetry_erp_lang', safeLang);
+    } catch (_e) {}
+  }
+
+  syncLangPreference(currentLang);
+
+  function openModal() {
+    if (!modal) return;
+    modal.classList.add('is-open');
+    if (closeBtn) closeBtn.focus();
+  }
+  function closeModal() {
+    if (!modal) return;
+    modal.classList.remove('is-open');
+    if (trigger) trigger.focus();
+  }
 
   function showStatus(msg, isErr, rawKey) {
     if (!resultBox || !statusEl || !keyBox || !copyBtn) return;
@@ -718,12 +820,57 @@ export function buildScalarTopBarHtml(options: {
     }
   }
 
-  if (trigger) trigger.addEventListener('click', openModal);
-  if (closeBtn) closeBtn.addEventListener('click', closeModal);
-  if (modal) modal.addEventListener('click', function (ev) { if (ev.target === modal) closeModal(); });
+  if (trigger) {
+    trigger.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      openModal();
+    });
+  }
+  if (closeBtn) {
+    closeBtn.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeModal();
+    });
+  }
+  if (modal) {
+    modal.addEventListener('click', function (ev) {
+      if (ev.target === modal) closeModal();
+    });
+  }
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && modal && modal.classList.contains('is-open')) {
+      closeModal();
+    }
+  });
+
+  document.querySelectorAll('[data-erp-lang]').forEach(function (link) {
+    link.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      var targetLang = link.getAttribute('data-erp-lang') === 'it' ? 'it' : 'en';
+      syncLangPreference(targetLang);
+      var href = link.getAttribute('href');
+      if (href) {
+        window.location.assign(href);
+      }
+    });
+  });
+
+  if (backLink) {
+    backLink.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      syncLangPreference(currentLang);
+      var href = backLink.getAttribute('href') || ('/?lang=' + currentLang);
+      window.location.assign(href);
+    });
+  }
 
   document.querySelectorAll('[data-sandbox-role]').forEach(function (btn) {
-    btn.addEventListener('click', function () {
+    btn.addEventListener('click', function (ev) {
+      ev.stopPropagation();
       var role = btn.getAttribute('data-sandbox-role');
       mintSandbox({ role: role });
     });
@@ -750,7 +897,8 @@ export function buildScalarTopBarHtml(options: {
   }
 
   if (copyBtn) {
-    copyBtn.addEventListener('click', function () {
+    copyBtn.addEventListener('click', function (ev) {
+      ev.stopPropagation();
       if (!activeKeyInMemory) return;
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(activeKeyInMemory).then(function () {

@@ -33,7 +33,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryS
     if (this.state.error) {
       return (
         <div className="min-h-screen bg-canvas text-ink flex items-center justify-center p-6">
-          <div className="max-w-lg w-full bg-white border border-red-200 rounded-[2px] p-6 space-y-3">
+          <div className="max-w-lg w-full bg-surface border border-red-200 rounded-md shadow-[0_1px_2px_rgba(11,22,34,0.04)] dark:shadow-none p-6 space-y-3">
             <h1 className="text-base font-semibold text-red-800">
               {i18n.t('common:app.startupError')}
             </h1>
@@ -43,7 +43,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryS
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="px-4 py-2 text-xs font-medium text-white bg-brand hover:bg-brand-hover rounded-[2px] cursor-pointer"
+              className="inline-flex items-center justify-center h-10 sm:h-9 px-3.5 text-xs font-medium text-white bg-brand hover:bg-brand-hover rounded-md transition-colors cursor-pointer"
             >
               {i18n.t('common:app.reloadApp')}
             </button>

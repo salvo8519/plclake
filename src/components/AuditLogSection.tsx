@@ -1,19 +1,23 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, FileText, RefreshCw, Search } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Download, RefreshCw, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { AuditLogEntry } from '../types/pipeline';
-import { ERP_INPUT_COMPACT_CLASS, ERP_TABLE_HEAD_ROW_CLASS } from '../theme/tokens';
+import {
+  ERP_INPUT_COMPACT_CLASS,
+  ERP_TABLE_ROW_TONE_CLASS,
+} from '../theme/tokens';
 import { apiFetch } from '../utils/apiAuth';
-import { fetchApiJson } from '../utils/apiJson';
 import { formatUtcTimestamp } from '../utils/formatters';
+import { useCachedQuery } from '../utils/queryCache';
 import {
   Button,
+  DataTable,
   HIGH_VOLUME_PAGE_SIZE,
   paginateItems,
   SectionCard,
   SectionHeader,
   StatusBanner,
-  TablePagination,
+  StatusIndicator,
 } from './ui';
 
 interface AuditLogSectionProps {
@@ -22,19 +26,14 @@ interface AuditLogSectionProps {
 
 export function AuditLogSection({ initialActionFilter = '' }: AuditLogSectionProps) {
   const { t } = useTranslation(['administration', 'common']);
-  const [logs, setLogs] = useState<AuditLogEntry[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
   const [actorFilter, setActorFilter] = useState('');
   const [actionFilter, setActionFilter] = useState(initialActionFilter);
   const [statusFilter, setStatusFilter] = useState<'' | 'ok' | 'denied' | 'error'>('');
   const [limit, setLimit] = useState<number>(100);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(HIGH_VOLUME_PAGE_SIZE);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  // Text filters reach the server 300 ms after the last keystroke, and only the answer to the
-  // latest request is shown (an earlier, slower answer must not overwrite it).
+  // Text filters reach the server 300 ms after the last keystroke.
   const [queryFilters, setQueryFilters] = useState({ actor: '', action: initialActionFilter });
-  const requestSeq = useRef(0);
 
   useEffect(() => {
     const timer = setTimeout(() => setQueryFilters({ actor: actorFilter, action: actionFilter }), 300);
@@ -47,34 +46,28 @@ export function AuditLogSection({ initialActionFilter = '' }: AuditLogSectionPro
     }
   }, [initialActionFilter]);
 
-  const loadLogs = useCallback(async () => {
-    const seq = ++requestSeq.current;
-    setIsLoading(true);
-    try {
-      const params = new URLSearchParams();
-      params.set('limit', String(limit));
-      if (queryFilters.actor.trim()) params.set('actor', queryFilters.actor.trim());
-      if (queryFilters.action.trim()) params.set('action', queryFilters.action.trim());
-      if (statusFilter) params.set('status', statusFilter);
-
-      const result = await fetchApiJson<{ logs: AuditLogEntry[] }>(`/api/v1/audit/logs?${params.toString()}`);
-      if (seq !== requestSeq.current) return;
-      if (result.ok) {
-        setLogs(result.data.logs ?? []);
-        setLoadError(null);
-      } else {
-        setLoadError(result.error);
-      }
-    } finally {
-      if (seq === requestSeq.current) setIsLoading(false);
-    }
+  const auditUrl = useMemo(() => {
+    const params = new URLSearchParams();
+    params.set('limit', String(limit));
+    if (queryFilters.actor.trim()) params.set('actor', queryFilters.actor.trim());
+    if (queryFilters.action.trim()) params.set('action', queryFilters.action.trim());
+    if (statusFilter) params.set('status', statusFilter);
+    return `/api/v1/audit/logs?${params.toString()}`;
   }, [queryFilters, statusFilter, limit]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset pagination whenever the query URL changes.
   useEffect(() => {
     setCurrentPage(1);
-    void loadLogs();
-  }, [loadLogs]);
+  }, [auditUrl]);
 
+  const {
+    data: auditPayload,
+    error: loadError,
+    isLoading,
+    refresh: refreshLogs,
+  } = useCachedQuery<{ logs: AuditLogEntry[] }>(auditUrl);
+
+  const logs = useMemo(() => auditPayload?.logs ?? [], [auditPayload]);
   const { pageItems: pagedLogs, safePage } = paginateItems(logs, currentPage, pageSize);
 
   const handleDownloadCsv = async () => {
@@ -100,16 +93,15 @@ export function AuditLogSection({ initialActionFilter = '' }: AuditLogSectionPro
   };
 
   return (
-    <div className="space-y-5">
-      <SectionCard borderless>
+    <div className="space-y-4">
+      <SectionCard>
         <SectionHeader
           as="h1"
-          icon={<FileText className="w-4 h-4" />}
           title={t('audit.title')}
           subtitle={t('audit.subtitle')}
           actions={
             <>
-              <Button variant="secondary" size="sm" onClick={() => void loadLogs()}>
+              <Button variant="secondary" size="sm" onClick={() => void refreshLogs()}>
                 <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
                 {t('audit.refresh')}
               </Button>
@@ -124,34 +116,34 @@ export function AuditLogSection({ initialActionFilter = '' }: AuditLogSectionPro
         {loadError && (
           <StatusBanner
             kind="err"
-            className="mx-5 mt-3"
+            className="mx-4 sm:mx-5 mt-3"
             message={t('common:errors.loadFailed', { error: loadError })}
           />
         )}
 
         {/* Filter Bar */}
-        <div className="px-5 py-3 bg-white grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="px-4 sm:px-5 py-3 bg-surface border-b border-hairline grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-center">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={actorFilter}
               onChange={(e) => setActorFilter(e.target.value)}
               placeholder={t('audit.filters.actorPlaceholder')}
               aria-label={t('audit.filters.actorAria')}
-              className={`${ERP_INPUT_COMPACT_CLASS} pl-8`}
+              className={`${ERP_INPUT_COMPACT_CLASS} pl-9`}
             />
           </div>
 
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={actionFilter}
               onChange={(e) => setActionFilter(e.target.value)}
               placeholder={t('audit.filters.actionPlaceholder')}
               aria-label={t('audit.filters.actionAria')}
-              className={`${ERP_INPUT_COMPACT_CLASS} pl-8`}
+              className={`${ERP_INPUT_COMPACT_CLASS} pl-9`}
             />
           </div>
 
@@ -183,81 +175,86 @@ export function AuditLogSection({ initialActionFilter = '' }: AuditLogSectionPro
             </select>
           </div>
 
-          <div className="flex items-center justify-end text-xs font-mono text-slate-600 tabular-nums">
+          <div className="sm:col-span-2 lg:col-span-1 flex items-center justify-start lg:justify-end text-xs font-mono text-slate-600 tabular-nums">
             {t('audit.filters.showingEvents', { count: logs.length })}
           </div>
         </div>
 
         {/* Audit Table */}
-        <div className="erp-table-scroll max-h-[600px] overflow-y-auto">
-          <table className="w-full min-w-[860px] text-left border-collapse text-xs">
-            <thead className="sticky top-0 z-10">
-              <tr className={ERP_TABLE_HEAD_ROW_CLASS}>
-                <th className="py-2.5 px-5">{t('audit.table.colTimestamp')}</th>
-                <th className="py-2.5 px-3">{t('audit.table.colActor')}</th>
-                <th className="py-2.5 px-3">{t('audit.table.colAction')}</th>
-                <th className="py-2.5 px-3">{t('audit.table.colResource')}</th>
-                <th className="py-2.5 px-3">{t('audit.table.colOutcome')}</th>
-                <th className="py-2.5 px-5 text-right">{t('audit.table.colRequestId')}</th>
+        <DataTable
+          minWidthClass="min-w-[860px]"
+          maxHeightClass="max-h-[600px] overflow-y-auto"
+          stickyHeader
+          colCount={6}
+          isLoading={isLoading && !auditPayload}
+          isEmpty={logs.length === 0}
+          emptyMessage={t('audit.table.empty')}
+          head={
+            <tr>
+              <th className="py-2.5 px-5">{t('audit.table.colTimestamp')}</th>
+              <th className="py-2.5 px-3">{t('audit.table.colActor')}</th>
+              <th className="py-2.5 px-3">{t('audit.table.colAction')}</th>
+              <th className="py-2.5 px-3">{t('audit.table.colResource')}</th>
+              <th className="py-2.5 px-3">{t('audit.table.colOutcome')}</th>
+              <th className="py-2.5 px-5 text-right">{t('audit.table.colRequestId')}</th>
+            </tr>
+          }
+          pagination={
+            logs.length > 0
+              ? {
+                  currentPage: safePage,
+                  totalItems: logs.length,
+                  pageSize,
+                  maxVisiblePages: 3,
+                  onPageChange: setCurrentPage,
+                  onPageSizeChange: setPageSize,
+                  itemLabel: t('audit.pagination.events'),
+                }
+              : undefined
+          }
+        >
+          {pagedLogs.map((entry) => {
+            const rowToneClass =
+              entry.status === 'error'
+                ? ERP_TABLE_ROW_TONE_CLASS.danger
+                : entry.status === 'denied'
+                  ? ERP_TABLE_ROW_TONE_CLASS.warn
+                  : ERP_TABLE_ROW_TONE_CLASS.default;
+            return (
+              <tr key={entry.id} className={rowToneClass}>
+                <td className="py-2.5 px-5 font-mono text-[11px] text-slate-600 tabular-nums whitespace-nowrap">
+                  {formatUtcTimestamp(entry.timestamp)}
+                </td>
+                <td className="py-2.5 px-3 font-mono whitespace-nowrap">
+                  <span className="text-ink font-medium">{entry.actor}</span>
+                  <span className="text-slate-500 ml-1.5">({entry.actorRole})</span>
+                </td>
+                <td className="py-2.5 px-3 font-mono text-slate-800 whitespace-nowrap">
+                  {entry.action}
+                </td>
+                <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600 max-w-xs truncate">
+                  {entry.resource}
+                </td>
+                <td className="py-2.5 px-3 whitespace-nowrap">
+                  <StatusIndicator
+                    tone={
+                      entry.status === 'ok'
+                        ? 'ok'
+                        : entry.status === 'denied'
+                          ? 'warn'
+                          : 'danger'
+                    }
+                    label={entry.status.toUpperCase()}
+                    mono
+                  />
+                </td>
+                <td className="py-2.5 px-5 text-right font-mono text-[11px] text-slate-500 whitespace-nowrap">
+                  {entry.requestId.slice(0, 12)}
+                </td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-hairline">
-              {logs.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-10 text-center text-slate-500">
-                    {isLoading ? t('audit.table.loading') : t('audit.table.empty')}
-                  </td>
-                </tr>
-              ) : (
-                pagedLogs.map((entry) => (
-                  <tr key={entry.id} className="hover:bg-[#f8f9fb] transition-colors">
-                    <td className="py-2.5 px-5 font-mono text-[11px] text-slate-600 tabular-nums whitespace-nowrap">
-                      {formatUtcTimestamp(entry.timestamp)}
-                    </td>
-                    <td className="py-2.5 px-3 font-mono whitespace-nowrap">
-                      <span className="text-ink font-medium">{entry.actor}</span>
-                      <span className="text-slate-500 ml-1.5">({entry.actorRole})</span>
-                    </td>
-                    <td className="py-2.5 px-3 font-mono text-slate-800 whitespace-nowrap">
-                      {entry.action}
-                    </td>
-                    <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600 max-w-xs truncate">
-                      {entry.resource}
-                    </td>
-                    <td className="py-2.5 px-3 whitespace-nowrap">
-                      <span
-                        className={`font-mono text-[11px] font-semibold uppercase ${
-                          entry.status === 'ok'
-                            ? 'text-emerald-700'
-                            : entry.status === 'denied'
-                            ? 'text-amber-700'
-                            : 'text-red-700'
-                        }`}
-                      >
-                        {entry.status}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-5 text-right font-mono text-[11px] text-slate-500 whitespace-nowrap">
-                      {entry.requestId.slice(0, 12)}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {logs.length > 0 && (
-          <TablePagination
-            currentPage={safePage}
-            totalItems={logs.length}
-            pageSize={pageSize}
-            maxVisiblePages={3}
-            onPageChange={setCurrentPage}
-            onPageSizeChange={setPageSize}
-            itemLabel={t('audit.pagination.events')}
-          />
-        )}
+            );
+          })}
+        </DataTable>
       </SectionCard>
     </div>
   );

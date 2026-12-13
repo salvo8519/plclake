@@ -649,6 +649,39 @@ describe('Notifications (SMTP/Mailpit + Signed Webhook), RBAC & Audit Log Suite'
     } finally {
       await new Promise<void>((resolve) => mailpitServer.close(() => resolve()));
     }
+
+    // 7. When Mailpit is offline on a valid loopback port, diagnostic reads return 200 with offline status
+    const offlineStatusRes = await request(app)
+      .get('/api/v1/alerts/mailpit/status')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(offlineStatusRes.status).toBe(200);
+    expect(offlineStatusRes.body.connected).toBe(false);
+
+    const offlineInboxRes = await request(app)
+      .get('/api/v1/alerts/mailpit/messages')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(offlineInboxRes.status).toBe(200);
+    expect(offlineInboxRes.body.reachable).toBe(false);
+
+    // 8. When SMTP target is offline, diagnostic probes return 200 with structured failure details
+    const closedPort = 1;
+    await request(app)
+      .put('/api/v1/alerts/channels')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ smtp: { host: '127.0.0.1', port: closedPort } });
+
+    const offlineVerifyRes = await request(app)
+      .post('/api/v1/alerts/smtp/verify')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(offlineVerifyRes.status).toBe(200);
+    expect(offlineVerifyRes.body.reachable).toBe(false);
+
+    const offlineSendRes = await request(app)
+      .post('/api/v1/alerts/smtp/send-test')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ recipient: 'diag@plant.local', subject: 'Offline test', body: 'Test' });
+    expect(offlineSendRes.status).toBe(200);
+    expect(offlineSendRes.body.outcome.status).toBe('failed');
   });
 
   it('manages configurable Role Permissions Matrix, locks admin full access, and blocks non-admin mutations', async () => {

@@ -32,14 +32,14 @@ export function ErpCheckbox({
   const isActive = checked || indeterminate;
 
   const boxClass = locked
-    ? 'bg-slate-200/80 border-slate-300 text-slate-500 cursor-not-allowed'
+    ? 'bg-slate-200/80 border-hairline-strong text-slate-500 cursor-not-allowed'
     : isDisabled
       ? isActive
         ? 'bg-brand/45 border-brand/45 text-white cursor-not-allowed'
         : 'bg-slate-100 border-hairline-strong text-transparent cursor-not-allowed'
       : isActive
         ? 'bg-brand border-brand text-white hover:bg-brand-hover cursor-pointer'
-        : 'bg-white border-[#b5c2d4] text-transparent hover:border-brand cursor-pointer';
+        : 'bg-surface border-hairline-strong text-transparent hover:border-brand cursor-pointer';
 
   return (
     <span
@@ -57,7 +57,7 @@ export function ErpCheckbox({
       />
       <span
         aria-hidden="true"
-        className={`w-4 h-4 rounded-[2px] border inline-flex items-center justify-center transition-colors duration-150 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand ${boxClass}`}
+        className={`w-4 h-4 rounded border inline-flex items-center justify-center transition-colors duration-150 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand ${boxClass}`}
       >
         {indeterminate ? (
           <Minus className="w-3 h-3 stroke-[2.75]" />

@@ -12,8 +12,8 @@ export function LanguageSwitcher({ tone = 'light' }: LanguageSwitcherProps) {
 
   const containerClass =
     tone === 'dark'
-      ? 'inline-flex items-center border border-chrome-border bg-chrome-elevated rounded-[2px] p-0.5'
-      : 'inline-flex items-center border border-hairline-strong bg-[#f8f9fa] rounded-[2px] p-0.5';
+      ? 'inline-flex items-center border border-chrome-border bg-chrome-elevated rounded-md p-0.5'
+      : 'inline-flex items-center border border-hairline-strong bg-[#f8f9fa] rounded-md p-0.5';
 
   return (
     <div
@@ -36,7 +36,7 @@ export function LanguageSwitcher({ tone = 'light' }: LanguageSwitcherProps) {
             type="button"
             onClick={() => setAppLanguage(lang)}
             aria-pressed={isSelected}
-            className={`px-2 py-0.5 text-[11px] font-mono uppercase tracking-wider rounded-[1px] transition-colors cursor-pointer ${btnClass}`}
+            className={`px-2 py-0.5 text-[11px] font-mono uppercase tracking-wider rounded transition-colors cursor-pointer ${btnClass}`}
           >
             {lang}
           </button>

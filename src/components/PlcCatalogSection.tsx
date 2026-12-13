@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AlertCircle,
-  Cpu,
   Eye,
   FileCode2,
   Pencil,
@@ -25,14 +24,20 @@ import { downloadApiFile } from '../utils/apiJson';
 import {
   ERP_INPUT_COMPACT_CLASS,
   ERP_SEGMENTED_GROUP_CLASS,
+  ERP_TABLE_CUE_CLASS,
   ERP_TABLE_HEAD_ROW_CLASS,
+  ERP_TABLE_ROW_TONE_CLASS,
 } from '../theme/tokens';
 import {
+  Button,
+  DataTable,
   DEFAULT_TABLE_PAGE_SIZE,
   paginateItems,
   RowActionMenu,
+  SectionCard,
+  SectionHeader,
   SlideOverDrawer,
-  TablePagination,
+  StatusBanner,
 } from './ui';
 
 interface PlcCatalogSectionProps {
@@ -408,79 +413,59 @@ export function PlcCatalogSection({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {banner && (
-        <div
-          className={`px-4 py-2.5 rounded-[2px] border text-xs flex items-center justify-between gap-4 ${
-            banner.kind === 'ok'
-              ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
-              : 'bg-red-50 border-red-300 text-red-900'
-          }`}
-        >
-          <span>{banner.text}</span>
-          <button
-            type="button"
-            onClick={() => setBanner(null)}
-            className="text-xs font-medium underline cursor-pointer shrink-0"
-          >
-            {t('common:actions.dismiss')}
-          </button>
-        </div>
+        <StatusBanner
+          kind={banner.kind}
+          message={banner.text}
+          onDismiss={() => setBanner(null)}
+        />
       )}
 
-      <section className="bg-white overflow-hidden">
-        <div className="px-5 py-4 border-b border-hairline flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-[15px] font-semibold tracking-tight text-ink flex items-center gap-2">
-              <Cpu className="w-4 h-4 text-brand" />
-              {t('configuration:plcCatalog.title')} ({profiles.length})
-            </h1>
-            <p className="text-xs text-slate-600 mt-0.5">
-              {t('configuration:plcCatalog.subtitle')}
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                downloadApiFile('/api/v1/ba/kpi?format=csv', 'plclake-ba-kpi.csv').catch((err: unknown) =>
-                  setBanner({ kind: 'err', text: err instanceof Error ? err.message : String(err) })
-                );
-              }}
-              className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-[#f4f6f9] border border-hairline-strong rounded-[2px] transition-colors whitespace-nowrap cursor-pointer"
-            >
-              {t('configuration:plcCatalog.exportBaKpiCsv')}
-            </button>
-            {canWriteConfig && (
-            <button
-              type="button"
-              onClick={openNewProfileDrawer}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-brand hover:bg-brand-hover rounded-[2px] transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              {t('configuration:plcCatalog.newProfile')}
-            </button>
-            )}
-          </div>
-        </div>
+      <SectionCard>
+        <SectionHeader
+          as="h1"
+          title={`${t('configuration:plcCatalog.title')} (${profiles.length})`}
+          subtitle={t('configuration:plcCatalog.subtitle')}
+          actions={
+            <>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  downloadApiFile('/api/v1/ba/kpi?format=csv', 'plclake-ba-kpi.csv').catch((err: unknown) =>
+                    setBanner({ kind: 'err', text: err instanceof Error ? err.message : String(err) })
+                  );
+                }}
+              >
+                {t('configuration:plcCatalog.exportBaKpiCsv')}
+              </Button>
+              {canWriteConfig && (
+                <Button variant="primary" size="sm" onClick={openNewProfileDrawer}>
+                  <Plus className="w-3.5 h-3.5" />
+                  {t('configuration:plcCatalog.newProfile')}
+                </Button>
+              )}
+            </>
+          }
+        />
 
         {/* Filter Bar */}
-        <div className="px-5 py-3 bg-white flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
+        <div className="px-4 sm:px-5 py-3 bg-surface border-b border-hairline flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full lg:w-auto">
             <div className="relative w-full sm:w-64">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={t('configuration:plcCatalog.searchPlaceholder')}
                 aria-label={t('configuration:plcCatalog.searchAria')}
-                className={`${ERP_INPUT_COMPACT_CLASS} pl-8`}
+                className={`${ERP_INPUT_COMPACT_CLASS} pl-9`}
               />
             </div>
 
-            <div className={ERP_SEGMENTED_GROUP_CLASS}>
+            <div className={`${ERP_SEGMENTED_GROUP_CLASS} max-w-full overflow-x-auto`}>
               {(
                 [
                   { id: 'all', label: t('configuration:plcCatalog.domains.all') },
@@ -493,7 +478,7 @@ export function PlcCatalogSection({
                   key={tab.id}
                   type="button"
                   onClick={() => setDomainFilter(tab.id)}
-                  className={`px-2.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`px-3 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
                     domainFilter === tab.id
                       ? 'bg-brand text-white'
                       : 'text-slate-600 hover:bg-[#f4f6f9] hover:text-ink'
@@ -514,160 +499,156 @@ export function PlcCatalogSection({
         </div>
 
         {/* High-Density Catalog Table */}
-        <div className="erp-table-scroll">
-          <table className="w-full min-w-[980px] text-left border-collapse text-xs">
-            <thead>
-              <tr className={ERP_TABLE_HEAD_ROW_CLASS}>
-                <th className="py-2.5 px-4">{t('configuration:plcCatalog.table.colType')}</th>
-                <th className="py-2.5 px-3">{t('configuration:plcCatalog.table.colVendor')}</th>
-                <th className="py-2.5 px-3">{t('configuration:plcCatalog.table.colProtocol')}</th>
-                <th className="py-2.5 px-3">{t('configuration:plcCatalog.table.colPrimary')}</th>
-                <th className="py-2.5 px-3">{t('configuration:plcCatalog.table.colTemp')}</th>
-                <th className="py-2.5 px-3">{t('configuration:plcCatalog.table.colExtra')}</th>
-                <th className="py-2.5 px-4 text-right w-16">{t('configuration:plcCatalog.table.colActions')}</th>
+        <DataTable
+          minWidthClass="min-w-[980px]"
+          colCount={7}
+          isLoading={!plcCatalog}
+          head={
+            <tr className={ERP_TABLE_HEAD_ROW_CLASS}>
+              <th className="py-2.5 px-4">{t('configuration:plcCatalog.table.colType')}</th>
+              <th className="py-2.5 px-3">{t('configuration:plcCatalog.table.colVendor')}</th>
+              <th className="py-2.5 px-3">{t('configuration:plcCatalog.table.colProtocol')}</th>
+              <th className="py-2.5 px-3">{t('configuration:plcCatalog.table.colPrimary')}</th>
+              <th className="py-2.5 px-3">{t('configuration:plcCatalog.table.colTemp')}</th>
+              <th className="py-2.5 px-3">{t('configuration:plcCatalog.table.colExtra')}</th>
+              <th className="py-2.5 px-4 text-right w-16">{t('configuration:plcCatalog.table.colActions')}</th>
+            </tr>
+          }
+          pagination={{
+            currentPage: safePage,
+            totalItems: filteredProfiles.length,
+            pageSize: DEFAULT_TABLE_PAGE_SIZE,
+            maxVisiblePages: 3,
+            onPageChange: setCurrentPage,
+            itemLabel: t('configuration:plcCatalog.pagination.profiles'),
+            hideWhenSinglePage: true,
+          }}
+        >
+          {filteredProfiles.length === 0 ? (
+            <tr>
+              <td colSpan={7} className="py-10 px-4 text-center text-xs text-slate-600">
+                <p>
+                  {profiles.length === 0
+                    ? t('configuration:plcCatalog.table.emptyCatalog')
+                    : t('configuration:plcCatalog.table.emptyFiltered')}
+                </p>
+                <div className="mt-3 flex items-center justify-center gap-2">
+                  {(searchQuery || domainFilter !== 'all') && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setDomainFilter('all');
+                      }}
+                    >
+                      {t('configuration:plcCatalog.table.resetFilters')}
+                    </Button>
+                  )}
+                  {canWriteConfig && (
+                    <Button variant="primary" size="sm" onClick={openNewProfileDrawer}>
+                      <Plus className="w-3.5 h-3.5" />
+                      {t('configuration:plcCatalog.newProfile')}
+                    </Button>
+                  )}
+                </div>
+              </td>
+            </tr>
+          ) : (
+            pagedProfiles.map((p) => (
+              <tr key={p.typeId} className={ERP_TABLE_ROW_TONE_CLASS.default}>
+                <td className="py-2.5 px-4">
+                  <div className="font-mono font-semibold text-slate-900">
+                    {p.typeId}
+                    {!p.isBuiltIn && (
+                      <span className={`ml-2 font-sans text-[10px] font-semibold uppercase ${ERP_TABLE_CUE_CLASS}`}>
+                        {t('configuration:plcCatalog.customBadge')}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-slate-600">{p.label}</div>
+                </td>
+                <td className="py-2.5 px-3">
+                  <div className="text-slate-800">{p.vendorFamily}</div>
+                  <div className="font-mono text-[11px] text-slate-500">{p.domain}</div>
+                </td>
+                <td className="py-2.5 px-3 font-mono text-slate-700 whitespace-nowrap">
+                  {p.defaultProtocol}:{p.defaultPort}
+                </td>
+                <td className="py-2.5 px-3 font-mono text-slate-800 whitespace-nowrap tabular-nums">
+                  <div>
+                    {p.primaryKey} ({p.primaryNominal} {p.primaryUnit})
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {t('configuration:plcCatalog.table.faultThreshold', {
+                      threshold: p.primaryFaultThreshold,
+                      unit: p.primaryUnit,
+                    })}
+                  </div>
+                </td>
+                <td className="py-2.5 px-3 font-mono text-slate-700 whitespace-nowrap tabular-nums">
+                  {p.tempNominalC}°C /{' '}
+                  <span className="text-status-danger font-semibold">{p.tempFaultThresholdC}°C</span>
+                </td>
+                <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600">
+                  <div>
+                    {p.extraChannels.length > 0
+                      ? p.extraChannels.map((c) => c.key).join(', ')
+                      : '—'}
+                  </div>
+                  <div className="text-slate-500">{p.baFormula}</div>
+                </td>
+                <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                  <RowActionMenu
+                    ariaLabel={t('configuration:plcCatalog.table.actionsAria', { typeId: p.typeId })}
+                    items={[
+                      {
+                        id: 'simulate',
+                        label: t('configuration:plcCatalog.useInSimulation'),
+                        icon: <Play className="w-3.5 h-3.5" />,
+                        tone: 'primary',
+                        title: t('configuration:plcCatalog.useInSimulationTitle'),
+                        onClick: () => onUseInSimulation(p.typeId),
+                      },
+                      {
+                        id: 'preview',
+                        label: t('configuration:plcCatalog.previewOutput'),
+                        icon: <Eye className="w-3.5 h-3.5" />,
+                        title: t('configuration:plcCatalog.previewOutputTitle'),
+                        onClick: () => void fetchPreview(p.typeId),
+                      },
+                      ...(canWriteConfig
+                        ? [
+                            {
+                              id: 'edit',
+                              label: t('configuration:plcCatalog.editProfile'),
+                              icon: <Pencil className="w-3.5 h-3.5" />,
+                              onClick: () => openEditProfileDrawer(p),
+                            },
+                            {
+                              id: 'delete-or-reset',
+                              label: p.isBuiltIn
+                                ? t('configuration:plcCatalog.resetBuiltIn')
+                                : t('configuration:plcCatalog.deleteCustom'),
+                              icon: p.isBuiltIn ? (
+                                <RotateCcw className="w-3.5 h-3.5" />
+                              ) : (
+                                <Trash2 className="w-3.5 h-3.5" />
+                              ),
+                              tone: 'danger' as const,
+                              dividerBefore: true,
+                              onClick: () => void handleDeleteOrReset(p),
+                            },
+                          ]
+                        : []),
+                    ]}
+                  />
+                </td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-hairline">
-              {filteredProfiles.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-10 px-4 text-center text-xs text-slate-600">
-                    <p>
-                      {profiles.length === 0
-                        ? t('configuration:plcCatalog.table.emptyCatalog')
-                        : t('configuration:plcCatalog.table.emptyFiltered')}
-                    </p>
-                    <div className="mt-3 flex items-center justify-center gap-2">
-                      {(searchQuery || domainFilter !== 'all') && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSearchQuery('');
-                            setDomainFilter('all');
-                          }}
-                          className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-[#f4f6f9] border border-hairline-strong rounded-[2px] cursor-pointer whitespace-nowrap"
-                        >
-                          {t('configuration:plcCatalog.table.resetFilters')}
-                        </button>
-                      )}
-                      {canWriteConfig && (
-                      <button
-                        type="button"
-                        onClick={openNewProfileDrawer}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-brand hover:bg-brand-hover rounded-[2px] cursor-pointer whitespace-nowrap"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        {t('configuration:plcCatalog.newProfile')}
-                      </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                pagedProfiles.map((p) => (
-                  <tr key={p.typeId} className="hover:bg-[#f8f9fb] transition-colors">
-                    <td className="py-2.5 px-4">
-                      <div className="font-mono font-semibold text-slate-900">
-                        {p.typeId}
-                        {!p.isBuiltIn && (
-                          <span className="ml-2 font-sans text-[10px] font-semibold uppercase text-brand">
-                            {t('configuration:plcCatalog.customBadge')}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-slate-600">{p.label}</div>
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <div className="text-slate-800">{p.vendorFamily}</div>
-                      <div className="font-mono text-[11px] text-slate-500">{p.domain}</div>
-                    </td>
-                    <td className="py-2.5 px-3 font-mono text-slate-700 whitespace-nowrap">
-                      {p.defaultProtocol}:{p.defaultPort}
-                    </td>
-                    <td className="py-2.5 px-3 font-mono text-slate-800 whitespace-nowrap tabular-nums">
-                      <div>
-                        {p.primaryKey} ({p.primaryNominal} {p.primaryUnit})
-                      </div>
-                      <div className="text-[11px] text-slate-500">
-                        {t('configuration:plcCatalog.table.faultThreshold', {
-                          threshold: p.primaryFaultThreshold,
-                          unit: p.primaryUnit,
-                        })}
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-3 font-mono text-slate-700 whitespace-nowrap tabular-nums">
-                      {p.tempNominalC}°C / <span className="text-red-700">{p.tempFaultThresholdC}°C</span>
-                    </td>
-                    <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600">
-                      <div>
-                        {p.extraChannels.length > 0
-                          ? p.extraChannels.map((c) => c.key).join(', ')
-                          : '—'}
-                      </div>
-                      <div className="text-slate-500">{p.baFormula}</div>
-                    </td>
-                    <td className="py-2.5 px-4 text-right whitespace-nowrap">
-                      <RowActionMenu
-                        ariaLabel={t('configuration:plcCatalog.table.actionsAria', { typeId: p.typeId })}
-                        items={[
-                          {
-                            id: 'simulate',
-                            label: t('configuration:plcCatalog.useInSimulation'),
-                            icon: <Play className="w-3.5 h-3.5" />,
-                            tone: 'primary',
-                            title: t('configuration:plcCatalog.useInSimulationTitle'),
-                            onClick: () => onUseInSimulation(p.typeId),
-                          },
-                          {
-                            id: 'preview',
-                            label: t('configuration:plcCatalog.previewOutput'),
-                            icon: <Eye className="w-3.5 h-3.5" />,
-                            title: t('configuration:plcCatalog.previewOutputTitle'),
-                            onClick: () => void fetchPreview(p.typeId),
-                          },
-                          ...(canWriteConfig
-                            ? [
-                          {
-                            id: 'edit',
-                            label: t('configuration:plcCatalog.editProfile'),
-                            icon: <Pencil className="w-3.5 h-3.5" />,
-                            onClick: () => openEditProfileDrawer(p),
-                          },
-                          {
-                            id: 'delete-or-reset',
-                            label: p.isBuiltIn
-                              ? t('configuration:plcCatalog.resetBuiltIn')
-                              : t('configuration:plcCatalog.deleteCustom'),
-                            icon: p.isBuiltIn ? (
-                              <RotateCcw className="w-3.5 h-3.5" />
-                            ) : (
-                              <Trash2 className="w-3.5 h-3.5" />
-                            ),
-                            tone: 'danger' as const,
-                            dividerBefore: true,
-                            onClick: () => void handleDeleteOrReset(p),
-                          },
-                              ]
-                            : []),
-                        ]}
-                      />
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        <TablePagination
-          currentPage={safePage}
-          totalItems={filteredProfiles.length}
-          pageSize={DEFAULT_TABLE_PAGE_SIZE}
-          maxVisiblePages={3}
-          onPageChange={setCurrentPage}
-          itemLabel={t('configuration:plcCatalog.pagination.profiles')}
-          hideWhenSinglePage
-        />
-      </section>
+            ))
+          )}
+        </DataTable>
+      </SectionCard>
 
       {/* Right-Side Drawer: Create / Edit PLC Profile */}
       <SlideOverDrawer
@@ -686,37 +667,30 @@ export function PlcCatalogSection({
         size="xl"
         headerActions={
           !isEditing ? (
-            <button
-              type="button"
-              onClick={applySampleTemplate}
-              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white hover:bg-[#f4f6f9] border border-hairline-strong rounded-[2px] transition-colors cursor-pointer whitespace-nowrap"
-            >
+            <Button variant="secondary" size="xs" onClick={applySampleTemplate}>
               <FileCode2 className="w-3 h-3 text-brand" />
               {t('configuration:plcCatalog.drawer.loadSample')}
-            </button>
+            </Button>
           ) : undefined
         }
         footer={
           <>
-            <button
-              type="button"
-              onClick={closeProfileDrawer}
-              className="px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-[#f4f6f9] border border-hairline-strong rounded-[2px] transition-colors cursor-pointer whitespace-nowrap"
-            >
+            <Button variant="secondary" size="sm" onClick={closeProfileDrawer}>
               {t('common:actions.cancel')}
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
               form="erp-plc-profile-form"
+              variant="primary"
+              size="sm"
               disabled={saving}
-              className="px-4 py-1.5 text-xs font-medium text-white bg-brand hover:bg-brand-hover disabled:opacity-50 rounded-[2px] transition-colors cursor-pointer whitespace-nowrap"
             >
               {saving
                 ? t('common:actions.saving')
                 : isEditing
                   ? t('configuration:plcCatalog.drawer.saveBtn')
                   : t('configuration:plcCatalog.drawer.createBtn')}
-            </button>
+            </Button>
           </>
         }
       >
@@ -724,7 +698,7 @@ export function PlcCatalogSection({
           {drawerError && (
             <div
               role="alert"
-              className="px-3 py-2.5 rounded-[2px] border border-red-300 bg-red-50 text-red-900 text-xs flex items-start gap-2"
+              className="px-3 py-2.5 rounded-md border border-red-300 bg-red-50 text-red-900 text-xs flex items-start gap-2"
             >
               <AlertCircle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
               <span>{drawerError}</span>
@@ -967,10 +941,10 @@ export function PlcCatalogSection({
                     key={field}
                     type="button"
                     onClick={() => toggleFormOutputField(field)}
-                    className={`px-2 py-1 text-[11px] font-mono border rounded-[2px] transition-colors cursor-pointer ${
+                    className={`h-8 px-2.5 text-[11px] font-mono border rounded transition-colors cursor-pointer ${
                       active
                         ? 'bg-brand text-white border-brand'
-                        : 'bg-white text-slate-700 border-hairline-strong hover:bg-[#f4f6f9]'
+                        : 'bg-surface text-slate-700 border-hairline-strong hover:bg-[#f4f6f9]'
                     }`}
                   >
                     {field}
@@ -991,11 +965,11 @@ export function PlcCatalogSection({
         size="xl"
       >
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-3 bg-[#f8f9fb] border border-hairline rounded-[2px] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-[#f8f9fb] border border-hairline rounded-md p-3">
             <span className="text-xs font-medium text-slate-700">
               {t('configuration:plcCatalog.preview.simulatedState')}
             </span>
-            <div className={ERP_SEGMENTED_GROUP_CLASS}>
+            <div className={`${ERP_SEGMENTED_GROUP_CLASS} max-w-full overflow-x-auto`}>
               {(['RUNNING', 'DEGRADED', 'FAULT'] as const).map((st) => (
                 <button
                   key={st}
@@ -1004,7 +978,7 @@ export function PlcCatalogSection({
                     setPreviewState(st);
                     if (previewTypeId) void fetchPreview(previewTypeId, st);
                   }}
-                  className={`px-2.5 py-1 text-[11px] font-mono font-medium transition-colors cursor-pointer ${
+                  className={`px-3 text-[11px] font-mono font-medium transition-colors whitespace-nowrap cursor-pointer ${
                     previewState === st
                       ? 'bg-brand text-white'
                       : 'text-slate-700 hover:bg-[#f4f6f9]'
@@ -1019,20 +993,20 @@ export function PlcCatalogSection({
           {previewError ? (
             <div
               role="alert"
-              className="px-3 py-2.5 rounded-[2px] border border-red-300 bg-red-50 text-red-900 text-xs flex items-center justify-between gap-3"
+              className="px-3 py-2.5 rounded-md border border-red-300 bg-red-50 text-red-900 text-xs flex items-center justify-between gap-3"
             >
               <div className="flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
                 <span>{previewError}</span>
               </div>
               {previewTypeId && (
-                <button
-                  type="button"
+                <Button
+                  variant="danger"
+                  size="xs"
                   onClick={() => void fetchPreview(previewTypeId, previewState)}
-                  className="px-2.5 py-1 text-[11px] font-medium text-red-900 bg-white border border-red-300 hover:bg-red-100 rounded-[2px] cursor-pointer shrink-0 whitespace-nowrap"
                 >
                   {t('configuration:plcCatalog.preview.retry')}
-                </button>
+                </Button>
               )}
             </div>
           ) : !previewData ? (
@@ -1041,7 +1015,7 @@ export function PlcCatalogSection({
             </div>
           ) : (
             <div className="space-y-3 text-[11px] font-mono">
-              <div className="bg-[#f8f9fb] border border-hairline rounded-[2px] p-3 overflow-x-auto">
+              <div className="bg-[#f8f9fb] border border-hairline rounded-md p-3 overflow-x-auto">
                 <div className="font-semibold text-ink mb-1.5">
                   {t('configuration:plcCatalog.preview.section1')}
                 </div>
@@ -1049,7 +1023,7 @@ export function PlcCatalogSection({
                   {JSON.stringify(previewData.sampleEnvelope, null, 2)}
                 </pre>
               </div>
-              <div className="bg-[#f8f9fb] border border-hairline rounded-[2px] p-3 overflow-x-auto">
+              <div className="bg-[#f8f9fb] border border-hairline rounded-md p-3 overflow-x-auto">
                 <div className="font-semibold text-ink mb-1.5">
                   {t('configuration:plcCatalog.preview.section2')}
                 </div>
@@ -1057,7 +1031,7 @@ export function PlcCatalogSection({
                   {JSON.stringify(previewData.projectedFeatureWindow, null, 2)}
                 </pre>
               </div>
-              <div className="bg-[#f8f9fb] border border-hairline rounded-[2px] p-3 overflow-x-auto">
+              <div className="bg-[#f8f9fb] border border-hairline rounded-md p-3 overflow-x-auto">
                 <div className="font-semibold text-ink mb-1.5">
                   {t('configuration:plcCatalog.preview.section3')}
                 </div>

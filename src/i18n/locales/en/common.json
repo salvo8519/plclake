@@ -1,12 +1,12 @@
 {
   "app": {
     "brandName": "PLCLake",
-    "brandFull": "PLCLake Console",
+    "brandFull": "PLCLake console",
     "brandTagline": "Industrial data connector",
-    "initializing": "Initializing PLCLake Console...",
+    "initializing": "Initializing PLCLake console...",
     "loadingModule": "Loading module...",
-    "startupError": "Application Startup Error",
-    "reloadApp": "Reload Application"
+    "startupError": "Application startup error",
+    "reloadApp": "Reload application"
   },
   "nav": {
     "ariaLabel": "Primary navigation",
@@ -14,28 +14,28 @@
       "operations": "Operations",
       "configuration": "Configuration",
       "administration": "Administration",
-      "developer": "API & Docs"
+      "developer": "API & docs"
     },
     "views": {
-      "workbench": "Live Simulation",
-      "fleet": "Fleet Evaluation",
-      "connections": "Plant Connections",
-      "plc_catalog": "PLC Catalog",
-      "job_config": "Job Configuration",
-      "notifications": "Notifications & Alerts",
+      "workbench": "Live simulation",
+      "fleet": "Fleet evaluation",
+      "connections": "Plant connections",
+      "plc_catalog": "PLC catalog",
+      "job_config": "Job configuration",
+      "notifications": "Notifications & alerts",
       "users": "Users",
-      "roles": "Roles & Permissions",
-      "tokens": "API Tokens",
-      "audit": "Audit Log"
+      "roles": "Roles & permissions",
+      "tokens": "API tokens",
+      "audit": "Audit log"
     },
-    "scalarDocs": "API Docs (Scalar)",
+    "scalarDocs": "API docs (Scalar)",
     "scalarDocsTitle": "Open bilingual OpenAPI 3.1 Scalar reference",
     "liveBadge": "LIVE",
     "liveStreamRunning": "Live stream running",
-    "activeJobPolicy": "Active Job Policy",
+    "activeJobPolicy": "Active job policy",
     "windowSuffix": "{{minutes}}m window",
-    "pinSidebar": "Pin Sidebar",
-    "unpinSidebar": "Unpin Sidebar",
+    "pinSidebar": "Pin sidebar",
+    "unpinSidebar": "Unpin sidebar",
     "pinSidebarAria": "Pin sidebar open",
     "unpinSidebarAria": "Unpin sidebar to icon rail",
     "pinned": "Pinned",
@@ -46,11 +46,12 @@
   },
   "header": {
     "env": "Env",
-    "switchUser": "Switch User",
-    "signOut": "Sign Out",
-    "signIn": "Sign In",
-    "localDevUnauth": "Local Dev · Unauthenticated",
+    "switchUser": "Switch user",
+    "signOut": "Sign out",
+    "signIn": "Sign in",
+    "localDevUnauth": "Local dev · Unauthenticated",
     "language": "Language",
+    "preferences": "Preferences",
     "changePassword": "Change password",
     "signedOutIdle_one": "You were signed out after {{minutes}} minute without activity.",
     "signedOutIdle_other": "You were signed out after {{minutes}} minutes without activity."
@@ -86,35 +87,35 @@
     "defaultItemLabel": "entries"
   },
   "auth": {
-    "returnToConsole": "Return to Console",
-    "operatorSignIn": "Operator Sign In",
-    "operatorSignInDesc": "Authenticate with your plant account. Session tokens are revocable and every write action is recorded in the audit log.",
-    "workEmail": "Work Email",
+    "returnToConsole": "Return to console",
+    "operatorSignIn": "Sign in to PLCLake",
+    "operatorSignInDesc": "Collect, validate, and catalog PLC and plant meter data for live operations, BI, and ML datasets.",
+    "workEmail": "Work email",
     "password": "Password",
     "showPassword": "Show password",
     "hidePassword": "Hide password",
     "verifying": "Verifying credentials...",
-    "signInButton": "Sign In",
+    "signInButton": "Sign in",
     "themeLight": "Light",
     "themeDark": "Dark",
     "switchToLight": "Switch to light theme",
     "switchToDark": "Switch to dark theme",
-    "simulateRoleTitle": "Simulate Role Access",
+    "simulateRoleTitle": "Simulate role access",
     "simulateRoleAria": "Simulate access by role",
     "roleTabs": {
       "admin": "Admin",
       "operator": "Operator",
       "viewer": "User"
     },
-    "quickFillTitle": "Quick-Fill Built-In Plant Roles (Local / Staging)",
-    "continueLocalDev": "Continue in Local Dev Mode (unauthenticated)",
-    "authPolicyStrict": "STRICT (API_ENFORCE_AUTH=true)",
-    "authPolicyLocal": "LOCAL DEV (Optional Session)",
-    "footerSummary": "Auth Policy: {{policy}} · Password Hash: scrypt · Audit Trail Active",
+    "quickFillTitle": "Quick-fill plant roles (local / staging)",
+    "continueLocalDev": "Continue in local dev mode (unauthenticated)",
+    "authPolicyStrict": "Strict (API_ENFORCE_AUTH=true)",
+    "authPolicyLocal": "Local dev (optional session)",
+    "footerSummary": "Auth policy: {{policy}} · Audit log active",
     "roles": {
-      "admin": "Plant Admin",
-      "operator": "Shift Operator",
-      "viewer": "BI Viewer"
+      "admin": "Plant admin",
+      "operator": "Shift operator",
+      "viewer": "BI viewer"
     },
     "errors": {
       "authFailed": "Authentication failed (HTTP {{status}})",
@@ -134,7 +135,7 @@
   "password": {
     "intro": "Choose a new password for your account.",
     "mandatoryIntro": "Your password was set by an administrator. Choose your own before you continue.",
-    "rules": "At least {{min}} characters. The other sessions of your account will be ended.",
+    "rules": "At least {{min}} characters. Other active sessions on your account will be closed.",
     "current": "Current password",
     "new": "New password",
     "confirm": "Confirm new password",
@@ -148,7 +149,28 @@
       "same_password": "Choose a password different from the current one.",
       "failed": "Unable to change the password."
     },
-    "changedOk": "Your password has been changed. Your other sessions were ended.",
+    "changedOk": "Your password has been changed. Your other sessions were closed.",
     "mandatoryTitle": "Choose a new password"
+  },
+  "preferences": {
+    "title": "Preferences",
+    "subtitle": "Interface language, appearance, and session settings.",
+    "languageSection": "Interface language",
+    "languageDesc": "Applies immediately across console views and tables.",
+    "langEn": "English",
+    "langIt": "Italiano",
+    "themeSection": "Appearance",
+    "themeDesc": "Switch between light and dark console themes.",
+    "themeLight": "Light",
+    "themeDark": "Dark",
+    "layoutSection": "Sidebar layout",
+    "sidebarDesc": "Choose whether the desktop navigation rail stays expanded or collapses automatically.",
+    "sidebarAuto": "Auto-collapse",
+    "sidebarPinned": "Always expanded",
+    "sessionSection": "Account & session",
+    "accountLabel": "Signed in as",
+    "roleLabel": "Role",
+    "environmentLabel": "Environment",
+    "unauthenticated": "Local development mode"
   }
 }

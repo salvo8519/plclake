@@ -1,9 +1,10 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { UI_PAGINATION } from '../../config/uiSettings';
 
-export const DEFAULT_TABLE_PAGE_SIZE = 10;
-export const HIGH_VOLUME_PAGE_SIZE = 50;
-export const DEFAULT_PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
+export const DEFAULT_TABLE_PAGE_SIZE = UI_PAGINATION.defaultPageSize;
+export const HIGH_VOLUME_PAGE_SIZE = UI_PAGINATION.highVolumePageSize;
+export const DEFAULT_PAGE_SIZE_OPTIONS = UI_PAGINATION.pageSizeOptions;
 
 export interface PaginatedSlice<T> {
   pageItems: T[];
@@ -14,7 +15,7 @@ export interface PaginatedSlice<T> {
 export function paginateItems<T>(
   items: readonly T[],
   currentPage: number,
-  pageSize = DEFAULT_TABLE_PAGE_SIZE
+  pageSize: number = DEFAULT_TABLE_PAGE_SIZE
 ): PaginatedSlice<T> {
   const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
   const safePage = Math.min(Math.max(1, currentPage), totalPages);
@@ -116,7 +117,7 @@ export function TablePagination({
         onClick={() => onPageChange(page)}
         aria-label={t('pagination.pageAria', { page })}
         aria-current={isCurrent ? 'page' : undefined}
-        className={`inline-flex items-center justify-center min-w-7 h-7 px-1.5 rounded-[2px] border text-xs font-mono tabular-nums transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand ${
+        className={`inline-flex items-center justify-center min-w-8 h-8 px-2 rounded border text-xs font-mono tabular-nums transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand ${
           isCurrent
             ? 'bg-brand text-white border-brand font-semibold'
             : 'bg-surface text-slate-700 border-hairline-strong hover:bg-[#f4f6f9] hover:text-ink font-medium'
@@ -128,7 +129,7 @@ export function TablePagination({
   };
 
   return (
-    <div className="px-5 py-3 border-t border-hairline bg-surface flex flex-wrap items-center justify-between gap-3">
+    <div className="px-4 sm:px-5 py-3.5 border-t border-hairline bg-surface flex flex-wrap items-center justify-between gap-3">
       <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-slate-600 tabular-nums whitespace-nowrap">
         {totalItems === 0 ? (
           <span>{t('pagination.empty', { label: resolvedLabel })}</span>
@@ -141,7 +142,7 @@ export function TablePagination({
         )}
 
         {onPageSizeChange && (
-          <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
+          <label className="inline-flex items-center gap-2 text-[11px] text-slate-600">
             <span className="font-sans text-slate-500">{t('pagination.rowsPerPage')}</span>
             <select
               value={pageSize}
@@ -150,7 +151,7 @@ export function TablePagination({
                 onPageChange(1);
               }}
               aria-label={t('pagination.rowsPerPageAria')}
-              className="px-1.5 py-0.5 text-[11px] font-mono bg-surface border border-hairline-strong rounded-[2px] text-ink cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
+              className="h-8 px-2 text-[11px] font-mono bg-surface border border-hairline-strong rounded text-ink cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
             >
               {pageSizeOptions.map((opt) => (
                 <option key={opt} value={opt}>
@@ -172,7 +173,7 @@ export function TablePagination({
           disabled={safePage <= 1}
           aria-label={t('pagination.previousPage')}
           title={t('pagination.previousPage')}
-          className="inline-flex items-center justify-center w-7 h-7 rounded-[2px] border border-hairline-strong bg-surface text-slate-700 hover:bg-[#f4f6f9] hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
+          className="inline-flex items-center justify-center w-8 h-8 rounded border border-hairline-strong bg-surface text-slate-700 hover:bg-[#f4f6f9] hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
         >
           <ChevronLeft className="w-3.5 h-3.5" />
         </button>
@@ -182,7 +183,7 @@ export function TablePagination({
         {model.showLeadingEllipsis && (
           <span
             aria-hidden="true"
-            className="inline-flex items-center justify-center w-5 h-7 text-xs font-mono text-slate-400 select-none"
+            className="inline-flex items-center justify-center w-5 h-8 text-xs font-mono text-slate-400 select-none"
           >
             …
           </span>
@@ -193,7 +194,7 @@ export function TablePagination({
         {model.showTrailingEllipsis && (
           <span
             aria-hidden="true"
-            className="inline-flex items-center justify-center w-5 h-7 text-xs font-mono text-slate-400 select-none"
+            className="inline-flex items-center justify-center w-5 h-8 text-xs font-mono text-slate-400 select-none"
           >
             …
           </span>
@@ -207,7 +208,7 @@ export function TablePagination({
           disabled={safePage >= totalPages}
           aria-label={t('pagination.nextPage')}
           title={t('pagination.nextPage')}
-          className="inline-flex items-center justify-center w-7 h-7 rounded-[2px] border border-hairline-strong bg-surface text-slate-700 hover:bg-[#f4f6f9] hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
+          className="inline-flex items-center justify-center w-8 h-8 rounded border border-hairline-strong bg-surface text-slate-700 hover:bg-[#f4f6f9] hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
         >
           <ChevronRight className="w-3.5 h-3.5" />
         </button>

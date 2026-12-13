@@ -7,13 +7,14 @@ interface SlideOverDrawerProps {
   onClose: () => void;
   title: string;
   subtitle?: string;
-  size?: 'md' | 'lg' | 'xl';
+  size?: 'sm' | 'md' | 'lg' | 'xl';
   headerActions?: ReactNode;
   footer?: ReactNode;
   children: ReactNode;
 }
 
 const SIZE_CLASS: Record<NonNullable<SlideOverDrawerProps['size']>, string> = {
+  sm: 'max-w-sm',
   md: 'max-w-lg',
   lg: 'max-w-xl',
   xl: 'max-w-2xl',
@@ -139,41 +140,41 @@ export function SlideOverDrawer({
       <div
         ref={panelRef}
         tabIndex={-1}
-        className={`relative z-10 w-full ${SIZE_CLASS[size]} bg-white h-full border-l border-hairline-strong shadow-xl flex flex-col transform transition-transform duration-200 ease-out motion-reduce:transition-none focus:outline-none ${
+        className={`relative z-10 w-full ${SIZE_CLASS[size]} bg-surface h-full border-l border-hairline-strong shadow-xl flex flex-col transform transition-transform duration-200 ease-out motion-reduce:transition-none focus:outline-none ${
           visible ? 'translate-x-0' : 'translate-x-full'
         }`}
       >
-        <div className="px-5 py-4 border-b border-hairline bg-[#f8f9fb] flex items-start justify-between gap-4 shrink-0">
+        <div className="px-5 sm:px-6 py-4 border-b border-hairline bg-[#f8f9fb] flex items-start justify-between gap-4 shrink-0">
           <div className="min-w-0">
-            <h2 id={titleId} className="text-sm font-semibold text-ink truncate">
+            <h2 id={titleId} className="text-[14.5px] font-semibold tracking-tight text-ink truncate">
               {title}
             </h2>
             {subtitle && (
-              <p id={subtitleId} className="text-xs text-slate-600 mt-0.5">
+              <p id={subtitleId} className="text-xs text-slate-600 mt-1 leading-relaxed">
                 {subtitle}
               </p>
             )}
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {headerActions}
-            <span className="hidden sm:inline font-mono text-[10px] text-slate-500 border border-hairline-strong bg-white px-1.5 py-0.5 rounded-[2px] select-none">
+            <span className="hidden sm:inline font-mono text-[10px] text-slate-500 border border-hairline-strong bg-surface px-1.5 py-0.5 rounded select-none">
               ESC
             </span>
             <button
               type="button"
               onClick={onClose}
               aria-label={t('actions.closeDrawer')}
-              className="p-1.5 text-slate-500 hover:text-ink hover:bg-slate-200/70 rounded-[2px] cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              className="w-8 h-8 inline-flex items-center justify-center text-slate-500 hover:text-ink hover:bg-slate-200/70 rounded-md cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5">{children}</div>
 
         {footer && (
-          <div className="px-5 py-3.5 border-t border-hairline bg-[#f8f9fb] flex items-center justify-end gap-2 shrink-0">
+          <div className="px-5 sm:px-6 py-4 border-t border-hairline bg-[#f8f9fb] shrink-0 grid grid-cols-2 gap-2 sm:flex sm:items-center sm:justify-end sm:gap-2.5 [&>button]:w-full sm:[&>button]:w-auto [&>:only-child]:col-span-2 sm:[&>:only-child]:col-span-1">
             {footer}
           </div>
         )}

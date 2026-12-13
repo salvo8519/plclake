@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { ActionBar } from './ActionBar';
 
 export interface SectionCardProps {
   children: ReactNode;
@@ -17,7 +18,9 @@ export function SectionCard({
     <section
       aria-labelledby={ariaLabelledBy}
       className={`bg-surface overflow-hidden ${
-        borderless ? '' : 'border border-hairline rounded-[2px]'
+        borderless
+          ? ''
+          : 'border border-hairline rounded-md shadow-[0_1px_2px_rgba(11,22,34,0.04)] dark:shadow-none'
       } ${className}`}
     >
       {children}
@@ -49,12 +52,12 @@ export function SectionHeader({
   const HeadingTag = as;
   const headingSize =
     as === 'h1'
-      ? 'text-[15px] font-semibold tracking-tight text-ink'
-      : 'text-[13px] font-semibold tracking-tight text-ink';
+      ? 'text-[16px] font-semibold tracking-tight text-ink leading-snug'
+      : 'text-[13.5px] font-semibold tracking-tight text-ink';
 
   return (
     <div
-      className={`px-5 py-4 border-b border-hairline flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
+      className={`px-4 sm:px-5 py-4 border-b border-hairline flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
         muted ? 'bg-[#f8f9fb]' : 'bg-surface'
       } ${className}`}
     >
@@ -64,13 +67,11 @@ export function SectionHeader({
           <span className="truncate">{title}</span>
         </HeadingTag>
         {subtitle && (
-          <div className="text-xs text-slate-600 mt-0.5 leading-relaxed">{subtitle}</div>
+          <div className="text-xs text-slate-500 mt-0.5 leading-relaxed">{subtitle}</div>
         )}
       </div>
 
-      {actions && (
-        <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>
-      )}
+      {actions && <ActionBar className="shrink-0">{actions}</ActionBar>}
     </div>
   );
 }

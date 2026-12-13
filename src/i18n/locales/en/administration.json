@@ -1,12 +1,12 @@
 {
   "users": {
-    "title": "Plant Users",
-    "subtitle": "Manage operator accounts, revocable scrypt-authenticated sessions, and account lifecycle status.",
-    "addUser": "Create User",
-    "addFirstUser": "Add First User",
+    "title": "Users",
+    "subtitle": "Plant accounts, assigned roles, and active sessions.",
+    "addUser": "New user",
+    "addFirstUser": "Add first user",
     "searchPlaceholder": "Search by email, name, or role...",
-    "filterAllRoles": "All Roles",
-    "loading": "Loading operator accounts...",
+    "filterAllRoles": "All roles",
+    "loading": "Loading user accounts...",
     "empty": "No user accounts configured yet.",
     "youBadge": "(You)",
     "never": "Never",
@@ -14,36 +14,36 @@
     "disabled": "Disabled",
     "table": {
       "colEmail": "Email",
-      "colFullName": "Full Name",
+      "colFullName": "Full name",
       "colRole": "Role",
-      "colLastLogin": "Last Login (UTC)",
+      "colLastLogin": "Last sign-in (UTC)",
       "colStatus": "Status",
       "colActions": "Actions",
       "actionsAria": "Actions for {{email}}",
-      "editUser": "Edit User",
-      "disableAccount": "Disable Account",
-      "enableAccount": "Enable Account",
+      "editUser": "Edit user",
+      "disableAccount": "Disable account",
+      "enableAccount": "Enable account",
       "colSessions": "Open sessions",
-      "endSessions": "End Sessions"
+      "endSessions": "End sessions"
     },
     "drawer": {
-      "titleEdit": "Edit User — {{email}}",
-      "titleNew": "New Plant User Account",
+      "titleEdit": "Edit user — {{email}}",
+      "titleNew": "New user account",
       "subtitleEdit": "Update assigned role, account status, or reset password.",
-      "subtitleNew": "Provision a new operator account with scrypt password hashing.",
-      "saveChanges": "Save Changes",
-      "createAccount": "Create Account",
-      "workEmail": "Work Email",
-      "fullName": "Full Name",
-      "assignedRole": "Assigned Role",
+      "subtitleNew": "Create a new plant account with an assigned role.",
+      "saveChanges": "Save changes",
+      "createAccount": "Create account",
+      "workEmail": "Work email",
+      "fullName": "Full name",
+      "assignedRole": "Assigned role",
       "roleAdminDesc": "admin — Full administrative access",
-      "roleOperatorDesc": "operator — Plant operations & alerts",
-      "roleViewerDesc": "viewer — Read-only BI & audit monitoring",
-      "resetPasswordLabel": "Reset Password (optional, min {{min}} chars)",
-      "initialPasswordLabel": "Initial Password (min {{min}} chars)",
+      "roleOperatorDesc": "operator — Plant operations and alerts",
+      "roleViewerDesc": "viewer — Read-only BI and audit monitoring",
+      "resetPasswordLabel": "Reset password (optional, min {{min}} chars)",
+      "initialPasswordLabel": "Initial password (min {{min}} chars)",
       "resetPasswordPlaceholder": "Leave blank to keep existing password",
       "initialPasswordPlaceholder": "Minimum {{min}} characters",
-      "accountActive": "Account Active (unchecking immediately revokes active sessions)"
+      "accountActive": "Account active (unchecking revokes active sessions immediately)"
     },
     "messages": {
       "errFullNameRequired": "Full name is required.",
@@ -54,13 +54,13 @@
       "errCreateStatus": "Failed to create user ({{status}})",
       "errSaveGeneric": "Unable to save user account",
       "updatedOk": "Updated user account {{email}}.",
-      "createdOk": "Created account {{email}} (password hashed with scrypt).",
+      "createdOk": "Created account {{email}}.",
       "errStatusToggle": "Unable to update user status.",
       "statusActiveOk": "{{email}} is now active.",
       "statusDisabledOk": "{{email}} is now disabled (sessions revoked).",
       "errSaveMatrixStatus": "Failed to save role permissions ({{status}})",
       "errSaveMatrixGeneric": "Unable to save role permissions",
-      "matrixSavedOk": "Role permissions matrix saved. Navigation menus and access policies updated.",
+      "matrixSavedOk": "Role permissions saved. Navigation menus and access policies updated.",
       "errEndSessions": "Unable to end the sessions.",
       "sessionsEndedOk": "Ended {{count}} session(s) of {{email}}.",
       "confirmEndSessions": "End every console session of {{email}}? The user will have to sign in again."
@@ -71,25 +71,25 @@
     "mustChangePassword": "Must change password"
   },
   "roleMatrix": {
-    "title": "Role Access & Permissions",
-    "subtitle": "Compare and edit sidebar menu visibility and operational capabilities across all roles simultaneously.",
-    "readOnlyHint": "Read-only (Administrator required)",
+    "title": "Roles and permissions",
+    "subtitle": "Section visibility and allowed actions for each role.",
+    "readOnlyHint": "Read-only (admin required)",
     "unsavedChanges": "Unsaved changes",
     "discard": "Discard",
-    "resetDefaults": "Reset Defaults",
-    "savePermissions": "Save Role Permissions",
+    "resetDefaults": "Reset defaults",
+    "savePermissions": "Save permissions",
     "saving": "Saving...",
     "savedAt": "Saved {{timestamp}}",
-    "helperHint": "Use group header checkboxes to toggle an entire menu section. Each configurable role must keep at least 1 menu view enabled.",
+    "helperHint": "Use group checkboxes to toggle an entire menu section. Each role must keep at least 1 view enabled.",
     "accountsAcrossRoles": "{{count}} {{accountWord}} across {{roles}} roles",
     "accountSingular": "account",
     "accountPlural": "accounts",
-    "columnHeader": "Menu View / Operational Permission",
+    "columnHeader": "Section / operational permission",
     "roleMeta": "{{users}} {{userWord}} · {{views}}/{{total}} views",
     "userSingular": "user",
     "userPlural": "users",
-    "groupMenuViews": "{{group}} Menu Views",
-    "capabilitiesHeader": "Operational Action Capabilities",
+    "groupMenuViews": "{{group}} sections",
+    "capabilitiesHeader": "Operational actions",
     "minViewTitle": "At least one menu view must remain enabled for this role",
     "ariaAdminGroup": "Admin access to all {{group}} views",
     "ariaToggleGroup": "Toggle all {{group}} views for {{role}}",
@@ -99,8 +99,8 @@
     "ariaToggleCaps": "Toggle all action capabilities for {{role}}",
     "ariaAdminCap": "Admin capability {{cap}}",
     "ariaRoleCap": "{{role}} capability {{cap}}",
-    "adminOnlyCapabilityHint": "Reserved to the Admin role: managing users includes issuing API keys and editing this matrix. Give the Admin role to accounts that must manage users.",
-    "adminOnlyViewHint": "Reserved to the Admin role: this page manages users, roles or API keys.",
+    "adminOnlyCapabilityHint": "Reserved to Admin: managing users includes issuing API keys and editing this matrix. Assign Admin to accounts that manage users.",
+    "adminOnlyViewHint": "Reserved to Admin: this page manages users, roles, or API keys.",
     "groups": {
       "Operations": "Operations",
       "Configuration": "Configuration",
@@ -108,62 +108,62 @@
     },
     "views": {
       "workbench": {
-        "label": "Live Simulation",
-        "summary": "Real-time stream workbench, telemetry tail & anomaly feed"
+        "label": "Live simulation",
+        "summary": "Real-time telemetry simulation, log stream, and quarantine inspection"
       },
       "fleet": {
-        "label": "Fleet Evaluation",
-        "summary": "KPI rollup, latency charts & quarantined packet review"
+        "label": "Fleet evaluation",
+        "summary": "Machine availability, energy consumption, and anomaly summaries"
       },
       "connections": {
-        "label": "Plant Connections",
-        "summary": "OT endpoints, OPC-UA / Modbus / MQTT gateway targets"
+        "label": "Plant connections",
+        "summary": "PLC and meter endpoints, network policy, and on-premise install kit"
       },
       "plc_catalog": {
-        "label": "PLC Catalog",
-        "summary": "Machine schemas, register mappings & custom PLC profiles"
+        "label": "PLC catalog",
+        "summary": "Machine profiles, telemetry channels, and output contracts"
       },
       "job_config": {
-        "label": "Job Configuration",
-        "summary": "Windowing thresholds, watermark policies & storage retention"
+        "label": "Job configuration",
+        "summary": "Aggregation windows, anomaly thresholds, and retention policies"
       },
       "notifications": {
-        "label": "Notifications & Alerts",
-        "summary": "Alert queue, SMTP / Webhook channels & Mailpit diagnostics"
+        "label": "Notifications & alerts",
+        "summary": "Email and webhook channels, alert rules, and Mailpit diagnostics"
       },
       "users": {
         "label": "Users",
-        "summary": "Operator directory, credentials & account lifecycle management"
+        "summary": "Plant accounts, roles, passwords, and active sessions"
       },
       "roles": {
-        "label": "Roles & Permissions",
-        "summary": "RBAC role policies, sidebar view visibility & operational capabilities"
+        "label": "Roles & permissions",
+        "summary": "Section visibility and allowed actions per role"
       },
       "tokens": {
-        "label": "API Tokens",
-        "summary": "Scoped X-API-Key lifecycle, AES-256-GCM encrypted hashes & Scalar test auth"
+        "label": "API tokens",
+        "summary": "Scoped X-API-Key credentials for BI tools, scripts, and edge gateways"
       },
       "audit": {
-        "label": "Audit Log",
-        "summary": "Access, configuration and operational event trail, with user emails and client addresses"
+        "label": "Audit log",
+        "summary": "History of sign-ins, configuration changes, and operational actions"
       }
     },
     "capabilities": {
       "canControlSimulation": {
-        "label": "Control Live Simulation",
-        "description": "Start, pause, resume, and stop streaming runs"
+        "label": "Control live simulation",
+        "description": "Start, pause, resume, and stop simulation runs"
       },
       "canWriteConfig": {
-        "label": "Modify Catalog, Connections & Job Policy",
-        "description": "Create/edit PLC schemas, OT connections, and pipeline parameters"
+        "label": "Edit catalog, connections, and job policy",
+        "description": "Create or edit PLC profiles, plant connections, and job parameters"
       },
       "canManageAlerts": {
-        "label": "Manage Alerts & Diagnostics",
-        "description": "Acknowledge alerts, edit SMTP/Webhook channels, run Mailpit diagnostics"
+        "label": "Manage alerts and diagnostics",
+        "description": "Acknowledge alerts, edit email/webhook channels, and run SMTP diagnostics"
       },
       "canManageUsers": {
-        "label": "Manage Users & Role Matrix",
-        "description": "Create accounts, change roles, and configure RBAC menu visibility"
+        "label": "Manage users and roles",
+        "description": "Create accounts, assign roles, and edit section permissions"
       }
     },
     "roles": {
@@ -173,8 +173,8 @@
     }
   },
   "audit": {
-    "title": "Security & Operations Audit Log",
-    "subtitle": "Trace every authentication event, RBAC mutation, PLC catalog change, key rotation, and alert triage decision.",
+    "title": "Audit log",
+    "subtitle": "History of sign-ins, configuration changes, API keys, and alert handling.",
     "refresh": "Refresh",
     "exportCsv": "Export CSV",
     "filters": {
@@ -183,7 +183,7 @@
       "actionPlaceholder": "Filter action (POST /users)...",
       "actionAria": "Filter by action",
       "outcomeAria": "Filter by outcome",
-      "outcomeAll": "All Outcomes",
+      "outcomeAll": "All outcomes",
       "outcomeOk": "OK (2xx)",
       "outcomeDenied": "Denied (401/403)",
       "outcomeError": "Error (4xx/5xx)",
@@ -193,12 +193,12 @@
     },
     "table": {
       "colTimestamp": "Timestamp (UTC)",
-      "colActor": "Actor & Role",
+      "colActor": "Actor & role",
       "colAction": "Action",
       "colResource": "Resource",
       "colOutcome": "Outcome",
       "colRequestId": "Request ID",
-      "loading": "Loading audit trail...",
+      "loading": "Loading audit log...",
       "empty": "No audit log entries match the active filters."
     },
     "pagination": {
@@ -206,30 +206,30 @@
     }
   },
   "tokens": {
-    "title": "API Key & Token Management",
-    "subtitle": "Issue, rotate, and revoke scoped X-API-Key credentials for BI tools, scripts, and edge gateways. Plaintext keys are shown once and stored encrypted at rest (AES-256-GCM over SHA-256). Rotation is manual.",
-    "mintSandbox": "Mint 1h Test Key",
-    "mintingSandbox": "Minting...",
-    "issueKey": "Issue API Key",
-    "openScalar": "Open Scalar API",
-    "readOnlyHint": "Read-only (Admin required to issue or revoke keys)",
+    "title": "API tokens",
+    "subtitle": "Scoped X-API-Key credentials for BI tools, scripts, and edge gateways.",
+    "mintSandbox": "1h test key",
+    "mintingSandbox": "Creating...",
+    "issueKey": "New API key",
+    "openScalar": "API docs",
+    "readOnlyHint": "Read-only (admin required to issue or revoke keys)",
     "kpi": {
-      "activeKeys": "Active Keys",
-      "activeSub": "Encrypted at rest (AES-256-GCM)",
-      "totalCalls": "Authenticated API Calls",
-      "totalCallsSub": "Attributed in Audit & JSON Logs",
-      "expiringSoon": "Expiring Within 7 Days",
-      "expiringSoonSub": "Rotate before TTL expiry",
-      "revokedExpired": "Revoked / Expired",
-      "revokedExpiredSub": "Retained for audit traceability"
+      "activeKeys": "Active keys",
+      "activeSub": "Stored encrypted at rest (AES-256-GCM)",
+      "totalCalls": "Authenticated API calls",
+      "totalCallsSub": "Recorded in audit and JSON logs",
+      "expiringSoon": "Expiring within 7 days",
+      "expiringSoonSub": "Rotate manually before TTL expiry",
+      "revokedExpired": "Revoked or expired",
+      "revokedExpiredSub": "Retained for audit history"
     },
     "reveal": {
-      "title": "New API Key Issued — Copy Now (Shown Once)",
-      "warning": "For security, the plaintext key is never stored on the server and cannot be viewed again after dismissing this banner.",
-      "copyKey": "Copy X-API-Key",
-      "copiedKey": "Key Copied",
-      "copyCurl": "Copy cURL Test",
-      "copiedCurl": "cURL Copied",
+      "title": "New API key issued — copy it now",
+      "warning": "Shown once. The plaintext key is never stored on the server and cannot be viewed again after closing this banner.",
+      "copyKey": "Copy key",
+      "copiedKey": "Key copied",
+      "copyCurl": "Copy cURL",
+      "copiedCurl": "cURL copied",
       "testInScalar": "Test in Scalar",
       "dismiss": "Dismiss"
     },
@@ -238,14 +238,14 @@
       "searchAria": "Search API keys",
       "all": "All",
       "active": "Active",
-      "inactive": "Revoked & Expired"
+      "inactive": "Revoked & expired"
     },
     "table": {
-      "colName": "Key Name & Prefix",
-      "colOwner": "Owner Account",
+      "colName": "Key name & prefix",
+      "colOwner": "Owner account",
       "colScopes": "Scopes",
       "colStatus": "Status",
-      "colUsage": "Usage & Last Seen",
+      "colUsage": "Usage & last seen",
       "colExpiry": "Expires (UTC)",
       "colActions": "Actions",
       "sandboxTag": "SANDBOX",
@@ -253,17 +253,17 @@
       "noExpiry": "No expiry",
       "callsCount": "{{count}} calls",
       "actionsAria": "Actions for {{name}}",
-      "rotateKey": "Rotate Key",
-      "revokeKey": "Revoke Key",
-      "copyPrefix": "Copy Prefix",
-      "inspectAudit": "Inspect Audit Trail",
-      "loading": "Loading managed API keys...",
+      "rotateKey": "Rotate key",
+      "revokeKey": "Revoke key",
+      "copyPrefix": "Copy prefix",
+      "inspectAudit": "View in audit log",
+      "loading": "Loading API keys...",
       "empty": "No API keys match the active filter.",
-      "emptyInitial": "No managed API keys issued yet. Create one to integrate external systems via X-API-Key."
+      "emptyInitial": "No API keys issued yet. Create one to connect external systems via X-API-Key."
     },
     "status": {
       "active": "Active",
-      "expiring_soon": "Expiring Soon",
+      "expiring_soon": "Expiring soon",
       "expired": "Expired",
       "revoked": "Revoked"
     },
@@ -271,41 +271,41 @@
       "read": "read",
       "edge": "edge",
       "admin": "admin",
-      "readDesc": "Query KPIs, PLC catalog and live snapshots (BI tools / Grafana / scripts); the audit log only if the owner's role has the Audit Log view",
-      "edgeDesc": "Push telemetry batches and sync OT collector configs (Edge Gateways / PLC Bridges)",
-      "adminDesc": "Full administrative writes: catalog, connections, alerts, users, and key management"
+      "readDesc": "Query KPIs, PLC catalog, and live snapshots (BI tools, Grafana, scripts); audit log only if the owner's role can view it",
+      "edgeDesc": "Push telemetry batches and sync OT collector configs (edge gateways / PLC bridges)",
+      "adminDesc": "Full administrative writes: catalog, connections, alerts, users, and API keys"
     },
     "drawer": {
-      "title": "Issue New API Key",
-      "subtitle": "Generate a revocable X-API-Key bound to least-privilege scopes and an owner account.",
-      "keyName": "Key Name",
-      "keyNamePlaceholder": "e.g., Power BI Plant Analytics, MES Sync Worker",
-      "description": "Integration Purpose (optional)",
-      "descriptionPlaceholder": "Describe the external system or pipeline consuming this key",
-      "owner": "Owner Account (Audit Attribution)",
-      "scopesLabel": "Authorized Scopes (Least Privilege)",
-      "ttlLabel": "Expiration Policy (TTL)",
-      "ttl1h": "1 hour (Sandbox / Testing)",
-      "ttl24h": "24 hours (Short-lived integration)",
+      "title": "New API key",
+      "subtitle": "Generate a revocable X-API-Key bound to least-privilege scopes and an owner account. Plaintext is shown once; rotation is manual.",
+      "keyName": "Key name",
+      "keyNamePlaceholder": "e.g. Power BI plant analytics, MES sync worker",
+      "description": "Purpose (optional)",
+      "descriptionPlaceholder": "Describe the external system or pipeline using this key",
+      "owner": "Owner account (audit attribution)",
+      "scopesLabel": "Authorized scopes",
+      "ttlLabel": "Expiration (TTL)",
+      "ttl1h": "1 hour (sandbox / test)",
+      "ttl24h": "24 hours (short-lived integration)",
       "ttl7d": "7 days",
       "ttl30d": "30 days",
-      "ttl90d": "90 days (Recommended production)",
+      "ttl90d": "90 days (recommended for production)",
       "ttl365d": "365 days",
-      "ttlNever": "No expiration (Manual rotation only)",
-      "submit": "Generate API Key",
+      "ttlNever": "No expiration (manual rotation only)",
+      "submit": "Generate API key",
       "submitting": "Generating..."
     },
     "messages": {
       "errNameRequired": "Key name must be at least 2 characters.",
       "errScopeRequired": "Select at least one authorization scope.",
       "errIssue": "Failed to issue API key ({{status}})",
-      "errSandbox": "Failed to mint sandbox key ({{status}})",
+      "errSandbox": "Failed to create test key ({{status}})",
       "errRotate": "Failed to rotate API key ({{status}})",
       "errRevoke": "Failed to revoke API key ({{status}})",
-      "issuedOk": "Issued API key \"{{name}}\". Copy it from the secure banner below.",
-      "sandboxOk": "Minted 1-hour sandbox test key \"{{name}}\". Click \"Test in Scalar\" to try endpoints right away.",
-      "rotatedOk": "Rotated \"{{name}}\": previous key revoked immediately and replacement issued.",
-      "revokedOk": "Revoked API key \"{{name}}\". All subsequent requests using this key will receive 401.",
+      "issuedOk": "Issued API key \"{{name}}\". Copy it from the banner above.",
+      "sandboxOk": "Created 1-hour test key \"{{name}}\". Click \"Test in Scalar\" to try endpoints.",
+      "rotatedOk": "Rotated \"{{name}}\": previous key revoked and replacement issued.",
+      "revokedOk": "Revoked API key \"{{name}}\". Subsequent requests using it will return 401.",
       "prefixCopied": "Copied key prefix {{prefix}} to clipboard."
     },
     "pagination": {

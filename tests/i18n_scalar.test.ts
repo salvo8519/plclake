@@ -65,6 +65,13 @@ describe('Bilingual i18n (EN/IT) & Editorial Scalar OpenAPI 3.1', () => {
     expect(itDocs.text).toContain('lang="it"');
     expect(itDocs.text).toContain('Torna alla Console');
     expect(itDocs.text).toContain('/api/v1/openapi.json?lang=it');
+    expect(itDocs.text).toContain('--scalar-custom-header-height: 48px;');
+    expect(itDocs.text).toContain('z-index: 200000 !important;');
+    expect(itDocs.text).toContain('data-erp-lang="en"');
+    expect(itDocs.text).toContain('data-erp-lang="it"');
+    expect(itDocs.text).toContain('id="erp-scalar-back-link"');
+    expect(itDocs.text).not.toContain('onclick="document.cookie=');
+    expect(itDocs.text).toContain('.agent-scalar');
 
     const enDocs = await request(app).get('/api/v1/docs?lang=en');
     expect(enDocs.status).toBe(200);

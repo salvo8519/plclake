@@ -3,10 +3,10 @@
     "brandName": "PLCLake",
     "brandFull": "Console PLCLake",
     "brandTagline": "Connettore dati industriali",
-    "initializing": "Inizializzazione Console PLCLake...",
+    "initializing": "Inizializzazione console PLCLake...",
     "loadingModule": "Caricamento modulo...",
-    "startupError": "Errore di Avvio Applicazione",
-    "reloadApp": "Ricarica Applicazione"
+    "startupError": "Errore di avvio applicazione",
+    "reloadApp": "Ricarica applicazione"
   },
   "nav": {
     "ariaLabel": "Navigazione principale",
@@ -14,28 +14,28 @@
       "operations": "Operazioni",
       "configuration": "Configurazione",
       "administration": "Amministrazione",
-      "developer": "API & Docs"
+      "developer": "API e docs"
     },
     "views": {
-      "workbench": "Simulazione Live",
-      "fleet": "Valutazione Flotta",
-      "connections": "Connessioni Impianto",
+      "workbench": "Simulazione live",
+      "fleet": "Valutazione flotta",
+      "connections": "Connessioni impianto",
       "plc_catalog": "Catalogo PLC",
-      "job_config": "Configurazione Job",
-      "notifications": "Notifiche & Alert",
+      "job_config": "Configurazione job",
+      "notifications": "Notifiche e allerte",
       "users": "Utenti",
-      "roles": "Ruoli e Permessi",
+      "roles": "Ruoli e permessi",
       "tokens": "Token API",
-      "audit": "Registro Audit"
+      "audit": "Registro audit"
     },
     "scalarDocs": "Documentazione API",
     "scalarDocsTitle": "Apri riferimento interattivo bilingue OpenAPI 3.1 (Scalar)",
     "liveBadge": "LIVE",
     "liveStreamRunning": "Flusso live in esecuzione",
-    "activeJobPolicy": "Policy Job Attiva",
+    "activeJobPolicy": "Policy job attiva",
     "windowSuffix": "finestra {{minutes}}m",
-    "pinSidebar": "Fissa Barra Laterale",
-    "unpinSidebar": "Sblocca Barra Laterale",
+    "pinSidebar": "Fissa barra laterale",
+    "unpinSidebar": "Sblocca barra laterale",
     "pinSidebarAria": "Fissa la barra laterale aperta",
     "unpinSidebarAria": "Riduci la barra laterale a icone",
     "pinned": "Fissa",
@@ -46,11 +46,12 @@
   },
   "header": {
     "env": "Amb",
-    "switchUser": "Cambia Utente",
+    "switchUser": "Cambia utente",
     "signOut": "Esci",
     "signIn": "Accedi",
-    "localDevUnauth": "Sviluppo Locale · Non Autenticato",
+    "localDevUnauth": "Sviluppo locale · Non autenticato",
     "language": "Lingua",
+    "preferences": "Preferenze",
     "changePassword": "Cambia password",
     "signedOutIdle_one": "Sei stato disconnesso dopo {{minutes}} minuto senza attività.",
     "signedOutIdle_other": "Sei stato disconnesso dopo {{minutes}} minuti senza attività."
@@ -86,10 +87,10 @@
     "defaultItemLabel": "voci"
   },
   "auth": {
-    "returnToConsole": "Torna alla Console",
-    "operatorSignIn": "Accesso Operatore",
-    "operatorSignInDesc": "Autenticati con il tuo account di stabilimento. I token di sessione sono revocabili e ogni operazione di scrittura viene registrata nel registro di audit.",
-    "workEmail": "Email Aziendale",
+    "returnToConsole": "Torna alla console",
+    "operatorSignIn": "Accedi alla piattaforma",
+    "operatorSignInDesc": "Raccogli, valida e cataloga i dati dei PLC e dei contatori d'impianto per console live, BI e dataset ML.",
+    "workEmail": "Email aziendale",
     "password": "Password",
     "showPassword": "Mostra password",
     "hidePassword": "Nascondi password",
@@ -99,21 +100,21 @@
     "themeDark": "Scuro",
     "switchToLight": "Passa al tema chiaro",
     "switchToDark": "Passa al tema scuro",
-    "simulateRoleTitle": "Simula Accesso Ruolo",
+    "simulateRoleTitle": "Simula accesso per ruolo",
     "simulateRoleAria": "Simula accesso per ruolo",
     "roleTabs": {
       "admin": "Admin",
       "operator": "Operatore",
       "viewer": "Utente"
     },
-    "quickFillTitle": "Compilazione Rapida Ruoli di Stabilimento (Locale / Staging)",
-    "continueLocalDev": "Continua in Modalità Sviluppo Locale (non autenticato)",
-    "authPolicyStrict": "RIGOROSA (API_ENFORCE_AUTH=true)",
-    "authPolicyLocal": "SVILUPPO LOCALE (Sessione Opzionale)",
-    "footerSummary": "Policy Auth: {{policy}} · Hash Password: scrypt · Audit Trail Attivo",
+    "quickFillTitle": "Compilazione rapida ruoli di stabilimento (locale / staging)",
+    "continueLocalDev": "Continua in modalità sviluppo locale (non autenticato)",
+    "authPolicyStrict": "Rigorosa (API_ENFORCE_AUTH=true)",
+    "authPolicyLocal": "Sviluppo locale (sessione opzionale)",
+    "footerSummary": "Policy accesso: {{policy}} · Registro audit attivo",
     "roles": {
-      "admin": "Admin Impianto",
-      "operator": "Operatore Turno",
+      "admin": "Admin impianto",
+      "operator": "Operatore turno",
       "viewer": "Analista BI"
     },
     "errors": {
@@ -150,5 +151,26 @@
     },
     "changedOk": "La password è stata cambiata. Le altre sessioni sono state chiuse.",
     "mandatoryTitle": "Scegli una nuova password"
+  },
+  "preferences": {
+    "title": "Preferenze",
+    "subtitle": "Lingua dell'interfaccia, aspetto e dettagli sessione.",
+    "languageSection": "Lingua interfaccia",
+    "languageDesc": "Si applica subito a tutte le viste e tabelle della console.",
+    "langEn": "English",
+    "langIt": "Italiano",
+    "themeSection": "Aspetto",
+    "themeDesc": "Passa dal tema chiaro a quello scuro della console.",
+    "themeLight": "Chiaro",
+    "themeDark": "Scuro",
+    "layoutSection": "Barra laterale",
+    "sidebarDesc": "Scegli se mantenere il menu desktop sempre aperto o ridurlo automaticamente a icone.",
+    "sidebarAuto": "Automatica",
+    "sidebarPinned": "Sempre aperta",
+    "sessionSection": "Account e sessione",
+    "accountLabel": "Utente connesso",
+    "roleLabel": "Ruolo",
+    "environmentLabel": "Ambiente",
+    "unauthenticated": "Modalità sviluppo locale"
   }
 }

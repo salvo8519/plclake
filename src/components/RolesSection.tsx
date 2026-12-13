@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { UI_CACHE_SETTINGS } from '../config/uiSettings';
 import type {
   RolePermissionsMatrix,
   RolePermissionsResponse,
@@ -7,8 +8,8 @@ import type {
   UserAccountPublic,
 } from '../types/pipeline';
 import { apiFetch } from '../utils/apiAuth';
-import { fetchApiJson } from '../utils/apiJson';
 import { extractErrorMessage } from '../utils/formatters';
+import { setCachedQuery, useCachedQuery } from '../utils/queryCache';
 import { DEFAULT_ROLE_MATRIX, RolePermissionsPanel } from './RolePermissionsPanel';
 import { StatusBanner } from './ui';
 
@@ -16,6 +17,9 @@ interface RolesSectionProps {
   currentUser: SessionUserInfo | null;
   onPermissionsUpdated?: () => void;
 }
+
+const USERS_QUERY_KEY = '/api/v1/users';
+const ROLES_QUERY_KEY = '/api/v1/roles/permissions';
 
 function cloneMatrix(m: RolePermissionsMatrix): RolePermissionsMatrix {
   return {
@@ -27,50 +31,63 @@ function cloneMatrix(m: RolePermissionsMatrix): RolePermissionsMatrix {
 
 export function RolesSection({ currentUser, onPermissionsUpdated }: RolesSectionProps) {
   const { t } = useTranslation(['administration', 'common']);
-  const [users, setUsers] = useState<UserAccountPublic[]>([]);
   const [matrix, setMatrix] = useState<RolePermissionsMatrix>(() => cloneMatrix(DEFAULT_ROLE_MATRIX));
   const [savedMatrix, setSavedMatrix] = useState<RolePermissionsMatrix>(() =>
     cloneMatrix(DEFAULT_ROLE_MATRIX)
   );
   const [matrixUpdatedAt, setMatrixUpdatedAt] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
   const [isSavingMatrix, setIsSavingMatrix] = useState(false);
   const [banner, setBanner] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   const isAdminSession = !currentUser || currentUser.role === 'admin';
 
-  const loadAll = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const [usersRes, permRes] = await Promise.all([
-        fetchApiJson<{ users: UserAccountPublic[] }>('/api/v1/users'),
-        fetchApiJson<RolePermissionsResponse>('/api/v1/roles/permissions'),
-      ]);
-      if (usersRes.ok) setUsers(usersRes.data.users ?? []);
-      const failed = !permRes.ok ? permRes : !usersRes.ok ? usersRes : null;
-      if (failed) setBanner({ kind: 'err', text: t('common:errors.loadFailed', { error: failed.error }) });
-      if (permRes.ok) {
-        const pData = permRes.data;
-        if (pData.matrix) {
-          setMatrix(cloneMatrix(pData.matrix));
-          setSavedMatrix(cloneMatrix(pData.matrix));
-          setMatrixUpdatedAt(pData.updatedAt ?? null);
-        }
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  }, [t]);
+  const {
+    data: usersPayload,
+    error: usersError,
+    isLoading: isLoadingUsers,
+    refresh: refreshUsers,
+  } = useCachedQuery<{ users: UserAccountPublic[] }>(USERS_QUERY_KEY);
+
+  const {
+    data: permPayload,
+    error: permError,
+    isLoading: isLoadingPerms,
+    refresh: refreshPerms,
+  } = useCachedQuery<RolePermissionsResponse>(ROLES_QUERY_KEY, {
+    staleTimeMs: UI_CACHE_SETTINGS.referenceStaleMs,
+  });
+
+  const users = useMemo(() => usersPayload?.users ?? [], [usersPayload]);
+  const isLoading = isLoadingUsers || isLoadingPerms;
+  const hydratedRef = useRef<string | null>(null);
 
   useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
+    if (!permPayload?.matrix) return;
+    const key = permPayload.updatedAt ?? 'loaded';
+    if (hydratedRef.current !== key) {
+      hydratedRef.current = key;
+      setMatrix(cloneMatrix(permPayload.matrix));
+      setSavedMatrix(cloneMatrix(permPayload.matrix));
+      setMatrixUpdatedAt(permPayload.updatedAt ?? null);
+    }
+  }, [permPayload]);
+
+  useEffect(() => {
+    const err = permError || usersError;
+    if (err) {
+      setBanner({ kind: 'err', text: t('common:errors.loadFailed', { error: err }) });
+    }
+  }, [permError, usersError, t]);
+
+  const handleRefreshAll = async () => {
+    await Promise.all([refreshUsers(), refreshPerms()]);
+  };
 
   const handleSaveMatrix = async () => {
     setIsSavingMatrix(true);
     setBanner(null);
     try {
-      const resp = await apiFetch('/api/v1/roles/permissions', {
+      const resp = await apiFetch(ROLES_QUERY_KEY, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ matrix }),
@@ -84,6 +101,8 @@ export function RolesSection({ currentUser, onPermissionsUpdated }: RolesSection
             t('administration:users.messages.errSaveMatrixStatus', { status: resp.status })
         );
       }
+      hydratedRef.current = payload.updatedAt ?? 'saved';
+      setCachedQuery(ROLES_QUERY_KEY, payload);
       setMatrix(cloneMatrix(payload.matrix));
       setSavedMatrix(cloneMatrix(payload.matrix));
       setMatrixUpdatedAt(payload.updatedAt);
@@ -103,7 +122,7 @@ export function RolesSection({ currentUser, onPermissionsUpdated }: RolesSection
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {banner && (
         <StatusBanner
           kind={banner.kind}
@@ -121,7 +140,7 @@ export function RolesSection({ currentUser, onPermissionsUpdated }: RolesSection
         isSavingMatrix={isSavingMatrix}
         isLoading={isLoading}
         headingAs="h1"
-        onRefresh={() => void loadAll()}
+        onRefresh={() => void handleRefreshAll()}
         onChangeMatrix={setMatrix}
         onDiscardChanges={() => setMatrix(cloneMatrix(savedMatrix))}
         onResetDefaults={() => setMatrix(cloneMatrix(DEFAULT_ROLE_MATRIX))}

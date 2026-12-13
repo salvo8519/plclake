@@ -27,14 +27,14 @@ export function StatusBanner({
   return (
     <div
       role={kind === 'err' ? 'alert' : 'status'}
-      className={`px-4 py-2.5 rounded-[2px] border text-xs flex items-center justify-between gap-4 ${KIND_CLASSES[kind]} ${className}`}
+      className={`px-4 py-3 rounded-md border text-xs leading-relaxed flex items-center justify-between gap-4 ${KIND_CLASSES[kind]} ${className}`}
     >
       <div className="min-w-0 flex-1">{message}</div>
       {onDismiss && (
         <button
           type="button"
           onClick={onDismiss}
-          className="text-xs font-medium underline cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand rounded-[2px]"
+          className="text-xs font-medium underline cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand rounded"
         >
           {t('actions.dismiss')}
         </button>

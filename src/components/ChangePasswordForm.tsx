@@ -78,7 +78,7 @@ export function ChangePasswordForm({ minLength, mandatory = false, onChanged, on
         autoFocus={autoFocus}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className={`${ERP_INPUT_CLASS} h-11 rounded-xl font-mono dark:bg-[#0B1622] dark:border-[#243A52] dark:text-slate-100 dark:focus:border-accent`}
+        className={`${ERP_INPUT_CLASS} font-mono dark:bg-[#0B1622] dark:border-[#243A52] dark:text-slate-100 dark:focus:border-accent`}
       />
     </div>
   );
@@ -91,7 +91,7 @@ export function ChangePasswordForm({ minLength, mandatory = false, onChanged, on
       {error && (
         <div
           role="alert"
-          className="px-3.5 py-2.5 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/70 rounded-xl text-xs text-red-900 dark:text-red-200"
+          className="px-3.5 py-2.5 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/70 rounded-md text-xs text-red-900 dark:text-red-200"
         >
           {error}
         </div>
@@ -99,27 +99,29 @@ export function ChangePasswordForm({ minLength, mandatory = false, onChanged, on
       {field('pw-current', t('password.current'), current, setCurrent, 'current-password', true)}
       {field('pw-new', t('password.new'), next, setNext, 'new-password')}
       {field('pw-confirm', t('password.confirm'), confirm, setConfirm, 'new-password')}
-      <div className="flex gap-2.5 pt-1">
-        <Button
-          type="submit"
-          variant="primary"
-          size="md"
-          disabled={submitting}
-          className="flex-1 h-11 rounded-xl font-semibold dark:bg-accent dark:text-[#0B1622] dark:hover:bg-accent-hover"
-        >
-          {submitting ? t('password.saving') : t('password.submit')}
-        </Button>
+      <div className="grid grid-cols-2 gap-2 pt-1 sm:flex sm:items-center">
         {onCancel && (
           <Button
             type="button"
             variant="secondary"
             size="md"
             onClick={onCancel}
-            className="h-11 rounded-xl dark:bg-transparent dark:border-[#243A52] dark:text-slate-200 dark:hover:bg-[#14263B]"
+            className="w-full sm:w-auto dark:bg-transparent dark:border-[#243A52] dark:text-slate-200 dark:hover:bg-[#14263B]"
           >
             {mandatory ? t('header.signOut') : t('password.cancel')}
           </Button>
         )}
+        <Button
+          type="submit"
+          variant="primary"
+          size="md"
+          disabled={submitting}
+          className={`w-full sm:flex-1 font-semibold dark:bg-accent dark:text-[#0B1622] dark:hover:bg-accent-hover ${
+            !onCancel ? 'col-span-2' : ''
+          }`}
+        >
+          {submitting ? t('password.saving') : t('password.submit')}
+        </Button>
       </div>
     </form>
   );
