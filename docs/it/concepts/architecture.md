@@ -1,6 +1,6 @@
 ---
 source: concepts/architecture.md
-source_hash: 87fb99d6affd
+source_hash: 2c61ec189724
 ---
 # Architettura
 
@@ -23,10 +23,10 @@ flowchart LR
 
 | Parte | Dove gira | Scritta in | Dove si trova |
 | --- | --- | --- | --- |
-| Edge gateway | Un host della rete di stabilimento (PC industriale, VM) | Python 3.11 | `project_repo/machine-logs-ml-pipeline/src/edge_gateway/` |
-| Piattaforma | Un server o un cluster Kubernetes | Node.js 22, console React | `server.ts`, `src/` |
+| Edge gateway | Un host della rete di stabilimento (PC industriale, VM) | Python 3.14 | `project_repo/machine-logs-ml-pipeline/src/edge_gateway/` |
+| Piattaforma | Un server o un cluster Kubernetes | Node.js 26, console React | `server.ts`, `src/` |
 | Database | Accanto alla piattaforma | PostgreSQL 18 | creato dalla piattaforma all'avvio |
-| Kit dataset (facoltativo) | Un host separato o lo stesso server | Python 3.11 | `project_repo/machine-logs-ml-pipeline/` |
+| Kit dataset (facoltativo) | Un host separato o lo stesso server | Python 3.14 | `project_repo/machine-logs-ml-pipeline/` |
 
 ## Edge gateway
 

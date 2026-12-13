@@ -23,7 +23,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: "22"
+          node-version: "26"
           cache: npm
 
       - name: Install Node dependencies
@@ -39,7 +39,7 @@ jobs:
       - name: Set up Python for Zensical
         uses: actions/setup-python@v6
         with:
-          python-version: "3.11"
+          python-version: "3.14"
 
       - name: Install Zensical (pinned)
         run: pip install -r docs/requirements.txt

@@ -1,7 +1,7 @@
 [project]
 name = "machine-logs-ml-pipeline"
 version = "1.0.0"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 dependencies = [
   "boto3>=1.35.0",
   "duckdb>=1.1.0",

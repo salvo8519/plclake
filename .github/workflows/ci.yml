@@ -54,10 +54,10 @@ jobs:
             exit 1
           fi
 
-      - name: Setup Node.js 22
+      - name: Setup Node.js 26
         uses: actions/setup-node@v6
         with:
-          node-version: "22"
+          node-version: "26"
           cache: npm
 
       - name: Install dependencies (locked)
@@ -97,10 +97,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      - name: Setup Python 3.11
+      - name: Setup Python 3.14
         uses: actions/setup-python@v6
         with:
-          python-version: "3.11"
+          python-version: "3.14"
 
       - name: Install locked Python dependencies (hash-verified)
         run: |
@@ -134,10 +134,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      - name: Setup Python 3.11
+      - name: Setup Python 3.14
         uses: actions/setup-python@v6
         with:
-          python-version: "3.11"
+          python-version: "3.14"
 
       - name: Install locked Python dependencies (hash-verified)
         run: pip install --no-cache-dir --require-hashes -r src/requirements-lock.txt

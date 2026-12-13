@@ -7,7 +7,7 @@ Deploy the immutable **PLCLake** container stack on any Linux server (Ubuntu/RHE
 | Service | Role |
 | :--- | :--- |
 | `proxy` (Caddy 2) | TLS termination, gzip/zstd compression, unbuffered SSE streaming to PLCLake |
-| `plclake` | Hardened non-root Node.js 22 app serving UI, REST API, OpenAPI 3.1, and `/metrics` |
+| `plclake` | Hardened non-root Node.js 26 app serving UI, REST API, OpenAPI 3.1, and `/metrics` |
 | `pgbouncer` | Transaction-mode connection pooler for high-throughput concurrent PLC batch ingestion |
 | `postgres` | PostgreSQL 18 (`scram-sha-256`, WAL compression, persistent volume `/var/lib/postgresql`, 256 MB `/dev/shm`) |
 | `pg-backup` | Verified compressed `pg_dump` every `BACKUP_INTERVAL_SEC` with safe retention |

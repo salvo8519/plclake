@@ -8,10 +8,10 @@ the project depends on, how versions are fixed, how updates arrive and how they 
 
 | Part | Runtime dependencies | Fixed by |
 | --- | --- | --- |
-| Platform (Node.js 22) | Express, `pg`, Zod with `@asteasolutions/zod-to-openapi`, Scalar API reference, Nodemailer, `undici` | `package.json` and `package-lock.json` |
+| Platform (Node.js 26) | Express 5, `pg`, Zod with `@asteasolutions/zod-to-openapi`, Scalar API reference, Nodemailer, `undici` | `package.json` and `package-lock.json` |
 | Console (React) | React, i18next, Tailwind CSS and the other front-end libraries, bundled at build time | `package-lock.json`; not installed in the production image |
-| Edge gateway (Python 3.11) | `pymodbus`, `asyncua`, `paho-mqtt` (extra `edge`) | `pyproject.toml` and the hash-verified `requirements-lock.txt` |
-| Dataset kit (Python 3.11) | DuckDB, pandas, PyArrow, `psycopg`, `boto3` | the same lock file |
+| Edge gateway (Python 3.14) | `pymodbus`, `asyncua`, `paho-mqtt` (extra `edge`) | `pyproject.toml` and the hash-verified `requirements-lock.txt` |
+| Dataset kit (Python 3.14) | DuckDB, pandas, PyArrow, `psycopg`, `boto3` | the same lock file |
 | Services | PostgreSQL 18, PgBouncer, Caddy 2, Prometheus, Grafana, Mailpit | image tags in the Compose files and the Helm chart, pinned by digest by Renovate |
 | Documentation | Zensical | `docs/requirements.txt`, exact version |
 

@@ -12,7 +12,7 @@ import { createApp } from '../server.ts';
  */
 interface Layer {
   name: string;
-  regexp?: RegExp;
+  rawPath?: string;
   route?: { path: string; methods: Record<string, boolean>; stack: { name: string }[] };
   handle?: { stack?: Layer[] };
 }
@@ -29,11 +29,9 @@ const NOT_IN_SPEC: Record<string, string> = {
   'GET /metrics': 'alias of GET /api/v1/metrics',
 };
 
-function routerPrefix(regexp: RegExp | undefined): string | null {
-  const source = String(regexp);
-  if (source === '/^\\/?(?=\\/|$)/i') return '';
-  const match = source.match(/^\/\^(.*)\\\/\?\(\?=\\\/\|\$\)\/i$/);
-  return match ? match[1].replace(/\\\//g, '/') : null;
+function routerPrefix(rawPath: string | undefined): string | null {
+  if (!rawPath || rawPath === '/') return '';
+  return rawPath.replace(/\/$/, '');
 }
 
 function collectRoutes(stack: Layer[], prefix: string, out: MountedRoute[]): void {
@@ -47,7 +45,7 @@ function collectRoutes(stack: Layer[], prefix: string, out: MountedRoute[]): voi
         });
       }
     } else if (layer.handle?.stack && prefix === '') {
-      const nested = routerPrefix(layer.regexp);
+      const nested = routerPrefix(layer.rawPath);
       if (nested !== null) collectRoutes(layer.handle.stack, nested, out);
     }
   }
@@ -72,7 +70,7 @@ beforeAll(async () => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'telemetry-openapi-routes-'));
   const { app, drainPendingWrites } = await createApp({ rootDir: tmpDir, mountFrontend: false });
   const routes: MountedRoute[] = [];
-  collectRoutes((app as unknown as { _router: { stack: Layer[] } })._router.stack, '', routes);
+  collectRoutes((app as unknown as { router: { stack: Layer[] } }).router.stack, '', routes);
   // Only the API surface: the probe router at the root and everything under /api/v1.
   mounted = routes.filter(
     (r) => r.key.includes(' /api/v1/') || /^(GET) \/(healthz|readyz|version|metrics)$/.test(r.key)

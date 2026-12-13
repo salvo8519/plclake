@@ -287,7 +287,7 @@ describe('Security headers', () => {
     const app = express();
     app.set('trust proxy', true);
     app.use(securityHeadersMiddleware);
-    app.get('*', (_req, res) => {
+    app.get('/{*splat}', (_req, res) => {
       res.send('ok');
     });
     return app;

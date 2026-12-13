@@ -1,20 +1,18 @@
-USE query /^\/?(?=\/|$)/i
-USE expressInit /^\/?(?=\/|$)/i
-USE securityHeadersMiddleware /^\/?(?=\/|$)/i
-USE jsonParser /^\/?(?=\/|$)/i
-USE <anonymous> /^\/?(?=\/|$)/i
-ROUTER /^\/?(?=\/|$)/i
+USE securityHeadersMiddleware /
+USE jsonParser /
+USE <anonymous> /
+ROUTER /
   GET /healthz  [anonymous]
   GET /readyz  [anonymous]
   GET /version  [anonymous]
   GET /metrics  [anonymous]
-USE feature(api-docs) /^\/api\/v1\/docs\/?(?=\/|$)/i
-USE <anonymous> /^\/api\/v1\/docs\/?(?=\/|$)/i
-USE feature(api-docs) /^\/api\/docs\/?(?=\/|$)/i
-USE <anonymous> /^\/api\/docs\/?(?=\/|$)/i
+USE feature(api-docs) /api/v1/docs
+USE <anonymous> /api/v1/docs
+USE feature(api-docs) /api/docs
+USE <anonymous> /api/docs
 GET /docs  [feature(api-docs) > <anonymous>]
-ROUTER /^\/api\/v1\/?(?=\/|$)/i
-  USE anonymous /^\/?(?=\/|$)/i
+ROUTER /api/v1
+  USE anonymous /
   GET /openapi.json  [anonymous]
   GET /version  [anonymous]
   GET /health  [anonymous]
@@ -82,6 +80,6 @@ ROUTER /^\/api\/v1\/?(?=\/|$)/i
   POST /pipeline/runs/:id/resume  [feature(simulation) > requireScope(admin, canControlSimulation) > anonymous]
   POST /pipeline/runs/:id/stop  [feature(simulation) > requireScope(admin, canControlSimulation) > anonymous]
   GET /metrics  [anonymous]
-  USE anonymous /^\/?(?=\/|$)/i
-USE <anonymous> /^\/api\/?(?=\/|$)/i
-USE <anonymous> /^\/?(?=\/|$)/i
+  USE anonymous /
+USE <anonymous> /api
+USE <anonymous> /

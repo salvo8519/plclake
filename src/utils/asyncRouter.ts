@@ -30,9 +30,8 @@ export function withName<T extends (...args: never[]) => unknown>(fn: T, name: s
 }
 
 /**
- * Express 4 does not catch rejected promises from async handlers: an unexpected throw becomes
- * an unhandled rejection, which terminates the Node.js process. This patches the router so
- * every registered handler forwards errors to `next(err)` and reaches the JSON error handler.
+ * Wraps registered route handlers so rejected promises always forward to `next(err)` and reach
+ * the JSON error handler, while preserving handler function names for route introspection.
  */
 export function forwardAsyncErrors<T extends Router>(router: T): T {
   for (const method of ROUTE_METHODS) {

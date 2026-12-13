@@ -176,7 +176,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     } else {
       const distDir = path.resolve(rootDir, 'dist');
       app.use(express.static(distDir));
-      app.get('*', (_req, res) => {
+      app.get('/{*splat}', (_req, res) => {
         res.sendFile(path.join(distDir, 'index.html'));
       });
     }

@@ -19,10 +19,10 @@ flowchart LR
 
 | Part | Runs on | Written in | Lives in |
 | --- | --- | --- | --- |
-| Edge gateway | A host of the plant network (industrial PC, VM) | Python 3.11 | `project_repo/machine-logs-ml-pipeline/src/edge_gateway/` |
-| Platform | A server or a Kubernetes cluster | Node.js 22, React console | `server.ts`, `src/` |
+| Edge gateway | A host of the plant network (industrial PC, VM) | Python 3.14 | `project_repo/machine-logs-ml-pipeline/src/edge_gateway/` |
+| Platform | A server or a Kubernetes cluster | Node.js 26, React console | `server.ts`, `src/` |
 | Database | Next to the platform | PostgreSQL 18 | created by the platform at start-up |
-| Dataset kit (optional) | A separate host or the same server | Python 3.11 | `project_repo/machine-logs-ml-pipeline/` |
+| Dataset kit (optional) | A separate host or the same server | Python 3.14 | `project_repo/machine-logs-ml-pipeline/` |
 
 ## Edge gateway
 

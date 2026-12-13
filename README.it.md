@@ -1,4 +1,4 @@
-<!-- i18n source: README.md source_hash: c810db6d2499 -->
+<!-- i18n source: README.md source_hash: 8d83855b6443 -->
 <div align="center">
 
 <a href="https://salvo8519.github.io/plclake/it/">
@@ -22,8 +22,8 @@ e rende disponibili dati puliti per finestre temporali a console live, alert, SQ
   <a href="https://salvo8519.github.io/plclake/project/release-notes/"><img src="docs/_shared/assets/badges/release-it.svg" alt="Versione v1.2.0" /></a>
   <a href="LICENSE"><img src="docs/_shared/assets/badges/license-it.svg" alt="Licenza Apache-2.0" /></a>
   <br />
-  <a href="https://salvo8519.github.io/plclake/it/getting-started/installation/"><img src="docs/_shared/assets/badges/node.svg" alt="Node.js 22" /></a>
-  <a href="https://salvo8519.github.io/plclake/it/guides/edge-gateway/"><img src="docs/_shared/assets/badges/python.svg" alt="Edge Gateway Python 3.11" /></a>
+  <a href="https://salvo8519.github.io/plclake/it/getting-started/installation/"><img src="docs/_shared/assets/badges/node.svg" alt="Node.js 26" /></a>
+  <a href="https://salvo8519.github.io/plclake/it/guides/edge-gateway/"><img src="docs/_shared/assets/badges/python.svg" alt="Edge Gateway Python 3.14" /></a>
   <a href="https://salvo8519.github.io/plclake/it/concepts/hot-cold-storage/"><img src="docs/_shared/assets/badges/postgres.svg" alt="PostgreSQL 18" /></a>
   <a href="https://salvo8519.github.io/plclake/it/reference/api/"><img src="docs/_shared/assets/badges/openapi-it.svg" alt="OpenAPI 3.1.0" /></a>
   <a href="https://salvo8519.github.io/plclake/it/guides/deploy-on-premise/"><img src="docs/_shared/assets/badges/deploy.svg" alt="Docker Compose & Helm" /></a>
@@ -194,7 +194,7 @@ Progettato come piattaforma industriale open source pronta per l'esercizio — n
 | **Supply Chain e Qualità CI** | Test CI eseguiti su un database PostgreSQL 18 reale, dipendenze bloccate (inclusi hash Python), gate a zero warning con Biome + ESLint + Ruff, immagini firmate con **Sigstore cosign**, **provenienza SLSA** e **SBOM SPDX** ([guida verifica](https://salvo8519.github.io/plclake/it/guides/verify-release/)). |
 | **Ingegneria Contract-First** | 64 endpoint OpenAPI 3.1 versionati generati direttamente dagli schemi Zod di validazione ([ADR 0003](https://salvo8519.github.io/plclake/project/adr/0003-contract-first-openapi-from-zod/)), tabelle di riferimento generate dal codice e verifiche automatiche di parità EN/IT con `source_hash`. |
 | **Trasparenza Architetturale** | 7 [Architecture Decision Records (ADR)](https://salvo8519.github.io/plclake/project/adr/) sui compromessi chiave, stack on-premise completo (`deploy/onprem/` con Caddy TLS, PgBouncer, script verificati `backup.sh`/`restore.sh`/`upgrade`) e chart Helm Kubernetes (`deploy/helm/plclake/`). |
-| **Padronanza End-to-End dello Stack** | Control plane e console live in **TypeScript / Node.js 22 / Express / React 19** · Driver edge OT in **Python 3.11** (OPC UA, Modbus TCP, MQTT, HTTP) e kit dataset DuckDB/Parquet · **PostgreSQL 18** hot store e viste SQL · **Prometheus e Grafana**. |
+| **Padronanza End-to-End dello Stack** | Control plane e console live in **TypeScript / Node.js 26 / Express 5 / React 19** · Driver edge OT in **Python 3.14** (OPC UA, Modbus TCP, MQTT, HTTP) e kit dataset DuckDB/Parquet · **PostgreSQL 18** hot store e viste SQL · **Prometheus e Grafana**. |
 
 ### Confini di Progetto: Cosa PLCLake È e Cosa NON È
 
@@ -208,8 +208,8 @@ Progettato come piattaforma industriale open source pronta per l'esercizio — n
 
 | Percorso | Responsabilità |
 | --- | --- |
-| `server.ts`, `src/` | API REST Node.js 22 (64 operazioni OpenAPI 3.1), streaming SSE, auth/RBAC, alerting, persistenza PostgreSQL e console React 19 |
-| `project_repo/machine-logs-ml-pipeline/` | Edge Gateway OT in Python 3.11 (OPC UA, Modbus TCP, MQTT, HTTP + spool SQLite) e kit dataset builder opzionale DuckDB/Parquet S3 |
+| `server.ts`, `src/` | API REST Node.js 26 (64 operazioni OpenAPI 3.1), streaming SSE, auth/RBAC, alerting, persistenza PostgreSQL e console React 19 |
+| `project_repo/machine-logs-ml-pipeline/` | Edge Gateway OT in Python 3.14 (OPC UA, Modbus TCP, MQTT, HTTP + spool SQLite) e kit dataset builder opzionale DuckDB/Parquet S3 |
 | `deploy/onprem/` | Stack Docker Compose on-premise (Caddy TLS, PgBouncer, PostgreSQL 18, Prometheus, Grafana, script backup/ripristino/aggiornamento) |
 | `deploy/helm/plclake/` | Chart Helm Kubernetes con validazione schema, NetworkPolicy, rootfs in sola lettura e supporto ServiceMonitor |
 | `docs/`, `scripts/` | Sito documentazione bilingue Zensical (EN/IT), bundle Scalar OpenAPI, generatori dal codice e controlli CI di parità |
@@ -251,7 +251,7 @@ flowchart LR
     M --> G
   end
 
-  subgraph CORE["Piattaforma PLCLake (Node.js 22 + React 19)"]
+  subgraph CORE["Piattaforma PLCLake (Node.js 26 + React 19)"]
     I["Acquisizione e Validazione Two-Tier<br/>Envelope Telemetrico · Deduplica · Quarantena"]
     W["Aggregazione a Finestre<br/>Feature 1 / 5 / 15 min · Salute Pipeline"]
     A["Motore Alert<br/>E-mail SMTP · Webhook HMAC-SHA256"]

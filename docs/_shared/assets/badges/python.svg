@@ -1,11 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="175" height="20" role="img" aria-label="edge gateway: Python 3.11">
-  <title>edge gateway: Python 3.11</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="175" height="20" role="img" aria-label="edge gateway: Python 3.14">
+  <title>edge gateway: Python 3.14</title>
   <g shape-rendering="crispEdges">
     <rect width="93" height="20" fill="#0B1622" />
     <rect x="93" width="82" height="20" fill="#16324F" />
   </g>
   <g fill="#FFFFFF" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="110">
     <text x="465" y="140" transform="scale(.1)" fill="#FFFFFF">edge gateway</text>
-    <text x="1340" y="140" transform="scale(.1)" fill="#FFFFFF">Python 3.11</text>
+    <text x="1340" y="140" transform="scale(.1)" fill="#FFFFFF">Python 3.14</text>
   </g>
 </svg>

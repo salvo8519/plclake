@@ -143,13 +143,9 @@ function loadRouteTable(): Map<string, RouteInfo> {
   const routes = new Map<string, RouteInfo>();
   let prefix: string | null = null;
   for (const line of fs.readFileSync(file, 'utf-8').split('\n')) {
-    const router = line.match(/^ROUTER \/\^(.*)\\\/\?\(\?=\\\/\|\$\)\/i$/);
+    const router = line.match(/^ROUTER (\S+)$/);
     if (router) {
-      prefix = router[1].replace(/\\\//g, '/');
-      continue;
-    }
-    if (line === 'ROUTER /^\\/?(?=\\/|$)/i') {
-      prefix = '';
+      prefix = router[1] === '/' ? '' : router[1].replace(/\/$/, '');
       continue;
     }
     if (!line.startsWith(' ')) {

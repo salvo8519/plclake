@@ -9,6 +9,7 @@ All notable changes to this project are documented in this file following [Keep 
 - **Password reset with the server running**: `admin-reset-password` no longer needs the server to be stopped or restarted. Run it in the running app container (`docker compose exec`, `kubectl exec`); the server applies the new password at the next sign-in and ends the sessions of the account within 10 seconds. A server of 1.2 or earlier still needs the restart.
 - **ML kit development stack**: start it with `make up` (or `scripts/dev-up.sh`), which generates the secrets left empty in `.env` and prepares the Garage cold tier. `docker-compose.yml` no longer has the invalid default Garage keys `garageadmin`.
 - **PostgreSQL 18 and dedicated PG 18 volumes**: all Docker Compose stacks, backup/restore helpers, generated edge bundles (`local-db` profile), and CI now run `postgres:18-alpine` mounted on `/var/lib/postgresql` with dedicated PG 18 volumes (`plclake_pgdata_18`, `telemetry_pgdata_18`, `postgres_data_18`). Existing PostgreSQL 16 installations migrate via `./backup.sh` and `./restore.sh` (keeping the old PG 16 volume untouched until verified; see `docs/en/guides/operations.md`). Edge gateway SQLite spool and Garage metadata are unchanged.
+- **Node.js 26 LTS and Python 3.14 runtimes**: platform containers and CI now target Node.js 26 (`node:26-alpine`), and the OT edge gateway, dataset kit, and documentation workflows now target Python 3.14 (`python:3.14-slim`, `requires-python = ">=3.14"`). Regenerate `package-lock.json` (`npm install --package-lock-only`) and `project_repo/machine-logs-ml-pipeline/src/requirements-lock.txt` (`uv pip compile ... --python-version 3.14 --generate-hashes`) before building production images from a local checkout.
 
 ### Added
 
@@ -20,7 +21,7 @@ All notable changes to this project are documented in this file following [Keep 
 ### Changed
 
 - **PostgreSQL feature upserts and `site_id` indexing**: `upsertFeatureRows` uses columnar `UNNEST` batches of up to 500 deduplicated rows with fixed array parameters; `ml_machine_features` adds `(site_id, dt, machine_id)` indexing and `GET /api/v1/ba/kpi` accepts `siteId`.
-- **Container images & Node dependencies**: upgraded pinned container images across Compose stacks to PostgreSQL `18-alpine`, PgBouncer `v1.26.1-p0`, Caddy `2.11.9-alpine`, Prometheus `v3.13.7` (LTS), Grafana `12.4.17`, Mailpit `v1.35.0`, and Garage `v1.1.0`, and updated Node runtime and tooling dependencies to current compatible stable versions.
+- **Container images, runtimes & dependencies**: upgraded pinned container images across Compose stacks to PostgreSQL `18-alpine`, PgBouncer `v1.26.1-p0`, Caddy `2.11.9-alpine`, Prometheus `v3.13.7` (LTS), Grafana `12.4.17`, Mailpit `v1.35.0`, and Garage `v1.1.0`; upgraded platform runtime to Node.js `26-alpine` with Express `5.3.0`, `@types/express` `5.0.6`, `@types/node` `26.6.12`, and `lucide-react` `1.91.0` (retaining TypeScript `6.0.3` for `typescript-eslint` compatibility); upgraded edge gateway and CI to Python `3.14` and Zensical `0.1.6`.
 
 ### Fixed
 

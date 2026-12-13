@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1.7
 # Industrial Telemetry & Edge Gateway Platform — Hardened Multi-Stage Production Dockerfile
-# Produces a minimal, non-root Node.js 22 Alpine image with pre-compiled frontend (dist/)
+# Produces a minimal, non-root Node.js 26 Alpine image with pre-compiled frontend (dist/)
 # and pre-bundled ESM backend (dist-server/server.mjs) for <2s container cold start.
 
 # ── Stage 1: Full dependencies (for Vite + esbuild compilation) ────────────────
-FROM node:22-alpine AS deps
+FROM node:26-alpine AS deps
 WORKDIR /app
 
 # The committed lockfile is mandatory: npm ci fails if it is missing or out of sync.
@@ -25,14 +25,14 @@ COPY public/assets/brand ./public/assets/brand
 RUN npm run build && npm run build:server
 
 # ── Stage 3: Production-only node_modules ──────────────────────────────────────
-FROM node:22-alpine AS prod-deps
+FROM node:26-alpine AS prod-deps
 WORKDIR /app
 
 COPY package.json package-lock.json .npmrc* ./
 RUN npm ci --omit=dev --no-audit --no-fund --ignore-scripts
 
 # ── Stage 4: Hardened non-root production runtime ──────────────────────────────
-FROM node:22-alpine AS runner
+FROM node:26-alpine AS runner
 WORKDIR /app
 
 ARG APP_BUILD_SHA=""

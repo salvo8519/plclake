@@ -21,8 +21,8 @@ and serves clean time-windowed data to a live console, alerts, SQL, OpenAPI 3.1,
   <a href="https://salvo8519.github.io/plclake/project/release-notes/"><img src="docs/_shared/assets/badges/release-en.svg" alt="Release v1.2.0" /></a>
   <a href="LICENSE"><img src="docs/_shared/assets/badges/license-en.svg" alt="License Apache-2.0" /></a>
   <br />
-  <a href="https://salvo8519.github.io/plclake/getting-started/installation/"><img src="docs/_shared/assets/badges/node.svg" alt="Node.js 22" /></a>
-  <a href="https://salvo8519.github.io/plclake/guides/edge-gateway/"><img src="docs/_shared/assets/badges/python.svg" alt="Edge Gateway Python 3.11" /></a>
+  <a href="https://salvo8519.github.io/plclake/getting-started/installation/"><img src="docs/_shared/assets/badges/node.svg" alt="Node.js 26" /></a>
+  <a href="https://salvo8519.github.io/plclake/guides/edge-gateway/"><img src="docs/_shared/assets/badges/python.svg" alt="Edge Gateway Python 3.14" /></a>
   <a href="https://salvo8519.github.io/plclake/concepts/hot-cold-storage/"><img src="docs/_shared/assets/badges/postgres.svg" alt="PostgreSQL 18" /></a>
   <a href="https://salvo8519.github.io/plclake/reference/api/"><img src="docs/_shared/assets/badges/openapi-en.svg" alt="OpenAPI 3.1.0" /></a>
   <a href="https://salvo8519.github.io/plclake/guides/deploy-on-premise/"><img src="docs/_shared/assets/badges/deploy.svg" alt="Docker Compose & Helm" /></a>
@@ -193,7 +193,7 @@ Designed as a production-grade open-source industrial platform — not a prototy
 | **Supply Chain & CI Quality** | CI tests run against a live PostgreSQL 18 database, pinned lockfiles & Python hash-locked deps, zero-warning Biome + ESLint + Ruff gates, release images signed with **Sigstore cosign** plus **SLSA provenance** and **SPDX SBOM** ([verify guide](https://salvo8519.github.io/plclake/guides/verify-release/)). |
 | **Contract-First Engineering** | 64 versioned OpenAPI 3.1 endpoints generated directly from runtime Zod validation schemas ([ADR 0003](https://salvo8519.github.io/plclake/project/adr/0003-contract-first-openapi-from-zod/)), code-generated reference tables, and automated EN/IT parity checks with source-hash tracking. |
 | **Architectural Transparency** | 7 [Architecture Decision Records (ADRs)](https://salvo8519.github.io/plclake/project/adr/) documenting key trade-offs, full on-premise stack (`deploy/onprem/` with Caddy TLS, PgBouncer, verified `backup.sh`/`restore.sh`/`upgrade` scripts), and Kubernetes Helm chart (`deploy/helm/plclake/`). |
-| **End-to-End Stack Ownership** | **TypeScript / Node.js 22 / Express / React 19** control plane & live console · **Python 3.11** OT edge drivers (OPC UA, Modbus TCP, MQTT, HTTP) & DuckDB/Parquet dataset kit · **PostgreSQL 18** hot store & SQL views · **Prometheus & Grafana** observability. |
+| **End-to-End Stack Ownership** | **TypeScript / Node.js 26 / Express 5 / React 19** control plane & live console · **Python 3.14** OT edge drivers (OPC UA, Modbus TCP, MQTT, HTTP) & DuckDB/Parquet dataset kit · **PostgreSQL 18** hot store & SQL views · **Prometheus & Grafana** observability. |
 
 ### Scope Boundaries: What PLCLake Is & Is Not
 
@@ -207,8 +207,8 @@ Designed as a production-grade open-source industrial platform — not a prototy
 
 | Path | Responsibility |
 | --- | --- |
-| `server.ts`, `src/` | Node.js 22 REST API (64 OpenAPI 3.1 ops), SSE live stream, RBAC/auth, alerting, PostgreSQL persistence, and React 19 console |
-| `project_repo/machine-logs-ml-pipeline/` | Python 3.11 OT Edge Gateway (OPC UA, Modbus TCP, MQTT, HTTP + SQLite spool) and optional DuckDB/Parquet S3 dataset builder |
+| `server.ts`, `src/` | Node.js 26 REST API (64 OpenAPI 3.1 ops), SSE live stream, RBAC/auth, alerting, PostgreSQL persistence, and React 19 console |
+| `project_repo/machine-logs-ml-pipeline/` | Python 3.14 OT Edge Gateway (OPC UA, Modbus TCP, MQTT, HTTP + SQLite spool) and optional DuckDB/Parquet S3 dataset builder |
 | `deploy/onprem/` | Production on-premise Docker Compose (Caddy TLS, PgBouncer, PostgreSQL 18, Prometheus, Grafana, backup/restore/upgrade scripts) |
 | `deploy/helm/plclake/` | Kubernetes Helm chart with schema validation, NetworkPolicy, read-only rootfs, and ServiceMonitor support |
 | `docs/`, `scripts/` | Bilingual Zensical documentation site (EN/IT), Scalar OpenAPI bundle, code-driven reference generators, and CI parity gates |
@@ -250,7 +250,7 @@ flowchart LR
     M --> G
   end
 
-  subgraph CORE["PLCLake Platform (Node.js 22 + React 19)"]
+  subgraph CORE["PLCLake Platform (Node.js 26 + React 19)"]
     I["Ingest & Two-Tier Validation<br/>Common Telemetry Envelope · Deduplication · Quarantine"]
     W["Window Aggregation<br/>1 / 5 / 15 min Features · Pipeline Health"]
     A["Alert Engine<br/>SMTP E-mail · HMAC-SHA256 Webhooks"]

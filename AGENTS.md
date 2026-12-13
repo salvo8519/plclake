@@ -42,7 +42,7 @@ AI coding agent.
 
 ## Commands
 
-All verified on a clean checkout with Node.js 22 and Python 3.11.
+All verified on a clean checkout with Node.js 26 and Python 3.14.
 
 ```bash
 # Set up and run (console and API on http://localhost:3000)
