@@ -27,7 +27,7 @@ x-hardening: &hardening
 services:
   proxy:
     <<: *hardening
-    image: caddy:2.8-alpine
+    image: caddy:2.11.9-alpine
     container_name: plclake-proxy
     restart: unless-stopped
     depends_on:
@@ -128,7 +128,7 @@ services:
 
   pgbouncer:
     <<: *hardening
-    image: edoburu/pgbouncer:v1.23.1-p1
+    image: edoburu/pgbouncer:v1.26.1-p0
     container_name: plclake-pgbouncer
     restart: unless-stopped
     depends_on:
@@ -156,7 +156,7 @@ services:
 
   postgres:
     <<: *hardening
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     container_name: plclake-postgres
     restart: unless-stopped
     # Default 64 MB /dev/shm is too small for parallel queries on larger BA views.
@@ -181,7 +181,7 @@ services:
       - "-c"
       - "wal_compression=on"
     volumes:
-      - plclake_pgdata:/var/lib/postgresql/data
+      - plclake_pgdata_18:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-plclake} -d ${POSTGRES_DB:-plclake_telemetry}"]
       interval: 10s
@@ -192,7 +192,7 @@ services:
 
   pg-backup:
     <<: *hardening
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     container_name: plclake-pg-backup
     restart: unless-stopped
     depends_on:
@@ -252,7 +252,7 @@ services:
 
 volumes:
   plclake_state:
-  plclake_pgdata:
+  plclake_pgdata_18:
   plclake_backups:
   plclake_caddy_data:
   plclake_caddy_config:

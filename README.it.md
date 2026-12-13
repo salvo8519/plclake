@@ -1,4 +1,4 @@
-<!-- i18n source: README.md source_hash: 1dc1bb77269a -->
+<!-- i18n source: README.md source_hash: c810db6d2499 -->
 <div align="center">
 
 <a href="https://salvo8519.github.io/plclake/it/">
@@ -24,7 +24,7 @@ e rende disponibili dati puliti per finestre temporali a console live, alert, SQ
   <br />
   <a href="https://salvo8519.github.io/plclake/it/getting-started/installation/"><img src="docs/_shared/assets/badges/node.svg" alt="Node.js 22" /></a>
   <a href="https://salvo8519.github.io/plclake/it/guides/edge-gateway/"><img src="docs/_shared/assets/badges/python.svg" alt="Edge Gateway Python 3.11" /></a>
-  <a href="https://salvo8519.github.io/plclake/it/concepts/hot-cold-storage/"><img src="docs/_shared/assets/badges/postgres.svg" alt="PostgreSQL 16" /></a>
+  <a href="https://salvo8519.github.io/plclake/it/concepts/hot-cold-storage/"><img src="docs/_shared/assets/badges/postgres.svg" alt="PostgreSQL 18" /></a>
   <a href="https://salvo8519.github.io/plclake/it/reference/api/"><img src="docs/_shared/assets/badges/openapi-it.svg" alt="OpenAPI 3.1.0" /></a>
   <a href="https://salvo8519.github.io/plclake/it/guides/deploy-on-premise/"><img src="docs/_shared/assets/badges/deploy.svg" alt="Docker Compose & Helm" /></a>
   <br />
@@ -191,10 +191,10 @@ Progettato come piattaforma industriale open source pronta per l'esercizio — n
 | Pilastro | Cosa è costruito e verificato |
 | --- | --- |
 | **Sicurezza e Isolamento OT/IT** | Collector OT solo in uscita (zero porte in ingresso verso il reparto), avvio fail-closed in produzione, RBAC applicato lato server, hashing `scrypt`, segreti cifrati AES-256-GCM, sonde protette da SSRF, throttling per account, timeout per inattività, [Threat Model](https://salvo8519.github.io/plclake/it/concepts/threat-model/) e [autovalutazione IEC 62443-4-2](https://salvo8519.github.io/plclake/it/concepts/iec-62443/). |
-| **Supply Chain e Qualità CI** | Test CI eseguiti su un database PostgreSQL 16 reale, dipendenze bloccate (inclusi hash Python), gate a zero warning con Biome + ESLint + Ruff, immagini firmate con **Sigstore cosign**, **provenienza SLSA** e **SBOM SPDX** ([guida verifica](https://salvo8519.github.io/plclake/it/guides/verify-release/)). |
+| **Supply Chain e Qualità CI** | Test CI eseguiti su un database PostgreSQL 18 reale, dipendenze bloccate (inclusi hash Python), gate a zero warning con Biome + ESLint + Ruff, immagini firmate con **Sigstore cosign**, **provenienza SLSA** e **SBOM SPDX** ([guida verifica](https://salvo8519.github.io/plclake/it/guides/verify-release/)). |
 | **Ingegneria Contract-First** | 64 endpoint OpenAPI 3.1 versionati generati direttamente dagli schemi Zod di validazione ([ADR 0003](https://salvo8519.github.io/plclake/project/adr/0003-contract-first-openapi-from-zod/)), tabelle di riferimento generate dal codice e verifiche automatiche di parità EN/IT con `source_hash`. |
 | **Trasparenza Architetturale** | 7 [Architecture Decision Records (ADR)](https://salvo8519.github.io/plclake/project/adr/) sui compromessi chiave, stack on-premise completo (`deploy/onprem/` con Caddy TLS, PgBouncer, script verificati `backup.sh`/`restore.sh`/`upgrade`) e chart Helm Kubernetes (`deploy/helm/plclake/`). |
-| **Padronanza End-to-End dello Stack** | Control plane e console live in **TypeScript / Node.js 22 / Express / React 19** · Driver edge OT in **Python 3.11** (OPC UA, Modbus TCP, MQTT, HTTP) e kit dataset DuckDB/Parquet · **PostgreSQL 16** hot store e viste SQL · **Prometheus e Grafana**. |
+| **Padronanza End-to-End dello Stack** | Control plane e console live in **TypeScript / Node.js 22 / Express / React 19** · Driver edge OT in **Python 3.11** (OPC UA, Modbus TCP, MQTT, HTTP) e kit dataset DuckDB/Parquet · **PostgreSQL 18** hot store e viste SQL · **Prometheus e Grafana**. |
 
 ### Confini di Progetto: Cosa PLCLake È e Cosa NON È
 
@@ -210,7 +210,7 @@ Progettato come piattaforma industriale open source pronta per l'esercizio — n
 | --- | --- |
 | `server.ts`, `src/` | API REST Node.js 22 (64 operazioni OpenAPI 3.1), streaming SSE, auth/RBAC, alerting, persistenza PostgreSQL e console React 19 |
 | `project_repo/machine-logs-ml-pipeline/` | Edge Gateway OT in Python 3.11 (OPC UA, Modbus TCP, MQTT, HTTP + spool SQLite) e kit dataset builder opzionale DuckDB/Parquet S3 |
-| `deploy/onprem/` | Stack Docker Compose on-premise (Caddy TLS, PgBouncer, PostgreSQL 16, Prometheus, Grafana, script backup/ripristino/aggiornamento) |
+| `deploy/onprem/` | Stack Docker Compose on-premise (Caddy TLS, PgBouncer, PostgreSQL 18, Prometheus, Grafana, script backup/ripristino/aggiornamento) |
 | `deploy/helm/plclake/` | Chart Helm Kubernetes con validazione schema, NetworkPolicy, rootfs in sola lettura e supporto ServiceMonitor |
 | `docs/`, `scripts/` | Sito documentazione bilingue Zensical (EN/IT), bundle Scalar OpenAPI, generatori dal codice e controlli CI di parità |
 
@@ -264,7 +264,7 @@ flowchart LR
   end
 
   subgraph DATA["Hot Path (BI Live) e Cold Path Facoltativo (ML/Archivio)"]
-    PG[("PostgreSQL 16 (Hot Path)<br/>ml_machine_features · Viste SQL vw_ba_*<br/>control_plane_state · audit_log")]
+    PG[("PostgreSQL 18 (Hot Path)<br/>ml_machine_features · Viste SQL vw_ba_*<br/>control_plane_state · audit_log")]
     BI["Grafana · Power BI · SQL · API CSV"]
     ML["Kit Dataset Cold Facoltativo<br/>DuckDB · Parquet ZSTD (domain/dt) · S3 / Garage"]
     PG --> BI
@@ -289,7 +289,7 @@ flowchart TB
   subgraph Z2["Zona Server / DMZ (Baseline Fail-Closed)"]
     RP["Reverse Proxy TLS<br/>Caddy (On-Prem) / Ingress (K8s)"]
     APP["Server PLCLake<br/>RBAC · Token con Scope · Segreti AES-256-GCM<br/>Rate Limit · Protezione SSRF · Registro Audit"]
-    DB[("PostgreSQL 16 + PgBouncer<br/>Segreti Cifrati · Ruolo BI Sola Lettura")]
+    DB[("PostgreSQL 18 + PgBouncer<br/>Segreti Cifrati · Ruolo BI Sola Lettura")]
     OBS["Osservabilità<br/>/healthz · /readyz · /metrics (Prometheus)"]
     RP --> APP
     APP --> DB
@@ -334,7 +334,7 @@ WHERE dt = '2026-12-01';
 
 | Livello Storage | Motore e Formato | Scopo |
 | --- | --- | --- |
-| **Hot Path** | PostgreSQL 16 (`ml_machine_features`, `vw_ba_controllo_gestione_daily`, `vw_ba_plant_cost_kpi`) | Console live, alert a soglia, Grafana, Power BI e query `/api/v1/ba/kpi` in JSON/CSV. |
+| **Hot Path** | PostgreSQL 18 (`ml_machine_features`, `vw_ba_controllo_gestione_daily`, `vw_ba_plant_cost_kpi`) | Console live, alert a soglia, Grafana, Power BI e query `/api/v1/ba/kpi` in JSON/CSV. |
 | **Cold Path (Kit Opzionale)** | DuckDB + Parquet ZSTD (`domain=<d>/dt=<date>`) su S3 / Garage | Archivio storico di lungo periodo e dataset ML con etichetta `will_fail_next_window`. |
 | **Buffer Edge** | Spool locale SQLite + tabella dead-letter sull'host gateway | Zero perdita dati durante interruzioni di rete; i lotti malformati vengono isolati senza bloccare la consegna. |
 
@@ -342,7 +342,7 @@ WHERE dt = '2026-12-01';
 
 ## Avvio Rapido
 
-Valuta PLCLake localmente su una sola macchina con Docker. Lo stack avvia la piattaforma, PostgreSQL 16, Prometheus, Grafana e una casella di test Mailpit, con una simulazione multi-dominio integrata per esplorare tutte le schermate prima di collegare un PLC reale.
+Valuta PLCLake localmente su una sola macchina con Docker. Lo stack avvia la piattaforma, PostgreSQL 18, Prometheus, Grafana e una casella di test Mailpit, con una simulazione multi-dominio integrata per esplorare tutte le schermate prima di collegare un PLC reale.
 
 ```bash
 git clone https://github.com/salvo8519/plclake.git && cd plclake

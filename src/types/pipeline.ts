@@ -297,8 +297,40 @@ export interface BusinessAnalyticsKpiRow {
   primary_metric_avg: number;
   estimated_energy_kwh: number;
   estimated_gas_volume_nm3: number;
+  site_id?: string;
   /** Present (true) only on simulated rows, returned when includeSimulated=true. */
   is_simulated?: boolean;
+}
+
+export type ColdDatasetSource = 'garage-s3' | 'local-archive';
+export type ColdDatasetFormat = 'parquet' | 'ndjson' | 'csv' | 'json';
+
+export interface ColdDatasetDescriptor {
+  id: string;
+  name: string;
+  source: ColdDatasetSource;
+  format: ColdDatasetFormat;
+  siteId: string;
+  sizeBytes: number;
+  rowCount: number | null;
+  fromDate: string | null;
+  toDate: string | null;
+  createdAt: string;
+  datasetVersion: string | null;
+  objectKey?: string;
+  downloadPath: string;
+}
+
+export interface ColdDatasetsResponse {
+  generatedAt: string;
+  storage: {
+    s3Configured: boolean;
+    s3Status: 'connected' | 'unreachable' | 'not-configured';
+    s3Bucket: string | null;
+    localArchiveEnabled: boolean;
+  };
+  count: number;
+  datasets: ColdDatasetDescriptor[];
 }
 
 export type ConnectionProtocol = 'opcua' | 'modbus-tcp' | 'mqtt-sparkplug' | 'http-rest-meter';

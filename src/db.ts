@@ -6,9 +6,11 @@ import type { AuditLogEntry, MlFeatureRow, QuarantineRecord } from './types/pipe
 /** Below this size an exact COUNT(*) is cheap; above it the planner estimate is used. */
 const EXACT_ROW_COUNT_THRESHOLD = 100_000;
 
-/** Rows returned by the KPI query when no limit is given, and the largest limit accepted. */
+/** Rows returned by the KPI and feature queries when no limit is given, and the largest limit accepted. */
 export const BA_KPI_DEFAULT_LIMIT = 500;
 export const BA_KPI_MAX_LIMIT = 5000;
+export const FEATURE_QUERY_DEFAULT_LIMIT = 500;
+export const FEATURE_QUERY_MAX_LIMIT = 5000;
 
 import {
   QUARANTINE_DEFAULT_LIMIT,
@@ -29,6 +31,7 @@ export interface QueryablePool {
 }
 
 export interface BaKpiQueryFilter {
+  siteId?: string;
   domain?: string;
   lineId?: string;
   machineId?: string;
@@ -40,6 +43,33 @@ export interface BaKpiQueryFilter {
   offset?: number;
   /** Include simulated rows (excluded by default, as in the views). */
   includeSimulated?: boolean;
+}
+
+export interface FeatureWindowQueryFilter {
+  siteId?: string;
+  domain?: string;
+  lineId?: string;
+  machineId?: string;
+  machineType?: string;
+  fromDate?: string;
+  toDate?: string;
+  windowMinutes?: number;
+  anomalousOnly?: boolean;
+  includeSimulated?: boolean;
+  limit?: number;
+  offset?: number;
+}
+
+export interface StoredAuthSession {
+  tokenHash: string;
+  userId: string;
+  expiresAtMs: number;
+  lastSeenMs: number;
+}
+
+export interface StoredRateLimitResult {
+  count: number;
+  resetAtMs: number;
 }
 
 /** Primary key of a feature row. */
@@ -79,6 +109,7 @@ export interface BaKpiDailyRow {
   estimated_gas_volume_nm3: number;
   dataset_version: string;
   state_known_samples: number;
+  site_id: string;
   /** Only in answers that include simulated rows. */
   is_simulated?: boolean;
 }
@@ -151,10 +182,11 @@ function dailyKpiSelect(options: { where: string; withSimulatedFlag: boolean }):
     2
   )::DOUBLE PRECISION AS estimated_gas_volume_nm3,
   MAX(dataset_version) AS dataset_version,
-  SUM(COALESCE(state_known_count, sample_count))::INTEGER AS state_known_samples${flag}
+  SUM(COALESCE(state_known_count, sample_count))::INTEGER AS state_known_samples,
+  site_id${flag}
 FROM ml_machine_features
 ${options.where}
-GROUP BY dt, domain, line_id, machine_id, machine_type${flag}`;
+GROUP BY dt, domain, line_id, machine_id, machine_type, site_id${flag}`;
 }
 
 export const BOOTSTRAP_DDL = `
@@ -261,6 +293,27 @@ CREATE INDEX IF NOT EXISTS idx_ml_machine_features_dt
 CREATE INDEX IF NOT EXISTS idx_ml_machine_features_domain_dt
   ON ml_machine_features (domain, dt, line_id);
 
+CREATE INDEX IF NOT EXISTS idx_ml_machine_features_site_dt
+  ON ml_machine_features (site_id, dt, machine_id);
+
+CREATE TABLE IF NOT EXISTS auth_sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_user_id ON auth_sessions (user_id);
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires_at ON auth_sessions (expires_at);
+
+CREATE TABLE IF NOT EXISTS rate_limit_buckets (
+  bucket_key TEXT PRIMARY KEY,
+  request_count INTEGER NOT NULL,
+  reset_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_rate_limit_buckets_reset_at ON rate_limit_buckets (reset_at);
+
 CREATE TABLE IF NOT EXISTS ingest_quarantine (
   quarantine_id TEXT PRIMARY KEY, -- First 16 hex characters of the SHA-256 of reason and full payload.
   quarantined_at TIMESTAMPTZ NOT NULL, -- Time the server rejected the event.
@@ -318,6 +371,20 @@ const FEATURE_COLUMNS = [
   'is_anomalous_window', 'will_fail_next_window', 'custom_metrics_json', 'dataset_version', 'site_id',
   'state_known_count', 'availability_pct', 'expected_sample_interval_sec', 'is_simulated',
   'temp_sample_count', 'secondary_sample_count', 'vibration_sample_count', 'cycle_sample_count',
+] as const;
+
+/** PostgreSQL array casts for columnar UNNEST bulk upserts, aligned 1:1 with FEATURE_COLUMNS. */
+const FEATURE_COLUMN_ARRAY_TYPES = [
+  'text[]', 'timestamptz[]', 'int[]', 'date[]', 'text[]', 'text[]', 'text[]',
+  'int[]', 'double precision[]',
+  'text[]', 'text[]', 'double precision[]', 'double precision[]', 'double precision[]',
+  'text[]', 'text[]', 'double precision[]',
+  'double precision[]', 'double precision[]', 'double precision[]', 'double precision[]', 'double precision[]',
+  'double precision[]', 'double precision[]', 'int[]', 'int[]', 'int[]',
+  'int[]', 'double precision[]', 'int[]',
+  'int[]', 'int[]', 'jsonb[]', 'text[]', 'text[]',
+  'int[]', 'double precision[]', 'double precision[]', 'boolean[]',
+  'int[]', 'int[]', 'int[]', 'int[]',
 ] as const;
 
 const FEATURE_KEY_COLUMNS = new Set<string>(['dt', 'machine_id', 'window_start', 'window_minutes']);
@@ -635,37 +702,42 @@ export class DatabaseStore {
     const simulated = typeof options === 'object' && options.simulated === true;
     const fallbackVersion = typeof options === 'string' ? options : 'v1.0.0';
 
-    const batchSize = 50;
+    // Columnar UNNEST keeps a fixed parameter count (43 arrays) regardless of batch size so
+    // PostgreSQL can reuse one plan and ingest 500-row batches in a single round-trip.
+    const batchSize = 500;
     let totalWritten = 0;
     const width = FEATURE_COLUMNS.length;
+    const unnestParams = FEATURE_COLUMN_ARRAY_TYPES.map((pgType, idx) => `$${idx + 1}::${pgType}`).join(', ');
+    const updates = FEATURE_COLUMNS.filter((c) => !FEATURE_KEY_COLUMNS.has(c))
+      .map((c) => `${c} = EXCLUDED.${c}`)
+      .join(',\n          ');
+    const sql = `
+      INSERT INTO ml_machine_features (${FEATURE_COLUMNS.join(', ')})
+      SELECT * FROM unnest(${unnestParams})
+      ON CONFLICT (dt, machine_id, window_start, window_minutes)
+      DO UPDATE SET
+        ${updates},
+        updated_at = NOW()
+      WHERE NOT (EXCLUDED.is_simulated AND NOT ml_machine_features.is_simulated)
+    `;
 
     for (let offset = 0; offset < rows.length; offset += batchSize) {
-      const chunk = rows.slice(offset, offset + batchSize);
-      const values: unknown[] = [];
-      const placeholders: string[] = [];
+      // Deduplicate intra-batch primary keys (last write wins) to prevent PostgreSQL 21000 errors.
+      const dedupedByKey = new Map<string, MlFeatureRow>();
+      for (const row of rows.slice(offset, offset + batchSize)) {
+        const dt = row.dt || row.window_start.slice(0, 10);
+        dedupedByKey.set(`${dt}::${row.machine_id}::${row.window_start}::${row.window_minutes}`, row);
+      }
+      const chunk = Array.from(dedupedByKey.values());
+      const columns: unknown[][] = Array.from({ length: width }, () => []);
+      for (const row of chunk) {
+        const tuple = featureRowValues(row, simulated, fallbackVersion);
+        for (let c = 0; c < width; c += 1) {
+          columns[c].push(tuple[c]);
+        }
+      }
 
-      chunk.forEach((row, idx) => {
-        const base = idx * width;
-        placeholders.push(
-          `(${FEATURE_COLUMNS.map((col, c) => `$${base + c + 1}${col === 'custom_metrics_json' ? '::jsonb' : ''}`).join(', ')})`
-        );
-        values.push(...featureRowValues(row, simulated, fallbackVersion));
-      });
-
-      const updates = FEATURE_COLUMNS.filter((c) => !FEATURE_KEY_COLUMNS.has(c))
-        .map((c) => `${c} = EXCLUDED.${c}`)
-        .join(',\n          ');
-      const sql = `
-        INSERT INTO ml_machine_features (${FEATURE_COLUMNS.join(', ')})
-        VALUES ${placeholders.join(', ')}
-        ON CONFLICT (dt, machine_id, window_start, window_minutes)
-        DO UPDATE SET
-          ${updates},
-          updated_at = NOW()
-        WHERE NOT (EXCLUDED.is_simulated AND NOT ml_machine_features.is_simulated)
-      `;
-
-      const res = await this.pool!.query(sql, values);
+      const res = await this.pool!.query(sql, columns);
       totalWritten += typeof res?.rowCount === 'number' ? res.rowCount : chunk.length;
     }
 
@@ -708,6 +780,10 @@ export class DatabaseStore {
     const clauses: string[] = [];
     const params: unknown[] = [];
 
+    if (filter.siteId) {
+      params.push(filter.siteId);
+      clauses.push(`site_id = $${params.length}`);
+    }
     if (filter.domain) {
       params.push(filter.domain);
       clauses.push(`domain = $${params.length}`);
@@ -752,7 +828,8 @@ export class DatabaseStore {
         availability_oee_pct, total_errors, total_fault_events, anomalous_windows,
         avg_temp_c, peak_temp_c, primary_metric_name, primary_metric_unit,
         primary_metric_avg, primary_metric_peak,
-        estimated_energy_kwh, estimated_gas_volume_nm3, dataset_version, state_known_samples${filter.includeSimulated ? ', is_simulated' : ''}
+        estimated_energy_kwh, estimated_gas_volume_nm3, dataset_version, state_known_samples,
+        site_id${filter.includeSimulated ? ', is_simulated' : ''}
       FROM ${source}
       ${whereClause}
       ORDER BY dt DESC, machine_id ASC, line_id ASC, domain ASC, machine_type ASC${filter.includeSimulated ? ', is_simulated ASC' : ''}
@@ -761,6 +838,219 @@ export class DatabaseStore {
 
     const res = await this.pool!.query<BaKpiDailyRow>(sql, params);
     return res.rows;
+  }
+
+  /**
+   * Queries granular 1/5/15-minute feature windows from ml_machine_features with parameterized
+   * filtering and pagination. Excludes simulated rows unless includeSimulated is true.
+   */
+  async queryFeatureWindows(filter: FeatureWindowQueryFilter = {}): Promise<MlFeatureRow[]> {
+    if (!this.isPostgresActive()) return [];
+
+    const clauses: string[] = [];
+    const params: unknown[] = [];
+
+    if (!filter.includeSimulated) {
+      clauses.push('NOT is_simulated');
+    }
+    if (filter.siteId) {
+      params.push(filter.siteId);
+      clauses.push(`site_id = $${params.length}`);
+    }
+    if (filter.domain) {
+      params.push(filter.domain);
+      clauses.push(`domain = $${params.length}`);
+    }
+    if (filter.lineId) {
+      params.push(filter.lineId);
+      clauses.push(`line_id = $${params.length}`);
+    }
+    if (filter.machineId) {
+      params.push(filter.machineId);
+      clauses.push(`machine_id = $${params.length}`);
+    }
+    if (filter.machineType) {
+      params.push(filter.machineType);
+      clauses.push(`machine_type = $${params.length}`);
+    }
+    if (filter.windowMinutes && Number.isInteger(filter.windowMinutes)) {
+      params.push(filter.windowMinutes);
+      clauses.push(`window_minutes = $${params.length}`);
+    }
+    if (filter.anomalousOnly) {
+      clauses.push('is_anomalous_window = 1');
+    }
+    if (filter.fromDate && /^\d{4}-\d{2}-\d{2}$/.test(filter.fromDate)) {
+      params.push(filter.fromDate);
+      clauses.push(`dt::DATE >= $${params.length}::DATE`);
+    }
+    if (filter.toDate && /^\d{4}-\d{2}-\d{2}$/.test(filter.toDate)) {
+      params.push(filter.toDate);
+      clauses.push(`dt::DATE <= $${params.length}::DATE`);
+    }
+
+    const safeLimit = Math.min(
+      Math.max(1, Math.floor(Number(filter.limit)) || FEATURE_QUERY_DEFAULT_LIMIT),
+      FEATURE_QUERY_MAX_LIMIT + 1
+    );
+    const safeOffset = Math.max(0, Math.floor(Number(filter.offset)) || 0);
+    params.push(safeLimit, safeOffset);
+    const limitParam = params.length - 1;
+    const offsetParam = params.length;
+
+    const whereClause = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    const selectCols = FEATURE_COLUMNS.filter((c) => c !== 'dt' && c !== 'window_start').join(', ');
+    const sql = `
+      SELECT ${selectCols},
+             dt::TEXT AS dt,
+             to_char(window_start AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS window_start
+      FROM ml_machine_features
+      ${whereClause}
+      ORDER BY window_start DESC, machine_id ASC, window_minutes ASC
+      LIMIT $${limitParam} OFFSET $${offsetParam}
+    `;
+
+    const res = await this.pool!.query<Record<string, unknown>>(sql, params);
+    return res.rows.map((r) => featureRowFromDb(r));
+  }
+
+  /** Shared multi-replica console session persistence (Issue #4). */
+  async upsertAuthSession(session: StoredAuthSession): Promise<void> {
+    if (!this.isPostgresActive()) return;
+    await this.pool!.query(
+      `INSERT INTO auth_sessions (token_hash, user_id, expires_at, last_seen_at)
+       VALUES ($1, $2, to_timestamp($3::DOUBLE PRECISION / 1000.0), to_timestamp($4::DOUBLE PRECISION / 1000.0))
+       ON CONFLICT (token_hash) DO UPDATE
+       SET user_id = EXCLUDED.user_id,
+           expires_at = EXCLUDED.expires_at,
+           last_seen_at = EXCLUDED.last_seen_at`,
+      [session.tokenHash, session.userId, session.expiresAtMs, session.lastSeenMs]
+    );
+  }
+
+  async getAuthSession(tokenHash: string): Promise<StoredAuthSession | null> {
+    if (!this.isPostgresActive()) return null;
+    const res = await this.pool!.query<{
+      token_hash: string;
+      user_id: string;
+      expires_at_ms: string;
+      last_seen_ms: string;
+    }>(
+      `SELECT token_hash,
+              user_id,
+              (EXTRACT(EPOCH FROM expires_at) * 1000)::BIGINT::TEXT AS expires_at_ms,
+              (EXTRACT(EPOCH FROM last_seen_at) * 1000)::BIGINT::TEXT AS last_seen_ms
+       FROM auth_sessions
+       WHERE token_hash = $1`,
+      [tokenHash]
+    );
+    const row = res.rows[0];
+    if (!row) return null;
+    return {
+      tokenHash: row.token_hash,
+      userId: row.user_id,
+      expiresAtMs: Number(row.expires_at_ms),
+      lastSeenMs: Number(row.last_seen_ms),
+    };
+  }
+
+  async listActiveAuthSessions(nowMs: number, idleMs: number): Promise<StoredAuthSession[]> {
+    if (!this.isPostgresActive()) return [];
+    const minLastSeenMs = idleMs > 0 ? nowMs - idleMs : 0;
+    const res = await this.pool!.query<{
+      token_hash: string;
+      user_id: string;
+      expires_at_ms: string;
+      last_seen_ms: string;
+    }>(
+      `SELECT token_hash,
+              user_id,
+              (EXTRACT(EPOCH FROM expires_at) * 1000)::BIGINT::TEXT AS expires_at_ms,
+              (EXTRACT(EPOCH FROM last_seen_at) * 1000)::BIGINT::TEXT AS last_seen_ms
+       FROM auth_sessions
+       WHERE expires_at > to_timestamp($1::DOUBLE PRECISION / 1000.0)
+         AND ($2::BIGINT <= 0 OR last_seen_at >= to_timestamp($3::DOUBLE PRECISION / 1000.0))`,
+      [nowMs, idleMs, minLastSeenMs]
+    );
+    return res.rows.map((row) => ({
+      tokenHash: row.token_hash,
+      userId: row.user_id,
+      expiresAtMs: Number(row.expires_at_ms),
+      lastSeenMs: Number(row.last_seen_ms),
+    }));
+  }
+
+  async touchAuthSession(tokenHash: string, lastSeenMs: number): Promise<void> {
+    if (!this.isPostgresActive()) return;
+    await this.pool!.query(
+      `UPDATE auth_sessions SET last_seen_at = to_timestamp($2::DOUBLE PRECISION / 1000.0) WHERE token_hash = $1`,
+      [tokenHash, lastSeenMs]
+    );
+  }
+
+  async deleteAuthSession(tokenHash: string): Promise<boolean> {
+    if (!this.isPostgresActive()) return false;
+    const res = await this.pool!.query(`DELETE FROM auth_sessions WHERE token_hash = $1`, [tokenHash]);
+    return (res?.rowCount ?? 0) > 0;
+  }
+
+  async deleteAuthSessionsForUser(userId: string, keepTokenHash?: string): Promise<number> {
+    if (!this.isPostgresActive()) return 0;
+    if (keepTokenHash) {
+      const res = await this.pool!.query(
+        `DELETE FROM auth_sessions WHERE user_id = $1 AND token_hash <> $2`,
+        [userId, keepTokenHash]
+      );
+      return res?.rowCount ?? 0;
+    }
+    const res = await this.pool!.query(`DELETE FROM auth_sessions WHERE user_id = $1`, [userId]);
+    return res?.rowCount ?? 0;
+  }
+
+  async pruneAuthSessions(nowMs: number, idleMs: number): Promise<number> {
+    if (!this.isPostgresActive()) return 0;
+    const minLastSeenMs = idleMs > 0 ? nowMs - idleMs : 0;
+    const res = await this.pool!.query(
+      `DELETE FROM auth_sessions
+       WHERE expires_at <= to_timestamp($1::DOUBLE PRECISION / 1000.0)
+          OR ($2::BIGINT > 0 AND last_seen_at < to_timestamp($3::DOUBLE PRECISION / 1000.0))`,
+      [nowMs, idleMs, minLastSeenMs]
+    );
+    return res?.rowCount ?? 0;
+  }
+
+  /** Atomic multi-replica fixed-window rate limiter in PostgreSQL (Issue #4). */
+  async consumeRateLimitBucket(key: string, windowMs: number, nowMs: number): Promise<StoredRateLimitResult> {
+    const nextResetMs = nowMs + windowMs;
+    const res = await this.pool!.query<{ request_count: number; reset_at_ms: string }>(
+      `INSERT INTO rate_limit_buckets (bucket_key, request_count, reset_at)
+       VALUES ($1, 1, to_timestamp($2::DOUBLE PRECISION / 1000.0))
+       ON CONFLICT (bucket_key) DO UPDATE
+       SET request_count = CASE
+             WHEN rate_limit_buckets.reset_at <= to_timestamp($3::DOUBLE PRECISION / 1000.0) THEN 1
+             ELSE rate_limit_buckets.request_count + 1
+           END,
+           reset_at = CASE
+             WHEN rate_limit_buckets.reset_at <= to_timestamp($3::DOUBLE PRECISION / 1000.0) THEN to_timestamp($2::DOUBLE PRECISION / 1000.0)
+             ELSE rate_limit_buckets.reset_at
+           END
+       RETURNING request_count, (EXTRACT(EPOCH FROM reset_at) * 1000)::BIGINT::TEXT AS reset_at_ms`,
+      [key, nextResetMs, nowMs]
+    );
+    const row = res.rows[0];
+    return {
+      count: Number(row?.request_count ?? 1),
+      resetAtMs: Number(row?.reset_at_ms ?? nextResetMs),
+    };
+  }
+
+  async pruneRateLimitBuckets(nowMs: number): Promise<number> {
+    if (!this.isPostgresActive()) return 0;
+    const res = await this.pool!.query(
+      `DELETE FROM rate_limit_buckets WHERE reset_at <= to_timestamp($1::DOUBLE PRECISION / 1000.0)`,
+      [nowMs]
+    );
+    return res?.rowCount ?? 0;
   }
 
   /** Stores quarantine records (duplicates by quarantine_id are ignored). Returns rows written. */

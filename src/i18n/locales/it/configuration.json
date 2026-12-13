@@ -212,7 +212,7 @@
       "transportSegments": "Segmenti JSONL",
       "transportHttp": "API batch HTTP",
       "featureMartSink": "Destinazione finestre feature e KPI",
-      "sinkPostgres": "PostgreSQL 16 partizionato (viste BI + upsert) + cold Parquet",
+      "sinkPostgres": "PostgreSQL 18 partizionato (viste BI + upsert) + cold Parquet",
       "sinkParquetOnly": "Solo archivio cold Parquet",
       "customTopology": "Mappa topologia macchine personalizzata (opzionale, separata da virgole o a capo)",
       "ignoredErrors": "Codici errore ignorati / direttive job"

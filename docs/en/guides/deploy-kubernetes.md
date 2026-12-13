@@ -8,7 +8,7 @@ the limits of the chart.
 
 - Kubernetes and Helm 3, with the repository checked out (the chart is installed from the
   `deploy/helm/plclake` directory).
-- PostgreSQL 16 reachable from the cluster: a managed service or an operator such as
+- PostgreSQL 18 reachable from the cluster: a managed service or an operator such as
   CloudNativePG. Its backups are your responsibility.
 - An ingress controller. The staging and production values are written for ingress-nginx and
   cert-manager.

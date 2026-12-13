@@ -1,5 +1,5 @@
 # Industrial Telemetry & Edge Gateway Platform — One-Command Quickstart / Evaluation Stack
-# Starts: Telemetry App (3000) + PostgreSQL 16 (5432) + Mailpit (1025/8025) + Prometheus (9090) + Grafana (3001)
+# Starts: Telemetry App (3000) + PostgreSQL 18 (5432) + Mailpit (1025/8025) + Prometheus (9090) + Grafana (3001)
 # Usage: cp .env.example .env, set the required values, then docker compose up -d
 #
 # This stack is for evaluation: plain HTTP, alert mail goes to Mailpit by default, no backups.
@@ -17,7 +17,7 @@ x-logging: &default-logging
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     container_name: telemetry-postgres
     restart: unless-stopped
     shm_size: 256mb
@@ -31,7 +31,7 @@ services:
     ports:
       - "${PLCLAKE_BIND_ADDR:-127.0.0.1}:5432:5432"
     volumes:
-      - telemetry_pgdata:/var/lib/postgresql/data
+      - telemetry_pgdata_18:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U mlops -d machine_logs"]
       interval: 5s
@@ -39,7 +39,7 @@ services:
       retries: 10
 
   mailpit:
-    image: axllent/mailpit:v1.34.0
+    image: axllent/mailpit:v1.35.0
     container_name: telemetry-mailpit
     restart: unless-stopped
     logging: *default-logging
@@ -136,7 +136,7 @@ services:
       retries: 6
 
   prometheus:
-    image: prom/prometheus:v2.54.1
+    image: prom/prometheus:v3.13.7
     container_name: telemetry-prometheus
     restart: unless-stopped
     logging: *default-logging
@@ -164,7 +164,7 @@ services:
         --storage.tsdb.retention.time=15d
 
   grafana:
-    image: grafana/grafana:11.2.0
+    image: grafana/grafana:12.4.17
     container_name: telemetry-grafana
     restart: unless-stopped
     logging: *default-logging
@@ -185,7 +185,7 @@ services:
       - telemetry_grafanadata:/var/lib/grafana
 
 volumes:
-  telemetry_pgdata:
+  telemetry_pgdata_18:
   telemetry_state:
   telemetry_promdata:
   telemetry_grafanadata:

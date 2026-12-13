@@ -26,7 +26,7 @@ x-hardening: &hardening
 services:
   postgres:
     <<: *hardening
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     container_name: plant-postgres
     restart: unless-stopped
     shm_size: 256mb
@@ -38,7 +38,7 @@ services:
     ports:
       - "${PLCLAKE_BIND_ADDR:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data_18:/var/lib/postgresql
       - ../postgres/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-mlops} -d ${POSTGRES_DB:-machine_logs}"]
@@ -48,7 +48,7 @@ services:
 
   garage-cold:
     <<: *hardening
-    image: dxflrs/garage:v1.0.1
+    image: dxflrs/garage:v1.1.0
     container_name: plant-garage-cold
     restart: unless-stopped
     ports:
@@ -177,7 +177,7 @@ services:
 
   grafana:
     <<: *hardening
-    image: grafana/grafana:11.3.0
+    image: grafana/grafana:12.4.17
     container_name: plant-grafana
     restart: unless-stopped
     ports:
@@ -202,7 +202,7 @@ services:
   # One-shot, idempotent: (re)creates the read-only Grafana role and its grants on every `up`.
   grafana-db-role:
     <<: *hardening
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     restart: "no"
     environment:
       PGHOST: postgres
@@ -221,7 +221,7 @@ services:
         condition: service_healthy
 
 volumes:
-  postgres_data:
+  postgres_data_18:
   garage_cold_meta:
   garage_cold_data:
   edge_spool:

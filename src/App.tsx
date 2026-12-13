@@ -466,7 +466,12 @@ export default function App() {
               />
             )}
 
-            {activeView === 'fleet' && <FleetEvaluationSection liveRun={liveRun} />}
+            {activeView === 'fleet' && (
+              <FleetEvaluationSection
+                liveRun={liveRun}
+                canWriteConfig={permissions.canWriteConfig}
+              />
+            )}
 
             {activeView === 'connections' && (
               <ConnectionsSection

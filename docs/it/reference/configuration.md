@@ -147,6 +147,26 @@ Ogni impianto può allineare queste regole alla propria politica di sicurezza. U
 | --- | --- | --- |
 | `SCALAR_CDN_URL` |  | URL di un bundle standalone di @scalar/api-reference ospitato internamente, per il riferimento API su /api/v1/docs (vuota: la CDN Scalar predefinita). |
 
+**Contropressione di ingestione**
+
+| Variabile | Valore nell'esempio | Descrizione |
+| --- | --- | --- |
+| `INGEST_MAX_PENDING_WRITES` | `64` (commentata) | Numero massimo di scritture concorrenti in coda su PostgreSQL per le finestre di feature prima che POST /api/v1/ingest/batch risponda con 503 e Retry-After (predefinito 64, intervallo da 1 a 10000). |
+
+**Catalogo dataset cold tier**
+
+Connessione opzionale a Garage S3 o storage compatibile S3 per l'archivio storico, usata da GET /api/v1/datasets e GET /api/v1/datasets/:id/download. Se non impostata, il server espone e genera gli snapshot nella directory confinata dell'archivio cold locale.
+
+| Variabile | Valore nell'esempio | Descrizione |
+| --- | --- | --- |
+| `S3_COLD_ENDPOINT` | (commentata) | URL di base dell'endpoint Garage S3 o compatibile S3 che ospita le partizioni Parquet compattate (vuota: catalogo cold S3 disattivato). |
+| `S3_COLD_BUCKET` | (commentata) | Nome del bucket su S3_COLD_ENDPOINT che conserva i dataset Parquet cold (vuota: catalogo cold S3 disattivato). |
+| `S3_COLD_REGION` | `garage` (commentata) | Regione AWS SigV4 per S3_COLD_ENDPOINT (predefinita garage). |
+| `S3_COLD_ACCESS_KEY` | (commentata) | Access key ID usata per firmare con AWS SigV4 le richieste verso S3_COLD_ENDPOINT (vuota: catalogo cold S3 disattivato). |
+| `S3_COLD_SECRET_KEY` | (commentata) | Secret access key usata per firmare con AWS SigV4 le richieste verso S3_COLD_ENDPOINT (vuota: catalogo cold S3 disattivato). |
+| `S3_COLD_PREFIX` | (commentata) | Prefisso opzionale delle chiavi applicato durante l'elenco dei dataset cold in S3_COLD_BUCKET (vuota: radice del bucket). |
+| `COLD_ARCHIVE_DIR` | `.state/cold-archive` (commentata) | Directory locale confinata usata per gli snapshot cold NDJSON/CSV creati tramite POST /api/v1/datasets/snapshot (predefinita .state/cold-archive). |
+
 **Stack Docker Compose**
 
 Lette da docker-compose.yml nella radice del repository, non dal server. Lo stack gira in modalità produzione: Compose si ferma con un messaggio quando manca POSTGRES_PASSWORD, GRAFANA_ADMIN_PASSWORD, AUTH_ADMIN_PASSWORD o SECRETS_ENCRYPTION_KEY.

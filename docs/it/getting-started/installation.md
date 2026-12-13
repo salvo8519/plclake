@@ -1,6 +1,6 @@
 ---
 source: getting-started/installation.md
-source_hash: 711ec3770891
+source_hash: a96bdcb033ea
 ---
 # Installazione
 
@@ -14,7 +14,7 @@ PLCLake è fatto di due parti che girano in posti diversi.
 | Parte | Dove gira | Come viene fornita |
 | --- | --- | --- |
 | Piattaforma: console, API, acquisizione, allarmi | Un server di stabilimento o del data center | Immagine container `ghcr.io/salvo8519/plclake:<versione>` (lo stack di valutazione la costruisce in locale) |
-| PostgreSQL 16 | Lo stesso server (stack Compose) o un database esterno (Kubernetes) | Immagine `postgres:16-alpine`, oppure il tuo PostgreSQL |
+| PostgreSQL 18 | Lo stesso server (stack Compose) o un database esterno (Kubernetes) | Immagine `postgres:18-alpine`, oppure il tuo PostgreSQL |
 | Edge gateway | Un PC o IPC della rete di stabilimento che raggiunge i PLC e la piattaforma | Costruito da `project_repo/machine-logs-ml-pipeline/src` (nessuna immagine pubblicata) |
 | Prometheus e Grafana (opzionali) | Lo stesso server | Immagini pubbliche, avviate dai file Compose |
 
@@ -27,7 +27,7 @@ gateway, che apre da sé tutte le connessioni. Vedi [Edge gateway](../guides/edg
 | --- | --- |
 | Sistema operativo del server | Linux con Docker Engine e Docker Compose v2 (stack Compose), oppure un cluster Kubernetes con Helm 3 |
 | Accesso a internet | Lo stack di valutazione costruisce l'immagine e ha bisogno del registro npm e di Docker Hub. Lo stack on-premise scarica solo immagini e si può installare offline da un archivio di immagini |
-| Database | PostgreSQL 16, incluso negli stack Compose; a tuo carico su Kubernetes |
+| Database | PostgreSQL 18, incluso negli stack Compose; a tuo carico su Kubernetes |
 | Host dell'edge gateway | Linux con Docker, instradamento verso le porte dei PLC (502, 4840, 1883 o 8883, HTTP o HTTPS) e una via in uscita verso la piattaforma |
 | Browser | Un browser aggiornato per la console e Grafana |
 

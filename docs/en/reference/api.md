@@ -1,7 +1,7 @@
 # API reference
 
 Every operation of the PLCLake HTTP API, from the OpenAPI 3.1 document
-(<!-- BEGIN GENERATED: api-operation-count -->64<!-- END GENERATED --> operations), with the
+(<!-- BEGIN GENERATED: api-operation-count -->68<!-- END GENERATED --> operations), with the
 credential each one needs. For worked examples see [Extraction](../data/extraction.md) and
 [API keys and users](../guides/api-keys-and-users.md).
 
@@ -136,6 +136,10 @@ group. `GET /api/v1/metrics` shows no scope because its protection depends on
 | POST | `/api/v1/pipeline/runs/{id}/resume` | `admin` | `canControlSimulation` |  | Resume paused simulation stream (scope: admin) |
 | POST | `/api/v1/pipeline/runs/{id}/stop` | `admin` | `canControlSimulation` |  | Stop active or paused simulation stream (scope: admin) |
 | GET | `/api/v1/ba/kpi` | `read` |  |  | Query daily OEE, energy (kWh) & gas volume (Nm3) KPIs (scope: read) |
+| GET | `/api/v1/features` | `read` |  |  | Query granular 1/5/15-minute feature windows in JSON, CSV, or NDJSON (scope: read) |
+| GET | `/api/v1/datasets` | `read` |  |  | List cold-tier Parquet and archived datasets from Garage S3 and local archive (scope: read) |
+| POST | `/api/v1/datasets/snapshot` | `admin` | `canWriteConfig` |  | Create a local cold-archive dataset snapshot from current feature windows (scope: admin) |
+| GET | `/api/v1/datasets/{id}/download` | `read` |  |  | Download a cold-tier Parquet, NDJSON, or CSV dataset artifact (scope: read) |
 | GET | `/api/v1/alerts` | `read` |  |  | Fetch SMTP/Mailpit channel config, Webhook config, alert rules, and recent events (scope: read) |
 | PUT | `/api/v1/alerts/channels` | `admin` | `canManageAlerts` |  | Update SMTP / Mailpit and HTTP Webhook notification channels (scope: admin) |
 | POST | `/api/v1/alerts/rules` | `admin` | `canManageAlerts` |  | Create or update a telemetry threshold alert rule (scope: admin) |

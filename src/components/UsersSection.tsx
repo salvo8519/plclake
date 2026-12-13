@@ -63,6 +63,8 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
   const [formActive, setFormActive] = useState(true);
   const [isSavingUser, setIsSavingUser] = useState(false);
   const [drawerError, setDrawerError] = useState<string | null>(null);
+  const [confirmEndSessionsUser, setConfirmEndSessionsUser] = useState<UserAccountPublic | null>(null);
+  const [isEndingSessions, setIsEndingSessions] = useState(false);
 
   const isAdminSession = !currentUser || currentUser.role === 'admin';
 
@@ -254,23 +256,28 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
   };
 
   const handleEndSessions = async (user: UserAccountPublic) => {
-    if (!window.confirm(t('administration:users.messages.confirmEndSessions', { email: user.email }))) return;
+    setIsEndingSessions(true);
     setBanner(null);
-    const resp = await apiFetch(`/api/v1/users/${encodeURIComponent(user.id)}/sessions/end`, { method: 'POST' });
-    const payload = (await resp.json().catch(() => ({}))) as {
-      users?: UserAccountPublic[];
-      ended?: number;
-      error?: string;
-    };
-    if (!resp.ok) {
-      setBanner({ kind: 'err', text: payload.error || t('administration:users.messages.errEndSessions') });
-      return;
+    try {
+      const resp = await apiFetch(`/api/v1/users/${encodeURIComponent(user.id)}/sessions/end`, { method: 'POST' });
+      const payload = (await resp.json().catch(() => ({}))) as {
+        users?: UserAccountPublic[];
+        ended?: number;
+        error?: string;
+      };
+      if (!resp.ok) {
+        setBanner({ kind: 'err', text: payload.error || t('administration:users.messages.errEndSessions') });
+        return;
+      }
+      commitUsers(payload.users ?? users);
+      setConfirmEndSessionsUser(null);
+      setBanner({
+        kind: 'ok',
+        text: t('administration:users.messages.sessionsEndedOk', { email: user.email, count: payload.ended ?? 0 }),
+      });
+    } finally {
+      setIsEndingSessions(false);
     }
-    commitUsers(payload.users ?? users);
-    setBanner({
-      kind: 'ok',
-      text: t('administration:users.messages.sessionsEndedOk', { email: user.email, count: payload.ended ?? 0 }),
-    });
   };
 
   const { pageItems: pagedUsers, safePage: safeUsersPage } = paginateItems(
@@ -287,6 +294,42 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
           message={banner.text}
           onDismiss={() => setBanner(null)}
         />
+      )}
+
+      {confirmEndSessionsUser && (
+        <div
+          role="alertdialog"
+          aria-live="polite"
+          className="px-4 py-3 rounded-md border border-amber-300 bg-amber-50 text-amber-950 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <span>
+              {t('administration:users.messages.confirmEndSessions', {
+                email: confirmEndSessionsUser.email,
+              })}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={isEndingSessions}
+              onClick={() => setConfirmEndSessionsUser(null)}
+            >
+              {t('common:actions.cancel')}
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={isEndingSessions}
+              onClick={() => void handleEndSessions(confirmEndSessionsUser)}
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              {t('administration:users.table.endSessions')}
+            </Button>
+          </div>
+        </div>
       )}
 
       {/* User Directory Table */}
@@ -446,7 +489,7 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
                         id: 'end-sessions',
                         label: t('administration:users.table.endSessions'),
                         icon: <LogOut className="w-3.5 h-3.5" />,
-                        onClick: () => void handleEndSessions(u),
+                        onClick: () => setConfirmEndSessionsUser(u),
                         // Your own sessions end with Sign Out, not from here.
                         disabled: !isAdminSession || !u.activeSessions || u.id === currentUser?.id,
                       },

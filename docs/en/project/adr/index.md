@@ -13,7 +13,8 @@ earliest commit of the public history that contains the decision.
 | [0004](0004-english-source-bilingual-docs.md) | English source, documentation in English and Italian | Accepted |
 | [0005](0005-edge-store-and-forward-outbound-only.md) | The edge gateway stores and forwards, and connects only outwards | Accepted |
 | [0006](0006-fail-closed-production-baseline.md) | Production refuses insecure settings | Accepted |
-| [0007](0007-single-replica-in-memory-sessions.md) | One replica, sessions and rate limits in memory | Accepted |
+| [0007](0007-single-replica-in-memory-sessions.md) | One replica, sessions and rate limits in memory | Superseded by [0008](0008-core-extension-seams-shared-stores-and-hot-cold-api.md) (with PostgreSQL) |
+| [0008](0008-core-extension-seams-shared-stores-and-hot-cold-api.md) | Shared PostgreSQL session and rate-limit stores, unified hot/cold data API, and ingestion port seam | Accepted |
 
 New records follow the same sections and are numbered in sequence; see
 [conventions](../conventions.md).

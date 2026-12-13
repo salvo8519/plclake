@@ -15,7 +15,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 APP=plclake-app
 PROXY=plclake-proxy
 PGBACKUP=plclake-pg-backup
-HELPER_IMAGE="${BACKUP_HELPER_IMAGE:-postgres:16-alpine}"
+HELPER_IMAGE="${BACKUP_HELPER_IMAGE:-postgres:18-alpine}"
 
 SRC="${1:-}"
 [ -n "$SRC" ] || { sed -n '2,11p' "$0"; exit 2; }

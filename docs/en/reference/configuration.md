@@ -142,6 +142,26 @@ Each plant can align these rules with its own security policy. A value outside i
 | --- | --- | --- |
 | `SCALAR_CDN_URL` |  | URL of a self-hosted standalone bundle of @scalar/api-reference for the API reference at /api/v1/docs (empty: the default Scalar CDN). |
 
+**Ingestion backpressure**
+
+| Variable | Value in the example | Description |
+| --- | --- | --- |
+| `INGEST_MAX_PENDING_WRITES` | `64` (commented out) | Maximum number of concurrent pending PostgreSQL feature-window writes allowed before POST /api/v1/ingest/batch responds with 503 and Retry-After (default 64, range 1 to 10000). |
+
+**Cold-tier dataset catalog**
+
+Optional Garage S3 or S3-compatible cold storage connection used by GET /api/v1/datasets and GET /api/v1/datasets/:id/download. When unset, the server serves and creates snapshots in the confined local cold archive directory.
+
+| Variable | Value in the example | Description |
+| --- | --- | --- |
+| `S3_COLD_ENDPOINT` | (commented out) | Base URL of the Garage S3 or S3-compatible endpoint holding compacted Parquet partitions (empty: S3 cold catalog disabled). |
+| `S3_COLD_BUCKET` | (commented out) | Bucket name on S3_COLD_ENDPOINT that stores cold Parquet datasets (empty: S3 cold catalog disabled). |
+| `S3_COLD_REGION` | `garage` (commented out) | AWS SigV4 region for S3_COLD_ENDPOINT (default garage). |
+| `S3_COLD_ACCESS_KEY` | (commented out) | Access key ID used to sign S3_COLD_ENDPOINT requests with AWS SigV4 (empty: S3 cold catalog disabled). |
+| `S3_COLD_SECRET_KEY` | (commented out) | Secret access key used to sign S3_COLD_ENDPOINT requests with AWS SigV4 (empty: S3 cold catalog disabled). |
+| `S3_COLD_PREFIX` | (commented out) | Optional key prefix filter applied when listing cold datasets in S3_COLD_BUCKET (empty: bucket root). |
+| `COLD_ARCHIVE_DIR` | `.state/cold-archive` (commented out) | Local directory used for confined NDJSON/CSV cold snapshots created via POST /api/v1/datasets/snapshot (default .state/cold-archive). |
+
 **Docker Compose stack**
 
 Read by docker-compose.yml at the repository root, not by the server. The stack runs in production mode: Compose stops with a message when POSTGRES_PASSWORD, GRAFANA_ADMIN_PASSWORD, AUTH_ADMIN_PASSWORD or SECRETS_ENCRYPTION_KEY is missing.

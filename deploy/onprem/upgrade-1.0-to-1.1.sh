@@ -31,7 +31,7 @@ cd "$STACK_DIR"
 [ -f docker-compose.yml ] || { echo "ERROR: no docker-compose.yml in $STACK_DIR" >&2; exit 1; }
 [ -f .env ] || { echo "ERROR: no .env in $STACK_DIR (copy the example and fill it first)" >&2; exit 1; }
 
-HELPER_IMAGE="${BACKUP_HELPER_IMAGE:-postgres:16-alpine}"
+HELPER_IMAGE="${BACKUP_HELPER_IMAGE:-postgres:18-alpine}"
 if grep -q 'container_name: telemetry-postgres' docker-compose.yml; then
   STACK=root; APP=plclake-platform; PG=telemetry-postgres; DB_USER=mlops; DB_NAME=machine_logs
 else

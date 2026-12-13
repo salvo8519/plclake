@@ -107,13 +107,15 @@ describe('Generated edge deploy bundle: self-contained layout', () => {
     });
     expect(rendered).toContain(`source: ${path.join(dir, 'connections.json')}`);
     expect(rendered).toContain('EDGE_CONFIG_URL: http');
-    expect(rendered).not.toContain('postgres:16');
+    expect(rendered).not.toContain('postgres:18');
     const withDb = execFileSync(
       'docker',
       ['compose', '-f', BUNDLE_FILES.compose, '--profile', 'local-db', 'config'],
       { cwd: dir, encoding: 'utf8' }
     );
     expect(withDb).toContain('host_ip: 127.0.0.1');
+    expect(withDb).toContain('postgres:18-alpine');
+    expect(withDb).toContain('target: /var/lib/postgresql');
   });
 });
 

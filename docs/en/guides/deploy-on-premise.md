@@ -12,7 +12,7 @@ alone to the server, also without internet access.
 | `proxy` | Caddy 2: the only published entry point (ports 80 and 443), TLS, compression, unbuffered live streams |
 | `plclake` | The platform (console, API, ingestion), non-root, memory limit `PLCLAKE_MEM_LIMIT` |
 | `pgbouncer` | Connection pooler in transaction mode between the app and PostgreSQL |
-| `postgres` | PostgreSQL 16 with `scram-sha-256` authentication; not published on the network |
+| `postgres` | PostgreSQL 18 with `scram-sha-256` authentication and `/var/lib/postgresql` volume; not published on the network |
 | `pg-backup` | A verified database dump every `BACKUP_INTERVAL_SEC` (one day by default) |
 | `prometheus`, `grafana` | Optional, in `docker-compose.observability.yml` |
 
@@ -154,7 +154,7 @@ The version is read from the template, so the list matches the files you copy.
 ```bash
 cd deploy/onprem
 VERSION=$(sed -n 's|^PLCLAKE_IMAGE=.*:||p' .env.onprem.example)
-IMAGES="ghcr.io/salvo8519/plclake:$VERSION postgres:16-alpine edoburu/pgbouncer:v1.23.1-p1 caddy:2.8-alpine prom/prometheus:v2.54.1 grafana/grafana:11.2.0"
+IMAGES="ghcr.io/salvo8519/plclake:$VERSION postgres:18-alpine edoburu/pgbouncer:v1.26.1-p0 caddy:2.11.9-alpine prom/prometheus:v3.13.7 grafana/grafana:12.4.17"
 for i in $IMAGES; do docker pull "$i"; done
 docker save $IMAGES | gzip > plclake-$VERSION-offline-images.tar.gz
 ```

@@ -20,8 +20,10 @@ function createMockPool() {
         return { rows: [], rowCount: 1, command: 'INSERT', oid: 0, fields: [] };
       }
       if (normalized.startsWith('INSERT INTO ML_MACHINE_FEATURES')) {
-        // One row per 43 parameters (see FEATURE_COLUMNS in src/db.ts).
-        return { rows: [], rowCount: (values?.length ?? 0) / 43, command: 'INSERT', oid: 0, fields: [] };
+        // Columnar UNNEST passes 43 parallel arrays; row count is the length of the first column array.
+        const firstCol = values?.[0];
+        const count = Array.isArray(firstCol) ? firstCol.length : (values?.length ?? 0) / 43;
+        return { rows: [], rowCount: count, command: 'INSERT', oid: 0, fields: [] };
       }
       if (normalized.startsWith('SELECT PAYLOAD_JSON FROM CONTROL_PLANE_STATE')) {
         const key = String(values?.[0]);
@@ -43,11 +45,34 @@ function createMockPool() {
           fields: [],
         };
       }
+      if (normalized.includes('FROM ML_MACHINE_FEATURES') && normalized.startsWith('SELECT')) {
+        return {
+          rows: [
+            {
+              ...SAMPLE_FEATURE_ROW,
+              site_id: 'plant-01',
+              state_known_count: 30,
+              availability_pct: 100,
+              expected_sample_interval_sec: 10,
+              temp_sample_count: 30,
+              secondary_sample_count: 30,
+              vibration_sample_count: 0,
+              cycle_sample_count: 0,
+              is_simulated: false,
+            },
+          ] as unknown as R[],
+          rowCount: 1,
+          command: 'SELECT',
+          oid: 0,
+          fields: [],
+        };
+      }
       if (normalized.includes('FROM VW_BA_CONTROLLO_GESTIONE_DAILY')) {
         return {
           rows: [
             {
               dt: '2026-11-22',
+              site_id: 'plant-01',
               domain: 'gas-metering',
               line_id: 'line-01',
               machine_id: 'GAS-01',
@@ -136,7 +161,7 @@ describe('PostgreSQL DatabaseStore Adapter', () => {
     expect(health.connected).toBe(false);
   });
 
-  it('bootstraps schema, persists JSONB control-plane state, upserts ML features, and queries BA views', async () => {
+  it('bootstraps schema, persists JSONB control-plane state, upserts ML features via UNNEST, and queries BA/feature views', async () => {
     const { pool, calls } = createMockPool();
     const store = new DatabaseStore({ pool });
 
@@ -144,8 +169,11 @@ describe('PostgreSQL DatabaseStore Adapter', () => {
     expect(connected).toBe(true);
     expect(store.isPostgresActive()).toBe(true);
 
-    // Bootstrap ran SELECT 1 + idempotent DDL
+    // Bootstrap ran SELECT 1 + idempotent DDL including shared session/rate-limit tables & site_id index
     expect(calls.some((c) => c.text.includes('CREATE TABLE IF NOT EXISTS control_plane_state'))).toBe(true);
+    expect(calls.some((c) => c.text.includes('CREATE TABLE IF NOT EXISTS auth_sessions'))).toBe(true);
+    expect(calls.some((c) => c.text.includes('CREATE TABLE IF NOT EXISTS rate_limit_buckets'))).toBe(true);
+    expect(calls.some((c) => c.text.includes('idx_ml_machine_features_site_dt'))).toBe(true);
     expect(calls.some((c) => c.text.includes('CREATE OR REPLACE VIEW vw_ba_controllo_gestione_daily'))).toBe(true);
 
     // JSONB control plane round-trip
@@ -153,33 +181,63 @@ describe('PostgreSQL DatabaseStore Adapter', () => {
     const loaded = await store.getState<{ environment: string; windowMinutes: number }>('job_config');
     expect(loaded).toEqual({ environment: 'production', windowMinutes: 5 });
 
-    // Parameterized ML feature mart upsert
-    const written = await store.upsertFeatureRows([SAMPLE_FEATURE_ROW], 'v1.0.0');
-    expect(written).toBe(1);
+    // Columnar UNNEST ML feature mart upsert (deduplicating duplicate PKs within a single batch)
+    const duplicateUpdated: MlFeatureRow = { ...SAMPLE_FEATURE_ROW, sample_count: 32 };
+    const secondMachine: MlFeatureRow = { ...SAMPLE_FEATURE_ROW, machine_id: 'GAS-02', sample_count: 28 };
+    const written = await store.upsertFeatureRows(
+      [SAMPLE_FEATURE_ROW, duplicateUpdated, secondMachine],
+      'v1.0.0'
+    );
+    expect(written).toBe(2);
     const upsertCall = calls.find((c) => c.text.includes('INSERT INTO ml_machine_features'));
     expect(upsertCall).toBeDefined();
+    expect(upsertCall?.text.toUpperCase()).toContain('UNNEST(');
+    // Fixed 43 column array parameters regardless of batch size
     expect(upsertCall?.values?.length).toBe(43);
+    // Duplicate key keeps latest row (sample_count=32) alongside GAS-02 (sample_count=28)
+    expect(upsertCall?.values?.[0]).toEqual(['GAS-01', 'GAS-02']);
+    expect(upsertCall?.values?.[7]).toEqual([32, 28]);
     // A gas meter sends no vibration or cycle time: stored as NULL, never as 0.
-    expect(upsertCall?.values?.slice(19, 24)).toEqual([null, null, null, null, null]);
+    expect(upsertCall?.values?.slice(19, 24)).toEqual([
+      [null, null],
+      [null, null],
+      [null, null],
+      [null, null],
+      [null, null],
+    ]);
     expect(calls.some((c) => c.text.includes('ALTER COLUMN vibration_mean DROP NOT NULL'))).toBe(true);
 
-    // Parameterized BA view query (blocks invalid date injection)
+    // Parameterized BA view query (blocks invalid date injection and supports siteId)
     const rows = await store.queryBaKpiDaily({
+      siteId: 'plant-01',
       domain: 'gas-metering',
       fromDate: '2026-11-01',
       toDate: "2026-11-30; DROP TABLE ml_machine_features;--",
     });
     expect(rows).toHaveLength(1);
     expect(rows[0].machine_id).toBe('GAS-01');
+    expect(rows[0].site_id).toBe('plant-01');
     const baCall = calls.find(
       (c) =>
         c.text.trim().startsWith('SELECT') &&
         c.text.includes('FROM vw_ba_controllo_gestione_daily')
     );
-    expect(baCall?.text).toContain('domain = $1');
-    expect(baCall?.text).toContain('dt::DATE >= $2::DATE');
+    expect(baCall?.text).toContain('site_id = $1');
+    expect(baCall?.text).toContain('domain = $2');
+    expect(baCall?.text).toContain('dt::DATE >= $3::DATE');
     // Malformed toDate must be ignored and never interpolated
     expect(baCall?.text).not.toContain('DROP TABLE');
+
+    // Parameterized granular feature window query
+    const featureRows = await store.queryFeatureWindows({
+      siteId: 'plant-01',
+      windowMinutes: 5,
+      anomalousOnly: false,
+      limit: 100,
+    });
+    expect(featureRows).toHaveLength(1);
+    expect(featureRows[0].machine_id).toBe('GAS-01');
+    expect(featureRows[0].vibration_mean).toBeNull();
 
     const health = await store.getHealthStatus();
     expect(health.mode).toBe('postgres');

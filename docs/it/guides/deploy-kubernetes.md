@@ -1,6 +1,6 @@
 ---
 source: guides/deploy-kubernetes.md
-source_hash: e0df628af005
+source_hash: 5c4aea36b2ef
 ---
 # Installazione su Kubernetes
 
@@ -12,7 +12,7 @@ contano e i limiti del chart.
 
 - Kubernetes e Helm 3, con una copia del repository (il chart si installa dalla cartella
   `deploy/helm/plclake`).
-- PostgreSQL 16 raggiungibile dal cluster: un servizio gestito o un operatore come
+- PostgreSQL 18 raggiungibile dal cluster: un servizio gestito o un operatore come
   CloudNativePG. I suoi backup sono a tuo carico.
 - Un ingress controller. I valori di staging e produzione sono scritti per ingress-nginx e
   cert-manager.

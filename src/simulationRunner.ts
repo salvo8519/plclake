@@ -73,6 +73,7 @@ function reservoirAdd(values: number[], value: number, seen: number): void {
 interface WindowBucket {
   key: string;
   machineId: string;
+  siteId: string;
   windowStart: string;
   windowMinutes: number;
   dt: string;
@@ -552,7 +553,21 @@ export interface BusinessAnalyticsKpiFilters {
   domain?: string;
   lineId?: string;
   machineId?: string;
+  siteId?: string;
   /** Add the rows of the latest simulation run (marked is_simulated). */
+  includeSimulated?: boolean;
+}
+
+export interface LiveFeatureWindowFilters {
+  siteId?: string;
+  domain?: string;
+  lineId?: string;
+  machineId?: string;
+  machineType?: string;
+  fromDate?: string;
+  toDate?: string;
+  windowMinutes?: number;
+  anomalousOnly?: boolean;
   includeSimulated?: boolean;
 }
 
@@ -568,12 +583,18 @@ export class SimulationRunManager {
   private alertEngine: AlertEngine | null;
   /** PostgreSQL writes, serialized so that windows are written in order and exactly once. */
   private persistChain: Promise<void> = Promise.resolve();
+  private pendingPersistCount = 0;
   private lastQuarantinePruneMs = 0;
 
   constructor(rootDir?: string, dbStore?: DatabaseStore, alertEngine?: AlertEngine) {
     this.stateFile = rootDir ? path.resolve(rootDir, '.state', 'latest-run.json') : null;
     this.dbStore = dbStore ?? null;
     this.alertEngine = alertEngine ?? null;
+  }
+
+  /** Pending PostgreSQL flush tasks currently queued behind persistChain (used for backpressure). */
+  getPendingPersistCount(): number {
+    return this.pendingPersistCount;
   }
 
   async init(): Promise<void> {
@@ -618,6 +639,7 @@ export class SimulationRunManager {
 
   private schedulePersist(run: InternalRun): void {
     run.lastPersistMs = Date.now();
+    this.pendingPersistCount += 1;
     this.persistChain = this.persistChain
       .then(() => this.persistRun(run))
       .catch((err: unknown) => {
@@ -625,6 +647,9 @@ export class SimulationRunManager {
           runId: run.runId,
           error: err instanceof Error ? err.message : String(err),
         });
+      })
+      .finally(() => {
+        this.pendingPersistCount = Math.max(0, this.pendingPersistCount - 1);
       });
   }
 
@@ -987,6 +1012,7 @@ export class SimulationRunManager {
       const event: RawMachineEvent = {
         event_id: eventId,
         timestamp: normalizedIso,
+        site_id: typeof obj.site_id === 'string' && obj.site_id.trim() ? obj.site_id.trim() : resolveSiteId(),
         machine_id: machineId,
         line_id: typeof obj.line_id === 'string' && obj.line_id ? obj.line_id : 'line-01',
         machine_type: machineType,
@@ -1011,6 +1037,7 @@ export class SimulationRunManager {
       const envelopeLine = JSON.stringify({
         event_id: event.event_id,
         timestamp: event.timestamp,
+        site_id: event.site_id,
         machine_id: event.machine_id,
         line_id: event.line_id,
         machine_type: event.machine_type,
@@ -1027,6 +1054,8 @@ export class SimulationRunManager {
       run.currentSegBytes += Buffer.byteLength(envelopeLine, 'utf8') + 1;
       if (!run.highWatermarkIso || event.timestamp > run.highWatermarkIso) {
         run.highWatermarkIso = event.timestamp;
+      } else if (event.timestamp < run.highWatermarkIso) {
+        run.outOfOrderCount += 1;
       }
       this.accumulateIntoWindow(run, event);
       this.pushRecentLog(run, {
@@ -1069,10 +1098,11 @@ export class SimulationRunManager {
   }
 
   /**
-   * Daily KPIs computed in memory, with the same rules as the view vw_ba_controllo_gestione_daily:
-   * the ingest run (real data), plus the latest simulation run when includeSimulated is set.
+   * Granular 1/5/15-minute feature windows from memory (ingest run plus optional simulation run),
+   * matching the semantics of DatabaseStore.queryFeatureWindows when running without PostgreSQL.
    */
-  getBusinessAnalyticsKpis(filters?: BusinessAnalyticsKpiFilters): BusinessAnalyticsKpiRow[] {
+  getFeatureWindows(filters?: LiveFeatureWindowFilters): MlFeatureRow[] {
+    const defaultSite = resolveSiteId();
     const features: MlFeatureRow[] = [];
     const ingestRun = this.ingestRunId ? this.runs.get(this.ingestRunId) : undefined;
     if (ingestRun) {
@@ -1088,22 +1118,51 @@ export class SimulationRunManager {
         features.push(...this.restoredSnapshot.features.map((f) => ({ ...f, is_simulated: true })));
       }
     }
-    if (features.length === 0) return [];
+    return features
+      .map((row) => ({ ...row, site_id: row.site_id || defaultSite }))
+      .filter((row) => {
+        if (filters?.siteId && row.site_id !== filters.siteId) return false;
+        if (filters?.machineType && row.machine_type.toLowerCase() !== filters.machineType.trim().toLowerCase()) {
+          return false;
+        }
+        if (filters?.domain && row.domain !== filters.domain) return false;
+        if (filters?.lineId && row.line_id !== filters.lineId) return false;
+        if (filters?.machineId && row.machine_id !== filters.machineId) return false;
+        if (filters?.windowMinutes && row.window_minutes !== filters.windowMinutes) return false;
+        if (filters?.anomalousOnly && row.is_anomalous_window !== 1) return false;
+        if (filters?.fromDate && row.dt < filters.fromDate) return false;
+        if (filters?.toDate && row.dt > filters.toDate) return false;
+        return true;
+      })
+      .sort(
+        (a, b) =>
+          b.window_start.localeCompare(a.window_start) ||
+          a.machine_id.localeCompare(b.machine_id) ||
+          a.window_minutes - b.window_minutes
+      );
+  }
 
-    const filteredFeatures = features.filter((row) => {
-      if (filters?.machineType && row.machine_type.toLowerCase() !== filters.machineType.trim().toLowerCase()) {
-        return false;
-      }
-      if (filters?.domain && row.domain !== filters.domain) return false;
-      if (filters?.lineId && row.line_id !== filters.lineId) return false;
-      if (filters?.machineId && row.machine_id !== filters.machineId) return false;
-      return true;
+  /**
+   * Daily KPIs computed in memory, with the same rules as the view vw_ba_controllo_gestione_daily:
+   * the ingest run (real data), plus the latest simulation run when includeSimulated is set.
+   */
+  getBusinessAnalyticsKpis(filters?: BusinessAnalyticsKpiFilters): BusinessAnalyticsKpiRow[] {
+    const defaultSite = resolveSiteId();
+    const filteredFeatures = this.getFeatureWindows({
+      siteId: filters?.siteId,
+      machineType: filters?.machineType,
+      domain: filters?.domain,
+      lineId: filters?.lineId,
+      machineId: filters?.machineId,
+      includeSimulated: filters?.includeSimulated,
     });
+    if (filteredFeatures.length === 0) return [];
 
     const grouped = new Map<
       string,
       {
         dt: string;
+        site_id: string;
         domain: MachineDomain;
         line_id: string;
         machine_id: string;
@@ -1126,11 +1185,13 @@ export class SimulationRunManager {
 
     for (const row of filteredFeatures) {
       const simulated = row.is_simulated === true;
-      const key = `${row.dt}::${row.machine_id}::${row.line_id}::${row.domain}::${row.machine_type}::${simulated}`;
+      const siteId = row.site_id || defaultSite;
+      const key = `${row.dt}::${siteId}::${row.machine_id}::${row.line_id}::${row.domain}::${row.machine_type}::${simulated}`;
       let acc = grouped.get(key);
       if (!acc) {
         acc = {
           dt: row.dt,
+          site_id: siteId,
           domain: row.domain,
           line_id: row.line_id,
           machine_id: row.machine_id,
@@ -1181,6 +1242,7 @@ export class SimulationRunManager {
             : null;
         return {
           dt: item.dt,
+          site_id: item.site_id,
           domain: item.domain,
           line_id: item.line_id,
           machine_id: item.machine_id,
@@ -1445,6 +1507,7 @@ export class SimulationRunManager {
       bucket = {
         key,
         machineId: evt.machine_id,
+        siteId: evt.site_id || resolveSiteId(),
         windowStart: winStart,
         windowMinutes,
         dt,
@@ -1674,7 +1737,7 @@ export class SimulationRunManager {
     }
 
     return {
-      site_id: resolveSiteId(),
+      site_id: bucket.siteId || resolveSiteId(),
       machine_id: bucket.machineId,
       window_start: bucket.windowStart,
       window_minutes: bucket.windowMinutes,
@@ -1835,7 +1898,7 @@ export class SimulationRunManager {
         run.evictedAnomalousWindows + allFeatures.filter((f) => f.is_anomalous_window === 1).length,
       featureRowsCount: run.evictedFeatureRows + allFeatures.length,
       tieringSummary: {
-        hotStoreLabel: 'PostgreSQL 16 (Partitioned dt)',
+        hotStoreLabel: 'PostgreSQL 18 (Partitioned dt)',
         hotRetentionDays: config.hotRetentionDays ?? 90,
         coldStoreLabel:
           config.coldStorageEndpoint === 's3-glacier-compatible'

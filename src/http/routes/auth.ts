@@ -13,11 +13,11 @@ import type { HttpContext } from '../context.ts';
 export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
   const { authAuditManager, connectionManager, resolveActor, requireScope, requireFeature, keyRotateRateLimit, loginRateLimit } = ctx;
 
-  apiRouter.get('/auth/whoami', (req, res) => {
+  apiRouter.get('/auth/whoami', async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
     const credential = extractRequestCredential(req);
     const sessionUser =
-      authAuditManager.resolveSessionToken(credential) ??
+      (await authAuditManager.resolveSessionTokenAsync(credential)) ??
       authAuditManager.resolveOidcProxyHeaders(req.headers);
     const enforcementEnabled = connectionManager.isAuthEnforced();
 
@@ -189,13 +189,17 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
     }
   });
 
-  apiRouter.post('/auth/logout', (req, res) => {
+  apiRouter.post('/auth/logout', async (req, res) => {
     const credential = extractRequestCredential(req);
-    const revoked = authAuditManager.revokeSessionToken(credential);
+    const revoked = await authAuditManager.revokeSessionTokenAsync(credential);
     res.json({ revoked });
   });
 
-  apiRouter.get('/auth/me', (req, res) => {
+  apiRouter.get('/auth/me', async (req, res) => {
+    const credential = extractRequestCredential(req);
+    if (credential.startsWith('sess_') && authAuditManager.isSharedSessionStoreActive()) {
+      await authAuditManager.resolveSessionTokenAsync(credential);
+    }
     const { sessionUser } = resolveActor(req);
     const authEnforced = connectionManager.isAuthEnforced();
     const permissions = sessionUser
@@ -370,6 +374,10 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
   // Short-lived (1h) Sandbox Test API Key for Scalar interactive testing
   apiRouter.post('/tokens/sandbox', loginRateLimit, requireFeature(OPTIONAL_FEATURES.sandboxKeys), async (req, res) => {
     const { requestId, tier } = getRequestContext(req, res);
+    const credential = extractRequestCredential(req);
+    if (credential.startsWith('sess_') && authAuditManager.isSharedSessionStoreActive()) {
+      await authAuditManager.resolveSessionTokenAsync(credential);
+    }
     const resolved = resolveActor(req);
     const { actor } = resolved;
     // Only an interactive console session (or the trusted OIDC proxy) may use the administrator
@@ -415,7 +423,7 @@ export function registerAuthRoutes(apiRouter: Router, ctx: HttpContext): void {
         return;
       }
       // Revoke the throwaway login session immediately; caller gets a bounded 1h pat_live_ sandbox key
-      authAuditManager.revokeSessionToken(loginRes.token);
+      await authAuditManager.revokeSessionTokenAsync(loginRes.token);
       if (loginRes.user.mustChangePassword) {
         sendPasswordChangeRequired(res, tier, requestId);
         return;

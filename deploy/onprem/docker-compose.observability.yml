@@ -28,7 +28,7 @@ x-hardening: &hardening
 services:
   prometheus:
     <<: *hardening
-    image: prom/prometheus:v2.54.1
+    image: prom/prometheus:v3.13.7
     container_name: plclake-prometheus
     restart: unless-stopped
     depends_on:
@@ -51,7 +51,7 @@ services:
   # the app, which creates the tables and views at boot.
   grafana-db-role:
     <<: *hardening
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     container_name: plclake-grafana-db-role
     restart: "no"
     depends_on:
@@ -74,7 +74,7 @@ services:
 
   grafana:
     <<: *hardening
-    image: grafana/grafana:11.2.0
+    image: grafana/grafana:12.4.17
     container_name: plclake-grafana
     restart: unless-stopped
     depends_on:

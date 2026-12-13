@@ -879,6 +879,7 @@ export const HealthResponseSchema = z
 export const BaKpiRowSchema = z
   .object({
     dt: z.string(),
+    site_id: z.string().optional(),
     domain: z.enum(DOMAINS),
     line_id: z.string(),
     machine_id: z.string(),
@@ -908,6 +909,7 @@ export const BaKpiResponseSchema = z
     dataSource: z.enum(['postgres', 'live-snapshot']).optional(),
     datasetVersion: z.string(),
     filters: z.object({
+      siteId: z.string().nullable().optional(),
       machineType: z.string().nullable(),
       domain: z.string().nullable(),
       lineId: z.string().nullable(),
@@ -930,6 +932,7 @@ export const BaKpiResponseSchema = z
 
 /** Query parameters of GET /ba/kpi. Unknown parameters are ignored. */
 export const BaKpiQuerySchema = z.object({
+  siteId: z.string().max(64).optional().openapi({ description: 'Plant site identifier (PLANT_SITE_ID).' }),
   machineType: z.string().max(48).optional().openapi({ description: 'Catalog type id.' }),
   domain: z.enum(DOMAINS).optional(),
   lineId: z.string().max(64).optional().openapi({ description: 'Production line.' }),
@@ -958,6 +961,107 @@ export const BaKpiQuerySchema = z.object({
   fields: z.string().optional().openapi({ description: 'Comma-separated columns to return.' }),
   format: z.enum(['json', 'csv']).optional(),
 });
+
+/** Query parameters of GET /features (granular 1/5/15-min feature windows). */
+export const FeaturesQuerySchema = z.object({
+  siteId: z.string().max(64).optional().openapi({ description: 'Plant site identifier (PLANT_SITE_ID).' }),
+  machineType: z.string().max(48).optional().openapi({ description: 'Catalog type id.' }),
+  domain: z.enum(DOMAINS).optional(),
+  lineId: z.string().max(64).optional().openapi({ description: 'Production line.' }),
+  machineId: z.string().max(64).optional().openapi({ description: 'Machine identifier.' }),
+  fromDate: z.string().optional().openapi({ description: 'First UTC day, YYYY-MM-DD.' }),
+  toDate: z.string().optional().openapi({ description: 'Last UTC day, YYYY-MM-DD.' }),
+  windowMinutes: z.coerce.number().int().refine((v) => v === 1 || v === 5 || v === 15, {
+    message: 'windowMinutes must be 1, 5, or 15',
+  }).optional(),
+  anomalousOnly: z.enum(['true', 'false']).optional(),
+  source: z.enum(['auto', 'postgres', 'live']).optional(),
+  includeSimulated: z.enum(['true', 'false']).optional(),
+  limit: z.coerce.number().int().min(1).max(5000).optional(),
+  offset: z.coerce.number().int().min(0).optional(),
+  fields: z.string().optional().openapi({ description: 'Comma-separated columns to return.' }),
+  format: z.enum(['json', 'csv', 'ndjson']).optional(),
+});
+
+export const FeaturesResponseSchema = z
+  .object({
+    generatedAt: z.string(),
+    dataSource: z.enum(['postgres', 'live-snapshot']),
+    datasetVersion: z.string(),
+    filters: z.object({
+      siteId: z.string().nullable(),
+      machineType: z.string().nullable(),
+      domain: z.string().nullable(),
+      lineId: z.string().nullable(),
+      machineId: z.string().nullable(),
+      fromDate: z.string().nullable(),
+      toDate: z.string().nullable(),
+      windowMinutes: z.number().int().nullable(),
+      anomalousOnly: z.boolean(),
+      fields: z.array(z.string()).nullable(),
+      includeSimulated: z.boolean(),
+    }),
+    pagination: z.object({
+      limit: z.number().int(),
+      offset: z.number().int(),
+      hasMore: z.boolean(),
+      nextOffset: z.number().int().nullable(),
+    }),
+    rowCount: z.number().int(),
+    rows: z.array(z.record(z.string(), z.unknown())),
+  })
+  .openapi('FeatureWindowsResponse');
+
+export const ColdDatasetsQuerySchema = z.object({
+  siteId: z.string().max(64).optional(),
+  source: z.enum(['all', 'garage-s3', 'local-archive']).optional(),
+  format: z.enum(['parquet', 'ndjson', 'csv', 'json']).optional(),
+});
+
+export const ColdDatasetSnapshotRequestSchema = z.object({
+  format: z.enum(['ndjson', 'csv']).optional(),
+  siteId: z.string().max(64).optional(),
+  domain: z.enum(DOMAINS).optional(),
+  lineId: z.string().max(64).optional(),
+  machineId: z.string().max(64).optional(),
+  fromDate: z.string().optional(),
+  toDate: z.string().optional(),
+  includeSimulated: z.boolean().optional(),
+  source: z.enum(['auto', 'postgres', 'live']).optional(),
+  label: z.string().max(32).optional(),
+});
+
+export const ColdDatasetDescriptorSchema = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    source: z.enum(['garage-s3', 'local-archive']),
+    format: z.enum(['parquet', 'ndjson', 'csv', 'json']),
+    siteId: z.string(),
+    sizeBytes: z.number().int(),
+    rowCount: z.number().int().nullable(),
+    fromDate: z.string().nullable(),
+    toDate: z.string().nullable(),
+    createdAt: z.string(),
+    datasetVersion: z.string().nullable(),
+    objectKey: z.string().optional(),
+    downloadPath: z.string(),
+  })
+  .openapi('ColdDatasetDescriptor');
+
+export const ColdDatasetsResponseSchema = z
+  .object({
+    generatedAt: z.string(),
+    storage: z.object({
+      s3Configured: z.boolean(),
+      s3Status: z.enum(['connected', 'unreachable', 'not-configured']),
+      s3Bucket: z.string().nullable(),
+      localArchiveEnabled: z.boolean(),
+    }),
+    count: z.number().int(),
+    datasets: z.array(ColdDatasetDescriptorSchema),
+  })
+  .openapi('ColdDatasetsResponse');
 
 export function resolveValidationTier(
   headerVal: string | undefined,
@@ -1254,6 +1358,7 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
       400: { description: 'Validation error', content: { 'application/json': { schema: ApiErrorSchema } } },
       401: { description: 'Missing or invalid Edge Gateway token', content: { 'application/json': { schema: ApiErrorSchema } } },
       413: { description: 'Batch exceeds 5,000 events per call', content: { 'application/json': { schema: ApiErrorSchema } } },
+      503: { description: 'Ingestion write queue saturated; retry after Retry-After seconds', content: { 'application/json': { schema: ApiErrorSchema } } },
     },
   });
 
@@ -1638,6 +1743,107 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
       400: { description: 'Invalid query parameter (for example limit above 5000)', content: { 'application/json': { schema: ApiErrorSchema } } },
       401: { description: 'Unauthorized', content: { 'application/json': { schema: ApiErrorSchema } } },
       503: { description: 'PostgreSQL is configured but the KPI query failed', content: { 'application/json': { schema: ApiErrorSchema } } },
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/features',
+    tags: ['Business Analytics (Grafana & Power BI)'],
+    summary: 'Query granular 1/5/15-minute feature windows in JSON, CSV, or NDJSON (scope: read)',
+    description:
+      'Hot-tier granular feature windows from PostgreSQL (`ml_machine_features`) or live snapshot, supporting `siteId`, `domain`, `lineId`, `machineId`, `windowMinutes`, `anomalousOnly`, date range, pagination (`limit`, `offset`), field projection (`fields`), and `format=json|csv|ndjson`.',
+    security: allAuthSecurity,
+    request: {
+      query: FeaturesQuerySchema,
+    },
+    responses: {
+      200: {
+        description: 'Granular feature windows in JSON, formula-safe CSV, or NDJSON',
+        content: {
+          'application/json': { schema: FeaturesResponseSchema },
+          'text/csv': { schema: z.string() },
+          'application/x-ndjson': { schema: z.string() },
+        },
+      },
+      400: { description: 'Invalid query parameter', content: { 'application/json': { schema: ApiErrorSchema } } },
+      401: { description: 'Unauthorized', content: { 'application/json': { schema: ApiErrorSchema } } },
+      503: { description: 'PostgreSQL is configured but the query failed', content: { 'application/json': { schema: ApiErrorSchema } } },
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/datasets',
+    tags: ['Business Analytics (Grafana & Power BI)'],
+    summary: 'List cold-tier Parquet and archived datasets from Garage S3 and local archive (scope: read)',
+    description:
+      'Unified cold-tier dataset catalog. Lists Parquet/NDJSON/CSV artifacts stored in Garage S3 when `S3_COLD_*` variables are configured, alongside local cold-archive snapshots.',
+    security: allAuthSecurity,
+    request: {
+      query: ColdDatasetsQuerySchema,
+    },
+    responses: {
+      200: {
+        description: 'Cold dataset catalog and storage status',
+        content: { 'application/json': { schema: ColdDatasetsResponseSchema } },
+      },
+      400: { description: 'Invalid query parameter', content: { 'application/json': { schema: ApiErrorSchema } } },
+      401: { description: 'Unauthorized', content: { 'application/json': { schema: ApiErrorSchema } } },
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/datasets/snapshot',
+    tags: ['Business Analytics (Grafana & Power BI)'],
+    summary: 'Create a local cold-archive dataset snapshot from current feature windows (scope: admin)',
+    description:
+      'Materializes filtered feature windows into a versioned NDJSON or formula-safe CSV file in the confined local cold archive so BI tools and analysts can download reproducible snapshots even without Garage S3.',
+    security: allAuthSecurity,
+    request: {
+      body: {
+        required: false,
+        content: {
+          'application/json': { schema: ColdDatasetSnapshotRequestSchema },
+        },
+      },
+    },
+    responses: {
+      201: {
+        description: 'Cold archive snapshot created',
+        content: { 'application/json': { schema: z.object({ dataset: ColdDatasetDescriptorSchema }) } },
+      },
+      400: { description: 'Invalid snapshot request', content: { 'application/json': { schema: ApiErrorSchema } } },
+      401: { description: 'Unauthorized', content: { 'application/json': { schema: ApiErrorSchema } } },
+      409: { description: 'No feature windows match the requested filters', content: { 'application/json': { schema: ApiErrorSchema } } },
+      503: { description: 'PostgreSQL is configured but unavailable', content: { 'application/json': { schema: ApiErrorSchema } } },
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/datasets/{id}/download',
+    tags: ['Business Analytics (Grafana & Power BI)'],
+    summary: 'Download a cold-tier Parquet, NDJSON, or CSV dataset artifact (scope: read)',
+    description:
+      'Streams a dataset artifact from Garage S3 or the confined local cold archive and records the download in the audit log.',
+    security: allAuthSecurity,
+    request: {
+      params: z.object({ id: z.string() }),
+    },
+    responses: {
+      200: {
+        description: 'Binary or text dataset file download',
+        content: {
+          'application/vnd.apache.parquet': { schema: z.string() },
+          'application/x-ndjson': { schema: z.string() },
+          'text/csv': { schema: z.string() },
+        },
+      },
+      401: { description: 'Unauthorized', content: { 'application/json': { schema: ApiErrorSchema } } },
+      404: { description: 'Dataset not found', content: { 'application/json': { schema: ApiErrorSchema } } },
+      502: { description: 'Cold object storage unavailable', content: { 'application/json': { schema: ApiErrorSchema } } },
     },
   });
 

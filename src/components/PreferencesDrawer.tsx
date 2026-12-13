@@ -41,9 +41,9 @@ export function PreferencesDrawer({
 }: PreferencesDrawerProps) {
   const { t } = useTranslation('common');
 
-  const roleAlreadyInName =
-    currentUser != null &&
-    currentUser.fullName.toLowerCase().includes(currentUser.role.toLowerCase());
+  const roleAlreadyInName = Boolean(
+    currentUser?.fullName.toLowerCase().includes(currentUser.role.toLowerCase())
+  );
 
   return (
     <SlideOverDrawer

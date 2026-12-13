@@ -4,6 +4,7 @@ import express from 'express';
 import { AlertEngine } from './src/alertEngine.ts';
 import { AuthAuditManager } from './src/authAudit.ts';
 import { ConnectionManager } from './src/connectionManager.ts';
+import { EmbeddedIngestionAdapter, type IngestionPort } from './src/dataPlane/ingestionPort.ts';
 import { DatabaseStore } from './src/db.ts';
 import { resolveSecurityPolicy } from './src/config/securityPolicy.ts';
 import { createHttpLoggerMiddleware, logger, resolveSiteId } from './src/logger.ts';
@@ -11,6 +12,8 @@ import { PlcCatalogManager } from './src/machineCatalog.ts';
 import { metricsRegistry } from './src/observability.ts';
 import { createRateLimiter, securityHeadersMiddleware } from './src/security.ts';
 import { SimulationRunManager } from './src/simulationRunner.ts';
+import { ColdDatasetStore } from './src/stores/coldDatasetStore.ts';
+import { createRateLimitStore } from './src/stores/sharedStores.ts';
 import { flushPendingWrites } from './src/utils/persistence.ts';
 import { createJsonErrorHandler, forwardAsyncErrors } from './src/utils/asyncRouter.ts';
 import { JobConfigStore } from './src/http/jobConfigStore.ts';
@@ -42,6 +45,8 @@ const DEFAULT_ROOT_DIR = process.cwd();
 export interface CreateAppOptions {
   rootDir?: string;
   dbStore?: DatabaseStore;
+  ingestionPort?: IngestionPort;
+  coldDatasetStore?: ColdDatasetStore;
   mountFrontend?: boolean;
 }
 
@@ -66,6 +71,8 @@ export async function createApp(options: CreateAppOptions = {}) {
   const authAuditManager = new AuthAuditManager(rootDir, dbStore, securityPolicy);
   const alertEngine = new AlertEngine(rootDir, dbStore);
   const runManager = new SimulationRunManager(rootDir, dbStore, alertEngine);
+  const ingestionPort = options.ingestionPort ?? new EmbeddedIngestionAdapter(runManager);
+  const coldDatasetStore = options.coldDatasetStore ?? new ColdDatasetStore({ rootDir });
   const connectionManager = new ConnectionManager(rootDir, dbStore);
   const plcCatalogManager = new PlcCatalogManager(rootDir, dbStore);
   const jobConfig = new JobConfigStore(rootDir, dbStore);
@@ -76,6 +83,7 @@ export async function createApp(options: CreateAppOptions = {}) {
   await jobConfig.load();
   await connectionManager.init();
   await runManager.init();
+  await coldDatasetStore.init();
 
   let isShuttingDown = false;
   const markShuttingDown = () => {
@@ -94,11 +102,12 @@ export async function createApp(options: CreateAppOptions = {}) {
     })
   );
 
-  const probeRateLimit = createRateLimiter({ windowMs: 60_000, maxRequests: 30, keyPrefix: 'probe' });
-  const keyRotateRateLimit = createRateLimiter({ windowMs: 60_000, maxRequests: 10, keyPrefix: 'key-rotate' });
-  const ingestRateLimit = createRateLimiter({ windowMs: 60_000, maxRequests: 300, keyPrefix: 'ingest' });
-  const runCreateRateLimit = createRateLimiter({ windowMs: 60_000, maxRequests: 30, keyPrefix: 'run-create' });
-  const loginRateLimit = createRateLimiter({ windowMs: 60_000, maxRequests: 20, keyPrefix: 'login' });
+  const rateLimitStore = createRateLimitStore(dbStore);
+  const probeRateLimit = createRateLimiter({ windowMs: 60_000, maxRequests: 30, keyPrefix: 'probe', store: rateLimitStore });
+  const keyRotateRateLimit = createRateLimiter({ windowMs: 60_000, maxRequests: 10, keyPrefix: 'key-rotate', store: rateLimitStore });
+  const ingestRateLimit = createRateLimiter({ windowMs: 60_000, maxRequests: 300, keyPrefix: 'ingest', store: rateLimitStore });
+  const runCreateRateLimit = createRateLimiter({ windowMs: 60_000, maxRequests: 30, keyPrefix: 'run-create', store: rateLimitStore });
+  const loginRateLimit = createRateLimiter({ windowMs: 60_000, maxRequests: 20, keyPrefix: 'login', store: rateLimitStore });
 
   const { resolveActor, requireScope, requireFeature } = createAuthGuards({ authAuditManager, connectionManager });
 
@@ -107,6 +116,8 @@ export async function createApp(options: CreateAppOptions = {}) {
     authAuditManager,
     alertEngine,
     runManager,
+    ingestionPort,
+    coldDatasetStore,
     connectionManager,
     plcCatalogManager,
     jobConfig,
@@ -194,6 +205,8 @@ export async function createApp(options: CreateAppOptions = {}) {
     authAuditManager,
     alertEngine,
     runManager,
+    ingestionPort,
+    coldDatasetStore,
     connectionManager,
     plcCatalogManager,
     markShuttingDown,

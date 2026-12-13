@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { DatabaseStore } from './db.ts';
+import { createSessionStore, type SessionStore } from './stores/sharedStores.ts';
 import {
   decryptSecret,
   encryptSecret,
@@ -356,7 +357,7 @@ export class AuthAuditManager {
     viewer: clonePolicy(DEFAULT_ROLE_PERMISSIONS.viewer),
   };
   private rolePermissionsUpdatedAt = new Date().toISOString();
-  private sessions = new Map<string, ActiveSession>();
+  private sessionStore: SessionStore;
   private readonly inFlight = new Set<Promise<unknown>>();
   private readonly secretEventBus = new SecretManagementEventBus();
 
@@ -375,9 +376,18 @@ export class AuthAuditManager {
     this.rolePermissionsFile = path.resolve(rootDir, '.state', 'role-permissions.json');
     this.apiTokensFile = path.resolve(rootDir, '.state', 'api-tokens.json');
     this.dbStore = dbStore ?? null;
+    this.sessionStore = createSessionStore(this.dbStore);
 
     // Automated SecretManagement -> AuditLogSystem subscriber for all token lifecycle events
     registerAuditLogTokenSubscriber(this.secretEventBus, this);
+  }
+
+  getSessionStoreMode(): 'memory' | 'postgres' {
+    return this.sessionStore.mode;
+  }
+
+  isSharedSessionStoreActive(): boolean {
+    return this.sessionStore.mode === 'postgres';
   }
 
   getSecretEventBus(): SecretManagementEventBus {
@@ -404,6 +414,8 @@ export class AuthAuditManager {
     await this.maintainAuditLog();
     await this.loadRolePermissions();
     await this.loadApiTokens();
+    this.sessionStore = createSessionStore(this.dbStore);
+    await this.sessionStore.hydrate(Date.now(), this.sessionIdleMs());
 
     if (this.users.length === 0 && options.seedIfEmpty !== false) {
       await this.seedBuiltInUsers();
@@ -884,7 +896,7 @@ export class AuthAuditManager {
       target.active = patch.active;
       if (!target.active) {
         // Revoke active sessions and managed API keys for disabled user
-        this.revokeSessionsForUser(target.id);
+        await this.sessionStore.deleteByUserAsync(target.id);
         const revokedAt = new Date().toISOString();
         const revokedBy = context?.actor || 'system:user-disabled';
         for (const tok of this.apiTokens) {
@@ -912,7 +924,7 @@ export class AuthAuditManager {
       target.mustChangePassword = context?.actor !== target.email;
       target.passwordResetAt = target.mustChangePassword ? new Date().toISOString() : undefined;
       // A password change invalidates every existing session of that account.
-      this.revokeSessionsForUser(target.id);
+      await this.sessionStore.deleteByUserAsync(target.id);
     }
     await this.persistUsers();
 
@@ -1044,7 +1056,7 @@ export class AuthAuditManager {
     const token = `sess_${crypto.randomBytes(24).toString('hex')}`;
     const tokenHash = sha256(token);
     const expiresAtMs = Date.now() + this.policy.sessionTtlHours * 60 * 60 * 1000;
-    this.sessions.set(tokenHash, { tokenHash, userId: user.id, expiresAtMs, lastSeenMs: Date.now() });
+    await this.sessionStore.set({ tokenHash, userId: user.id, expiresAtMs, lastSeenMs: Date.now() });
 
     user.lastLoginAt = new Date().toISOString();
     try {
@@ -1062,21 +1074,14 @@ export class AuthAuditManager {
   }
 
   private revokeSessionsForUser(userId: string, keepTokenHash?: string): number {
-    let revoked = 0;
-    for (const [key, sess] of this.sessions.entries()) {
-      if (sess.userId === userId && key !== keepTokenHash) {
-        this.sessions.delete(key);
-        revoked += 1;
-      }
-    }
-    return revoked;
+    return this.sessionStore.deleteByUser(userId, keepTokenHash);
   }
 
   /** Active console sessions of one user (expired ones are not counted). */
   countActiveSessions(userId: string, nowMs = Date.now()): number {
     let count = 0;
-    for (const sess of this.sessions.values()) {
-      if (sess.userId === userId && nowMs <= sess.expiresAtMs && !this.isSessionIdle(sess, nowMs)) count += 1;
+    for (const sess of this.sessionStore.listByUser(userId)) {
+      if (nowMs <= sess.expiresAtMs && !this.isSessionIdle(sess, nowMs)) count += 1;
     }
     return count;
   }
@@ -1092,7 +1097,7 @@ export class AuthAuditManager {
   ): Promise<{ user: UserAccountPublic; ended: number } | null> {
     const target = this.users.find((u) => u.id === userId);
     if (!target) return null;
-    const ended = this.revokeSessionsForUser(target.id);
+    const ended = await this.sessionStore.deleteByUserAsync(target.id);
     await this.recordAudit({
       actor: context.actor,
       actorRole: context.actorRole,
@@ -1136,7 +1141,7 @@ export class AuthAuditManager {
   > {
     if (!sessionToken.startsWith('sess_')) return { status: 'invalid_session' };
     const tokenHash = sha256(sessionToken);
-    const session = this.resolveSessionToken(sessionToken);
+    const session = await this.resolveSessionTokenAsync(sessionToken);
     const target = session ? this.users.find((u) => u.id === session.id && u.active) : undefined;
     if (!target) return { status: 'invalid_session' };
     // Guessing the current password from a stolen session costs the same as guessing it at login.
@@ -1175,7 +1180,7 @@ export class AuthAuditManager {
     target.passwordHash = await hashPasswordScrypt(newPassword, salt);
     target.mustChangePassword = false;
     target.passwordResetAt = undefined;
-    const ended = this.revokeSessionsForUser(target.id, tokenHash);
+    const ended = await this.sessionStore.deleteByUserAsync(target.id, tokenHash);
     await this.persistUsers();
     await this.recordAudit({
       actor: target.email,
@@ -1189,42 +1194,46 @@ export class AuthAuditManager {
     return { status: 'ok' };
   }
 
+  private sessionIdleMs(): number {
+    return this.policy.sessionIdleMinutes > 0 ? this.policy.sessionIdleMinutes * 60_000 : 0;
+  }
+
   /**
    * A session nobody has used for AUTH_SESSION_IDLE_MINUTES ends on the server too (a closed
    * browser, a token copied elsewhere and left unused). The console signs out on its own after
    * the same time without input, even while it keeps polling.
    */
   private isSessionIdle(sess: ActiveSession, nowMs: number): boolean {
-    const idleMinutes = this.policy.sessionIdleMinutes;
-    return idleMinutes > 0 && nowMs - sess.lastSeenMs > idleMinutes * 60_000;
+    const idleMs = this.sessionIdleMs();
+    return idleMs > 0 && nowMs - sess.lastSeenMs > idleMs;
   }
 
-  /** Drops expired and idle sessions so the in-memory map stays bounded by active sessions only. */
+  /** Drops expired and idle sessions so the session store stays bounded by active sessions only. */
   private pruneExpiredSessions(nowMs = Date.now()): void {
-    for (const [key, sess] of this.sessions.entries()) {
-      if (nowMs > sess.expiresAtMs || this.isSessionIdle(sess, nowMs)) this.sessions.delete(key);
-    }
+    this.sessionStore.prune(nowMs, this.sessionIdleMs());
   }
 
   revokeSessionToken(token: string): boolean {
     if (!token.startsWith('sess_')) return false;
-    return this.sessions.delete(sha256(token));
+    return this.sessionStore.delete(sha256(token));
   }
 
-  resolveSessionToken(token: string): SessionUserInfo | null {
-    if (!token?.startsWith('sess_')) return null;
-    const tokenHash = sha256(token);
-    const sess = this.sessions.get(tokenHash);
+  async revokeSessionTokenAsync(token: string): Promise<boolean> {
+    if (!token.startsWith('sess_')) return false;
+    return this.sessionStore.deleteAsync(sha256(token));
+  }
+
+  private resolveSessionRecord(tokenHash: string, sess: ActiveSession | null): SessionUserInfo | null {
     if (!sess) return null;
     const nowMs = Date.now();
     if (nowMs > sess.expiresAtMs || this.isSessionIdle(sess, nowMs)) {
-      this.sessions.delete(tokenHash);
+      this.sessionStore.delete(tokenHash);
       return null;
     }
-    sess.lastSeenMs = nowMs;
+    this.sessionStore.touch(tokenHash, nowMs);
     const user = this.users.find((u) => u.id === sess.userId && u.active);
     if (!user) {
-      this.sessions.delete(tokenHash);
+      this.sessionStore.delete(tokenHash);
       return null;
     }
     return {
@@ -1235,6 +1244,20 @@ export class AuthAuditManager {
       authSource: 'session',
       mustChangePassword: user.mustChangePassword === true,
     };
+  }
+
+  resolveSessionToken(token: string): SessionUserInfo | null {
+    if (!token?.startsWith('sess_')) return null;
+    const tokenHash = sha256(token);
+    return this.resolveSessionRecord(tokenHash, this.sessionStore.get(tokenHash));
+  }
+
+  /** Multi-replica authoritative session lookup (queries PostgreSQL auth_sessions when active). */
+  async resolveSessionTokenAsync(token: string): Promise<SessionUserInfo | null> {
+    if (!token?.startsWith('sess_')) return null;
+    const tokenHash = sha256(token);
+    const sess = await this.sessionStore.getAsync(tokenHash);
+    return this.resolveSessionRecord(tokenHash, sess);
   }
 
   resolveOidcProxyHeaders(headers: Record<string, string | string[] | undefined>): SessionUserInfo | null {

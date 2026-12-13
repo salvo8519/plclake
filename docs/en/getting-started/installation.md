@@ -10,7 +10,7 @@ PLCLake has two parts that run in different places.
 | Part | Where it runs | Delivered as |
 | --- | --- | --- |
 | Platform: console, API, ingestion, alerts | One server in the plant or data centre | Container image `ghcr.io/salvo8519/plclake:<version>` (the evaluation stack builds it locally) |
-| PostgreSQL 16 | Same server (Compose stacks) or an external database (Kubernetes) | `postgres:16-alpine` image, or your own PostgreSQL |
+| PostgreSQL 18 | Same server (Compose stacks) or an external database (Kubernetes) | `postgres:18-alpine` image, or your own PostgreSQL |
 | Edge gateway | A PC or IPC on the plant network that can reach the PLCs and the platform | Built from `project_repo/machine-logs-ml-pipeline/src` (no published image) |
 | Prometheus and Grafana (optional) | Same server | Public images, started by the Compose files |
 
@@ -23,7 +23,7 @@ gateway, which opens all connections itself. See [Edge gateway](../guides/edge-g
 | --- | --- |
 | Server operating system | Linux with Docker Engine and Docker Compose v2 (Compose stacks), or a Kubernetes cluster with Helm 3 |
 | Internet access | The evaluation stack builds the image and needs the npm registry and Docker Hub. The on-premise stack only pulls images, and can be installed offline from an image archive |
-| Database | PostgreSQL 16, included in the Compose stacks; provided by you on Kubernetes |
+| Database | PostgreSQL 18, included in the Compose stacks; provided by you on Kubernetes |
 | Edge gateway host | Linux with Docker, network routes to the PLC ports (502, 4840, 1883 or 8883, HTTP or HTTPS) and an outbound route to the platform |
 | Browser | A current browser for the console and Grafana |
 

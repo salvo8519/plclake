@@ -8,10 +8,9 @@ current behaviour is described in the rest of the documentation and its history 
 
 | Issue | Outcome | Why it matters |
 | --- | --- | --- |
-| [#4](https://github.com/salvo8519/plclake/issues/4) | Sessions and rate limits move to a shared store, so the platform can run as several replicas | Today sessions and rate-limit counters live in the memory of one process: a restart signs everyone out, and the Helm chart runs a single replica ([ADR 0007](adr/0007-single-replica-in-memory-sessions.md)). With a shared store, Kubernetes deployments can scale out and survive the loss of a pod without signing users out. |
+| [#4](https://github.com/salvo8519/plclake/issues/4) | Multi-replica Helm rollout on top of shared PostgreSQL stores | Shared PostgreSQL stores for sessions (`auth_sessions`) and rate limits (`rate_limit_buckets`) are implemented behind `SessionStore` and `RateLimitStore` ([ADR 0008](adr/0008-core-extension-seams-shared-stores-and-hot-cold-api.md)), with in-memory fallback when PostgreSQL is not configured. Removing the single-replica guard in the Helm chart remains tracked here for deployments running without a `ReadWriteOnce` local state volume. |
 
-The proposal in the issue is a small storage interface for sessions and rate limits, with the
-current in-memory implementation as the default and a shared implementation for production.
+Sessions and rate limits already use PostgreSQL automatically whenever `DATABASE_URL` is set.
 
 ## How items get here
 

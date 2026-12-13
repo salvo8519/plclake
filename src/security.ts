@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import { isProductionRuntime } from './config/runtimeEnv.ts';
+import { InMemoryRateLimitStore, type RateLimitStore } from './stores/sharedStores.ts';
 import { withName } from './utils/asyncRouter.ts';
 import type { NextFunction, Request, Response } from 'express';
 
@@ -483,43 +484,28 @@ export function securityHeadersMiddleware(req: Request, res: Response, next: Nex
   next();
 }
 
-interface RateBucket {
-  count: number;
-  resetAtMs: number;
-}
-
 /**
- * Lightweight sliding-window in-memory rate limiter for high-cost / sensitive API routes.
+ * Fixed-window rate limiter for high-cost / sensitive API routes.
+ * Uses an in-memory store by default, or a shared PostgreSQL RateLimitStore across replicas.
  */
 export function createRateLimiter(options: {
   windowMs: number;
   maxRequests: number;
   keyPrefix: string;
+  store?: RateLimitStore;
 }) {
-  const buckets = new Map<string, RateBucket>();
+  const store = options.store ?? new InMemoryRateLimitStore();
 
-  const limiter = (req: Request, res: Response, next: NextFunction): void => {
-    const now = Date.now();
-    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
-    const key = `${options.keyPrefix}:${clientIp}`;
-    let bucket = buckets.get(key);
-    if (!bucket || now >= bucket.resetAtMs) {
-      bucket = { count: 0, resetAtMs: now + options.windowMs };
-      buckets.set(key, bucket);
-    }
-
-    bucket.count += 1;
+  const applyBucket = (
+    bucket: { count: number; resetAtMs: number },
+    now: number,
+    res: Response,
+    next: NextFunction
+  ): void => {
     const remaining = Math.max(0, options.maxRequests - bucket.count);
     res.setHeader('X-RateLimit-Limit', String(options.maxRequests));
     res.setHeader('X-RateLimit-Remaining', String(remaining));
     res.setHeader('X-RateLimit-Reset', String(Math.ceil(bucket.resetAtMs / 1000)));
-
-    // Periodic lazy eviction to keep memory bounded
-    if (buckets.size > 1000) {
-      for (const [k, b] of buckets.entries()) {
-        if (now >= b.resetAtMs) buckets.delete(k);
-      }
-    }
 
     if (bucket.count > options.maxRequests) {
       const retryAfterSec = Math.max(1, Math.ceil((bucket.resetAtMs - now) / 1000));
@@ -532,6 +518,20 @@ export function createRateLimiter(options: {
     }
 
     next();
+  };
+
+  const limiter = (req: Request, res: Response, next: NextFunction): void => {
+    const now = Date.now();
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const key = `${options.keyPrefix}:${clientIp}`;
+    const result = store.consume(key, options.windowMs, now);
+    if (result instanceof Promise) {
+      result
+        .then((bucket) => applyBucket(bucket, now, res, next))
+        .catch(next);
+      return;
+    }
+    applyBucket(result, now, res, next);
   };
   return withName(limiter, `rateLimit(${options.keyPrefix})`);
 }

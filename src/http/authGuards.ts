@@ -129,7 +129,7 @@ export function createAuthGuards({ authAuditManager, connectionManager }: AuthGu
     const satisfies = (granted: readonly string[]) =>
       granted.includes('admin') || accepted.some((s) => granted.includes(s));
 
-    return withName((req: Request, res: Response, next: express.NextFunction) => {
+    return withName(async (req: Request, res: Response, next: express.NextFunction) => {
       const { requestId, tier } = getRequestContext(req, res);
       const credential = extractRequestCredential(req);
       const deny = (status: 401 | 403, error: string) => {
@@ -138,7 +138,9 @@ export function createAuthGuards({ authAuditManager, connectionManager }: AuthGu
 
       // 1. Human session token (sess_...) or trusted OIDC proxy headers
       const sessionUser =
-        authAuditManager.resolveSessionToken(credential) ??
+        (credential.startsWith('sess_') && authAuditManager.isSharedSessionStoreActive()
+          ? await authAuditManager.resolveSessionTokenAsync(credential)
+          : authAuditManager.resolveSessionToken(credential)) ??
         authAuditManager.resolveOidcProxyHeaders(req.headers);
       if (sessionUser) {
         if (sessionUser.mustChangePassword) {

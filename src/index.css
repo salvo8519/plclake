@@ -267,23 +267,6 @@ tr.erp-row-disabled:hover {
   color: #64748b;
 }
 
-/* Dark-mode crisp left accent bars on highlighted rows (immune to border-collapse quirks) */
-.dark tr.erp-row-warn > td:first-child {
-  box-shadow: inset 3px 0 0 var(--color-table-row-warn-accent);
-}
-
-.dark tr.erp-row-danger > td:first-child {
-  box-shadow: inset 3px 0 0 var(--color-table-row-danger-accent);
-}
-
-.dark tr.erp-row-selected > td:first-child {
-  box-shadow: inset 3px 0 0 var(--color-table-row-selected-accent);
-}
-
-.dark tr.erp-row-disabled > td:first-child {
-  box-shadow: inset 3px 0 0 #476482;
-}
-
 .erp-table-cue {
   color: var(--color-table-link);
 }
@@ -361,60 +344,7 @@ tr.erp-row-disabled:hover {
   border-color: rgba(148, 163, 184, 0.3);
 }
 
-/* Dark-Mode Global Table Legibility & Subtle Zebra Striping */
-.dark .plclake-console table thead th,
-.dark [role="dialog"] table thead th {
-  background-color: var(--color-table-head);
-  color: var(--color-table-head-ink);
-  border-color: var(--color-hairline-strong);
-}
-
-.dark .plclake-console table tbody tr:nth-child(odd):not(.erp-row-warn):not(.erp-row-danger):not(.erp-row-selected):not(.erp-row-disabled),
-.dark [role="dialog"] table tbody tr:nth-child(odd):not(.erp-row-warn):not(.erp-row-danger):not(.erp-row-selected):not(.erp-row-disabled) {
-  background-color: var(--color-table-row);
-}
-
-.dark .plclake-console table tbody tr:nth-child(even):not(.erp-row-warn):not(.erp-row-danger):not(.erp-row-selected):not(.erp-row-disabled),
-.dark [role="dialog"] table tbody tr:nth-child(even):not(.erp-row-warn):not(.erp-row-danger):not(.erp-row-selected):not(.erp-row-disabled) {
-  background-color: var(--color-table-row-alt);
-}
-
-.dark .plclake-console table tbody tr:not(.erp-row-warn):not(.erp-row-danger):not(.erp-row-selected):hover,
-.dark [role="dialog"] table tbody tr:not(.erp-row-warn):not(.erp-row-danger):not(.erp-row-selected):hover {
-  background-color: var(--color-table-row-hover);
-}
-
-.dark .plclake-console table tbody td,
-.dark [role="dialog"] table tbody td {
-  color: #e2ecf6;
-}
-
-.dark .plclake-console table tbody .text-slate-900,
-.dark .plclake-console table tbody .text-slate-800,
-.dark [role="dialog"] table tbody .text-slate-900,
-.dark [role="dialog"] table tbody .text-slate-800 {
-  color: #f8fafc;
-}
-
-.dark .plclake-console table tbody .text-slate-700,
-.dark .plclake-console table tbody .text-slate-600,
-.dark [role="dialog"] table tbody .text-slate-700,
-.dark [role="dialog"] table tbody .text-slate-600 {
-  color: #cbd5e1;
-}
-
-.dark .plclake-console table tbody .text-slate-500,
-.dark .plclake-console table tbody .text-slate-400,
-.dark [role="dialog"] table tbody .text-slate-500,
-.dark [role="dialog"] table tbody .text-slate-400 {
-  color: #9fb5cc;
-}
-
-.dark .plclake-console table tbody .text-brand,
-.dark [role="dialog"] table tbody .text-brand {
-  color: var(--color-table-link);
-}
-
+/* Dark-Mode Global Console Surface & Text Overrides (placed before higher-specificity table rules) */
 .dark .plclake-console .bg-white,
 .dark [role="dialog"] .bg-white,
 .dark [role="menu"].bg-white,
@@ -505,6 +435,77 @@ tr.erp-row-disabled:hover {
 .dark [role="dialog"] .text-slate-400,
 .dark [role="menu"] .text-slate-400 {
   color: #829ab3;
+}
+
+/* Dark-Mode Global Table Legibility & Subtle Zebra Striping */
+.dark .plclake-console table thead th,
+.dark [role="dialog"] table thead th {
+  background-color: var(--color-table-head);
+  color: var(--color-table-head-ink);
+  border-color: var(--color-hairline-strong);
+}
+
+.dark .plclake-console table tbody tr:nth-child(odd):not(.erp-row-warn, .erp-row-danger, .erp-row-selected, .erp-row-disabled),
+.dark [role="dialog"] table tbody tr:nth-child(odd):not(.erp-row-warn, .erp-row-danger, .erp-row-selected, .erp-row-disabled) {
+  background-color: var(--color-table-row);
+}
+
+.dark .plclake-console table tbody tr:nth-child(even):not(.erp-row-warn, .erp-row-danger, .erp-row-selected, .erp-row-disabled),
+.dark [role="dialog"] table tbody tr:nth-child(even):not(.erp-row-warn, .erp-row-danger, .erp-row-selected, .erp-row-disabled) {
+  background-color: var(--color-table-row-alt);
+}
+
+.dark .plclake-console table tbody tr:not(.erp-row-warn, .erp-row-danger, .erp-row-selected):hover,
+.dark [role="dialog"] table tbody tr:not(.erp-row-warn, .erp-row-danger, .erp-row-selected):hover {
+  background-color: var(--color-table-row-hover);
+}
+
+.dark .plclake-console table tbody td,
+.dark [role="dialog"] table tbody td {
+  color: #e2ecf6;
+}
+
+/* Dark-mode crisp left accent bars on highlighted rows (immune to border-collapse quirks) */
+.dark tr.erp-row-warn > td:first-child {
+  box-shadow: inset 3px 0 0 var(--color-table-row-warn-accent);
+}
+
+.dark tr.erp-row-danger > td:first-child {
+  box-shadow: inset 3px 0 0 var(--color-table-row-danger-accent);
+}
+
+.dark tr.erp-row-selected > td:first-child {
+  box-shadow: inset 3px 0 0 var(--color-table-row-selected-accent);
+}
+
+.dark tr.erp-row-disabled > td:first-child {
+  box-shadow: inset 3px 0 0 #476482;
+}
+
+.dark .plclake-console table tbody .text-slate-900,
+.dark .plclake-console table tbody .text-slate-800,
+.dark [role="dialog"] table tbody .text-slate-900,
+.dark [role="dialog"] table tbody .text-slate-800 {
+  color: #f8fafc;
+}
+
+.dark .plclake-console table tbody .text-slate-700,
+.dark .plclake-console table tbody .text-slate-600,
+.dark [role="dialog"] table tbody .text-slate-700,
+.dark [role="dialog"] table tbody .text-slate-600 {
+  color: #cbd5e1;
+}
+
+.dark .plclake-console table tbody .text-slate-500,
+.dark .plclake-console table tbody .text-slate-400,
+.dark [role="dialog"] table tbody .text-slate-500,
+.dark [role="dialog"] table tbody .text-slate-400 {
+  color: #9fb5cc;
+}
+
+.dark .plclake-console table tbody .text-brand,
+.dark [role="dialog"] table tbody .text-brand {
+  color: var(--color-table-link);
 }
 
 .dark .plclake-console .bg-emerald-50,

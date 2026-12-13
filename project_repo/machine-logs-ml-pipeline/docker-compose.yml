@@ -24,7 +24,7 @@ services:
       start_period: 10s
 
   garage-cold:
-    image: dxflrs/garage:v1.0.1
+    image: dxflrs/garage:v1.1.0
     container_name: machine-garage-cold
     ports:
       - "${PLCLAKE_BIND_ADDR:-127.0.0.1}:3900:3900"
@@ -38,7 +38,7 @@ services:
       GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:-}
 
   postgres:
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     container_name: machine-postgres
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-mlops}
@@ -47,7 +47,7 @@ services:
     ports:
       - "${PLCLAKE_BIND_ADDR:-127.0.0.1}:5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data_18:/var/lib/postgresql
       - ./deploy/postgres/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-mlops} -d ${POSTGRES_DB:-machine_logs}"]
@@ -60,7 +60,7 @@ services:
   # release never receives the new columns and views, and the builder fails on it. Every
   # statement of init.sql is idempotent (IF NOT EXISTS, OR REPLACE), so re-running it is safe.
   postgres-migrate:
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     container_name: machine-postgres-migrate
     restart: "no"
     environment:
@@ -104,7 +104,7 @@ services:
         condition: service_healthy
 
   grafana:
-    image: grafana/grafana:11.3.0
+    image: grafana/grafana:12.4.17
     container_name: machine-grafana
     ports:
       - "${PLCLAKE_BIND_ADDR:-127.0.0.1}:3000:3000"
@@ -126,7 +126,7 @@ services:
         condition: service_healthy
 
   mailpit:
-    image: axllent/mailpit:v1.34.0
+    image: axllent/mailpit:v1.35.0
     container_name: machine-mailpit
     restart: unless-stopped
     ports:
@@ -237,7 +237,7 @@ volumes:
   rustfs_data:
   garage_cold_meta:
   garage_cold_data:
-  postgres_data:
+  postgres_data_18:
   loki_data:
   grafana_data:
   logs_data:

@@ -78,6 +78,7 @@ nav = [
       "project/adr/0005-edge-store-and-forward-outbound-only.md",
       "project/adr/0006-fail-closed-production-baseline.md",
       "project/adr/0007-single-replica-in-memory-sessions.md",
+      "project/adr/0008-core-extension-seams-shared-stores-and-hot-cold-api.md",
     ] },
   ] },
 ]

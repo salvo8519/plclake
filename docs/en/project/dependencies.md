@@ -12,7 +12,7 @@ the project depends on, how versions are fixed, how updates arrive and how they 
 | Console (React) | React, i18next, Tailwind CSS and the other front-end libraries, bundled at build time | `package-lock.json`; not installed in the production image |
 | Edge gateway (Python 3.11) | `pymodbus`, `asyncua`, `paho-mqtt` (extra `edge`) | `pyproject.toml` and the hash-verified `requirements-lock.txt` |
 | Dataset kit (Python 3.11) | DuckDB, pandas, PyArrow, `psycopg`, `boto3` | the same lock file |
-| Services | PostgreSQL 16, PgBouncer, Caddy 2, Prometheus, Grafana, Mailpit | image tags in the Compose files and the Helm chart, pinned by digest by Renovate |
+| Services | PostgreSQL 18, PgBouncer, Caddy 2, Prometheus, Grafana, Mailpit | image tags in the Compose files and the Helm chart, pinned by digest by Renovate |
 | Documentation | Zensical | `docs/requirements.txt`, exact version |
 
 The list of Node.js packages is in `package.json` and of Python packages in

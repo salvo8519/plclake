@@ -251,6 +251,47 @@ filling `.env` and before starting 1.1:
 For the evaluation stack, run it from the repository root with the stack directory as
 argument: `deploy/onprem/upgrade-1.0-to-1.1.sh . --apply`.
 
+### Upgrade PostgreSQL from 16 to 18
+
+PostgreSQL 18 introduces a new on-disk data format and changes the official container volume
+mount from `/var/lib/postgresql/data` to `/var/lib/postgresql` (with
+`PGDATA=/var/lib/postgresql/18/docker`). All Compose stacks therefore move to a dedicated
+PostgreSQL 18 volume (`plclake_pgdata_18` on-premise, `telemetry_pgdata_18` for the evaluation
+stack, `postgres_data_18` for the ML kit and edge optional profile), leaving any existing
+PostgreSQL 16 volume untouched as a rollback safety net.
+
+Migrate an existing on-premise installation using backup and restore:
+
+1. While the PostgreSQL 16 stack is still running, take a verified full backup:
+
+    ```bash
+    ./backup.sh
+    ```
+
+2. Update the Compose files in `deploy/onprem/` (keeping your `.env` and `secrets/`), pull the
+   new images and start the stack on the fresh `plclake_pgdata_18` volume:
+
+    ```bash
+    docker compose pull
+    docker compose up -d
+    ```
+
+3. Restore the custom-format dump into PostgreSQL 18 (the script verifies checksums, stops the
+   app during the single-transaction restore and restarts it automatically):
+
+    ```bash
+    ./restore.sh backups/plclake-<time>
+    ```
+
+4. Verify readiness (`curl -fsS http://localhost/readyz`). If the observability profile is
+   enabled, run `docker compose up -d` once more so `grafana-db-role` reapplies read-only grants
+   on the restored tables and views.
+5. After confirming console access, historical KPIs and Grafana panels, remove the old
+   PostgreSQL 16 volume (`docker volume ls` to confirm the exact name, then
+   `docker volume rm <project>_plclake_pgdata`).
+
+The edge gateway SQLite spool and Garage cold-tier metadata are unaffected by this upgrade.
+
 ### Changes after 1.1.0 that need attention
 
 The current version changes behaviour in ways an upgrade can notice:

@@ -2,9 +2,11 @@ import type { RequestHandler } from 'express';
 import type { AlertEngine } from '../alertEngine.ts';
 import type { AuthAuditManager } from '../authAudit.ts';
 import type { ConnectionManager } from '../connectionManager.ts';
+import type { IngestionPort } from '../dataPlane/ingestionPort.ts';
 import type { DatabaseStore } from '../db.ts';
 import type { PlcCatalogManager } from '../machineCatalog.ts';
 import type { SimulationRunManager } from '../simulationRunner.ts';
+import type { ColdDatasetStore } from '../stores/coldDatasetStore.ts';
 import type { AuthGuards } from './authGuards.ts';
 import type { JobConfigStore } from './jobConfigStore.ts';
 
@@ -18,6 +20,8 @@ export interface HttpContext {
   authAuditManager: AuthAuditManager;
   alertEngine: AlertEngine;
   runManager: SimulationRunManager;
+  ingestionPort: IngestionPort;
+  coldDatasetStore: ColdDatasetStore;
   connectionManager: ConnectionManager;
   plcCatalogManager: PlcCatalogManager;
   jobConfig: JobConfigStore;

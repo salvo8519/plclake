@@ -14,12 +14,17 @@ import {
   paginateItems,
   SectionCard,
   SectionHeader,
+  SectionTabs,
   StatusIndicator,
 } from './ui';
+import { FleetExportBiPanel } from './FleetExportBiPanel';
 
 interface FleetEvaluationSectionProps {
   liveRun: LiveRunSnapshot | null;
+  canWriteConfig?: boolean;
 }
+
+type FleetTabId = 'overview' | 'export_bi';
 
 interface MachineRollup {
   machineId: string;
@@ -53,8 +58,12 @@ const INTEGRATED_UNITS: Record<string, string> = {
   'm3/h': 'm3',
 };
 
-export function FleetEvaluationSection({ liveRun }: FleetEvaluationSectionProps) {
+export function FleetEvaluationSection({
+  liveRun,
+  canWriteConfig = false,
+}: FleetEvaluationSectionProps) {
   const { t } = useTranslation('operations');
+  const [activeTab, setActiveTab] = useState<FleetTabId>('overview');
   const [searchQuery, setSearchQuery] = useState('');
   const [lineFilter, setLineFilter] = useState<string>('ALL');
   const [currentPage, setCurrentPage] = useState(1);
@@ -265,15 +274,17 @@ export function FleetEvaluationSection({ liveRun }: FleetEvaluationSectionProps)
           title={t('fleet.title')}
           subtitle={t('fleet.subtitle')}
           actions={
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={handleExportCsv}
-              disabled={filteredRollups.length === 0}
-            >
-              <Download className="w-3.5 h-3.5" />
-              {t('fleet.exportCsv')}
-            </Button>
+            activeTab === 'overview' ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handleExportCsv}
+                disabled={filteredRollups.length === 0}
+              >
+                <Download className="w-3.5 h-3.5" />
+                {t('fleet.exportCsv')}
+              </Button>
+            ) : undefined
           }
         />
 
@@ -312,6 +323,19 @@ export function FleetEvaluationSection({ liveRun }: FleetEvaluationSectionProps)
         </div>
       </SectionCard>
 
+      <SectionTabs
+        ariaLabel={t('fleet.tabsAriaLabel')}
+        activeTab={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          { id: 'overview', label: t('fleet.tabs.overview') },
+          { id: 'export_bi', label: t('fleet.tabs.exportBi') },
+        ]}
+      />
+
+      {activeTab === 'export_bi' ? (
+        <FleetExportBiPanel availableLines={availableLines} canWriteConfig={canWriteConfig} />
+      ) : (
       <SectionCard>
         <div className="px-4 sm:px-5 py-3 bg-surface border-b border-hairline flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className={`${ERP_SEGMENTED_GROUP_CLASS} max-w-full overflow-x-auto`}>
@@ -458,6 +482,7 @@ export function FleetEvaluationSection({ liveRun }: FleetEvaluationSectionProps)
           })}
         </DataTable>
       </SectionCard>
+      )}
     </div>
   );
 }

@@ -8,6 +8,7 @@ import {
   JobConfigStrictSchema,
 } from '../../apiSchemas.ts';
 import { QUARANTINE_DEFAULT_LIMIT } from '../../config/quarantine.ts';
+import { IngestionBackpressureError } from '../../dataPlane/ingestionPort.ts';
 import { logger } from '../../logger.ts';
 import { metricsRegistry } from '../../observability.ts';
 import { validateEventChannels } from '../../simulationRunner.ts';
@@ -17,7 +18,7 @@ import type { HttpContext } from '../context.ts';
 
 /** Edge ingestion: gateway sync configuration, job configuration and batch telemetry ingest. */
 export function registerIngestionRoutes(apiRouter: Router, ctx: HttpContext): void {
-  const { runManager, connectionManager, jobConfig, requireScope, ingestRateLimit, dbStore } = ctx;
+  const { runManager, ingestionPort, connectionManager, jobConfig, requireScope, ingestRateLimit, dbStore } = ctx;
 
   apiRouter.get('/edge/config', requireScope('edge'), (_req, res) => {
     res.json(connectionManager.getEdgeSyncConfig());
@@ -172,7 +173,7 @@ export function registerIngestionRoutes(apiRouter: Router, ctx: HttpContext): vo
         return;
       }
 
-      const result = runManager.ingestExternalBatch(rawEvents, {
+      const result = await ingestionPort.ingestBatch(rawEvents, {
         windowMinutes: jobConfig.current.windowMinutes,
         machinesPerLine: jobConfig.current.machinesPerLine,
         machineProfileMode: jobConfig.current.machineProfileMode,
@@ -209,10 +210,22 @@ export function registerIngestionRoutes(apiRouter: Router, ctx: HttpContext): vo
         accepted: result.accepted,
         quarantined: result.quarantined,
         validationTier: tier,
+        ingestionMode: ingestionPort.mode,
       });
 
       res.status(202).json(response);
     } catch (err) {
+      if (err instanceof IngestionBackpressureError) {
+        res.setHeader('Retry-After', String(err.retryAfterSec));
+        res.status(503).json({
+          error: err.message,
+          code: 'ingestion_backpressure',
+          retryAfterSec: err.retryAfterSec,
+          tier,
+          requestId,
+        });
+        return;
+      }
       logInternalError(err, 'Batch ingestion failed', requestId);
       res.status(500).json({
         error: 'Batch ingestion failed',

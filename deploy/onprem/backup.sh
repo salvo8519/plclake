@@ -18,7 +18,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 APP=plclake-app
 PROXY=plclake-proxy
 PGBACKUP=plclake-pg-backup
-HELPER_IMAGE="${BACKUP_HELPER_IMAGE:-postgres:16-alpine}"
+HELPER_IMAGE="${BACKUP_HELPER_IMAGE:-postgres:18-alpine}"
 
 DEST_ROOT="${1:-./backups}"
 TS="$(date -u +%Y%m%dT%H%M%SZ)"

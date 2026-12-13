@@ -9,7 +9,7 @@ Deploy the immutable **PLCLake** container stack on any Linux server (Ubuntu/RHE
 | `proxy` (Caddy 2) | TLS termination, gzip/zstd compression, unbuffered SSE streaming to PLCLake |
 | `plclake` | Hardened non-root Node.js 22 app serving UI, REST API, OpenAPI 3.1, and `/metrics` |
 | `pgbouncer` | Transaction-mode connection pooler for high-throughput concurrent PLC batch ingestion |
-| `postgres` | PostgreSQL 16 (`scram-sha-256`, WAL compression, persistent volume, 256 MB `/dev/shm`) |
+| `postgres` | PostgreSQL 18 (`scram-sha-256`, WAL compression, persistent volume `/var/lib/postgresql`, 256 MB `/dev/shm`) |
 | `pg-backup` | Verified compressed `pg_dump` every `BACKUP_INTERVAL_SEC` with safe retention |
 | `prometheus` + `grafana` | Optional observability (`docker-compose.observability.yml`, section 5) |
 
@@ -60,7 +60,7 @@ curl -fsS http://localhost/api/v1/version
 On a connected workstation (pull **every** image the stack uses, including the optional observability ones):
 
 ```bash
-IMAGES="ghcr.io/salvo8519/plclake:1.2.0 postgres:16-alpine edoburu/pgbouncer:v1.23.1-p1 caddy:2.8-alpine prom/prometheus:v2.54.1 grafana/grafana:11.2.0"
+IMAGES="ghcr.io/salvo8519/plclake:1.2.0 postgres:18-alpine edoburu/pgbouncer:v1.26.1-p0 caddy:2.11.9-alpine prom/prometheus:v3.13.7 grafana/grafana:12.4.17"
 for i in $IMAGES; do docker pull "$i"; done
 docker save $IMAGES | gzip > plclake-1.2.0-offline-images.tar.gz
 # Cross-check against the compose files (run inside deploy/onprem with a filled .env):
@@ -111,6 +111,31 @@ Rollback: revert `PLCLAKE_IMAGE` and run `docker compose up -d plclake`. If the 
                                      # POSTGRES_PASSWORD from .env, starts the stack
 # Root quick stack: pass its directory, e.g. deploy/onprem/upgrade-1.0-to-1.1.sh . --apply
 ```
+
+### Upgrade PostgreSQL from 16 to 18 (dedicated volume + backup/restore)
+
+PostgreSQL 18 changes both the on-disk cluster format and the official container volume mount (`/var/lib/postgresql`, with `PGDATA=/var/lib/postgresql/18/docker`). The updated Compose stack therefore uses a dedicated volume (`plclake_pgdata_18`) so your existing PostgreSQL 16 volume (`plclake_pgdata`) stays untouched as a rollback safety net.
+
+Migrate an existing PostgreSQL 16 installation in four steps:
+
+```bash
+# 1. Before replacing deploy/onprem/, take a full verified backup while PG 16 is still running:
+./backup.sh
+
+# 2. Replace the Compose files with the PostgreSQL 18 stack (keeping your .env and secrets/),
+#    then pull and start the stack on the fresh plclake_pgdata_18 volume:
+docker compose pull
+docker compose up -d
+
+# 3. Restore the custom-format dump into PostgreSQL 18 (single transaction, app stopped meanwhile):
+./restore.sh backups/plclake-<time>
+
+# 4. Verify readiness and dashboards; if observability is enabled, re-run `docker compose up -d`
+#    so grafana-db-role grants read-only privileges on the restored objects:
+curl -fsS http://localhost/readyz
+```
+
+Only after verifying console login, historical KPIs and Grafana dashboards, remove the old PostgreSQL 16 volume (`docker volume rm onprem_plclake_pgdata`, adjusting the Compose project prefix if needed).
 
 ---
 

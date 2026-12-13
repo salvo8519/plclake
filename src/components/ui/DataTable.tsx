@@ -95,7 +95,7 @@ export function DataTable({
           <tbody className="divide-y divide-hairline">
             {isLoading ? (
               Array.from({ length: skeletonRows }, (_row, rowIdx) => (
-                <tr key={`skeleton-${rowIdx}`} className="erp-row-base" aria-hidden="true">
+                <tr key={`skeleton-${rowIdx}`} className="erp-row-base">
                   {Array.from({ length: resolvedColCount }, (_col, colIdx) => (
                     <td key={`sk-${rowIdx}-${colIdx}`} className="px-4 py-3">
                       <div

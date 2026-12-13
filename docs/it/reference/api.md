@@ -5,7 +5,7 @@ source_hash: a5dbd830ce85
 # Riferimento API
 
 Tutte le operazioni dell'API HTTP di PLCLake, dal documento OpenAPI 3.1
-(<!-- BEGIN GENERATED: api-operation-count -->64<!-- END GENERATED --> operazioni), con la
+(<!-- BEGIN GENERATED: api-operation-count -->68<!-- END GENERATED --> operazioni), con la
 credenziale che ciascuna richiede. Per esempi pratici vedi [Estrazione](../data/extraction.md) e
 [Chiavi API e utenti](../guides/api-keys-and-users.md).
 
@@ -141,6 +141,10 @@ uno scope perché la sua protezione dipende da `METRICS_AUTH_REQUIRED` (vedi
 | POST | `/api/v1/pipeline/runs/{id}/resume` | `admin` | `canControlSimulation` |  | Riprende un flusso di simulazione in pausa (scope: admin) |
 | POST | `/api/v1/pipeline/runs/{id}/stop` | `admin` | `canControlSimulation` |  | Arresta un flusso di simulazione attivo o in pausa (scope: admin) |
 | GET | `/api/v1/ba/kpi` | `read` |  |  | Interroga KPI giornalieri OEE, energia (kWh) e volume gas (Nm3) (scope: read) |
+| GET | `/api/v1/features` | `read` |  |  | Interroga finestre feature granulari da 1/5/15 minuti in JSON, CSV o NDJSON (scope: read) |
+| GET | `/api/v1/datasets` | `read` |  |  | Elenca i dataset cold-tier Parquet e gli archivi locali da Garage S3 e archivio locale (scope: read) |
+| POST | `/api/v1/datasets/snapshot` | `admin` | `canWriteConfig` |  | Crea uno snapshot locale nell'archivio freddo dalle finestre feature correnti (scope: admin) |
+| GET | `/api/v1/datasets/{id}/download` | `read` |  |  | Scarica un artefatto dataset Parquet, NDJSON o CSV dallo storage freddo (scope: read) |
 | GET | `/api/v1/alerts` | `read` |  |  | Recupera config canali SMTP/Mailpit e Webhook, regole alert ed eventi recenti (scope: read) |
 | PUT | `/api/v1/alerts/channels` | `admin` | `canManageAlerts` |  | Aggiorna i canali di notifica SMTP / Mailpit e Webhook HTTP (scope: admin) |
 | POST | `/api/v1/alerts/rules` | `admin` | `canManageAlerts` |  | Crea o aggiorna una regola alert di soglia telemetrica (scope: admin) |

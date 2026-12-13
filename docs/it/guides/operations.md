@@ -1,6 +1,6 @@
 ---
 source: guides/operations.md
-source_hash: aaeb2d3f0e5e
+source_hash: e4616fe90996
 ---
 # Gestione operativa
 
@@ -264,6 +264,48 @@ presenti, dopo aver compilato `.env` e prima di avviare la 1.1:
 
 Per lo stack di valutazione eseguilo dalla radice del repository passando la cartella dello
 stack: `deploy/onprem/upgrade-1.0-to-1.1.sh . --apply`.
+
+### Aggiornamento di PostgreSQL da 16 a 18
+
+PostgreSQL 18 introduce un nuovo formato dati su disco e cambia il punto di mount ufficiale del
+volume nel container da `/var/lib/postgresql/data` a `/var/lib/postgresql` (con
+`PGDATA=/var/lib/postgresql/18/docker`). Tutti gli stack Compose adottano quindi un nuovo volume
+dedicato a PostgreSQL 18 (`plclake_pgdata_18` on-premise, `telemetry_pgdata_18` nello stack di
+valutazione, `postgres_data_18` nel kit ML e nel profilo opzionale edge), lasciando intatto
+l'eventuale volume PostgreSQL 16 esistente come rete di sicurezza per il rollback.
+
+Migra un'installazione on-premise esistente tramite backup e ripristino:
+
+1. Con lo stack PostgreSQL 16 ancora attivo, esegui un backup completo verificato:
+
+    ```bash
+    ./backup.sh
+    ```
+
+2. Aggiorna i file Compose in `deploy/onprem/` (conservando `.env` e `secrets/`), scarica le
+   nuove immagini e avvia lo stack sul nuovo volume `plclake_pgdata_18`:
+
+    ```bash
+    docker compose pull
+    docker compose up -d
+    ```
+
+3. Ripristina il dump in formato custom dentro PostgreSQL 18 (lo script verifica i checksum,
+   ferma l'app durante il ripristino in un'unica transazione e la riavvia automaticamente):
+
+    ```bash
+    ./restore.sh backups/plclake-<ora>
+    ```
+
+4. Verifica la prontezza (`curl -fsS http://localhost/readyz`). Se è attivo il profilo di
+   osservabilità, esegui ancora una volta `docker compose up -d` così `grafana-db-role` riapplica
+   i permessi in sola lettura su tabelle e viste ripristinate.
+5. Solo dopo aver confermato l'accesso alla console, i KPI storici e le dashboard Grafana,
+   rimuovi il vecchio volume PostgreSQL 16 (`docker volume ls` per verificare il nome esatto, poi
+   `docker volume rm <progetto>_plclake_pgdata`).
+
+Lo spool SQLite dell'edge gateway e i metadati del tier freddo Garage non sono interessati da
+questo aggiornamento.
 
 ### Modifiche successive alla 1.1.0 che richiedono attenzione
 

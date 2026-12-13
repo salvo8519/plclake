@@ -3040,6 +3040,12 @@
           "filters": {
             "type": "object",
             "properties": {
+              "siteId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "machineType": {
                 "type": [
                   "string",
@@ -3158,6 +3164,9 @@
           "dt": {
             "type": "string"
           },
+          "site_id": {
+            "type": "string"
+          },
           "domain": {
             "type": "string",
             "enum": [
@@ -3239,6 +3248,284 @@
           "primary_metric_avg",
           "estimated_energy_kwh",
           "estimated_gas_volume_nm3"
+        ]
+      },
+      "FeatureWindowsResponse": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "type": "string"
+          },
+          "dataSource": {
+            "type": "string",
+            "enum": [
+              "postgres",
+              "live-snapshot"
+            ]
+          },
+          "datasetVersion": {
+            "type": "string"
+          },
+          "filters": {
+            "type": "object",
+            "properties": {
+              "siteId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "machineType": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "domain": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lineId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "machineId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "fromDate": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "toDate": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "windowMinutes": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "anomalousOnly": {
+                "type": "boolean"
+              },
+              "fields": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "includeSimulated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "siteId",
+              "machineType",
+              "domain",
+              "lineId",
+              "machineId",
+              "fromDate",
+              "toDate",
+              "windowMinutes",
+              "anomalousOnly",
+              "fields",
+              "includeSimulated"
+            ]
+          },
+          "pagination": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer"
+              },
+              "offset": {
+                "type": "integer"
+              },
+              "hasMore": {
+                "type": "boolean"
+              },
+              "nextOffset": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit",
+              "offset",
+              "hasMore",
+              "nextOffset"
+            ]
+          },
+          "rowCount": {
+            "type": "integer"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          }
+        },
+        "required": [
+          "generatedAt",
+          "dataSource",
+          "datasetVersion",
+          "filters",
+          "pagination",
+          "rowCount",
+          "rows"
+        ]
+      },
+      "ColdDatasetsResponse": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "type": "string"
+          },
+          "storage": {
+            "type": "object",
+            "properties": {
+              "s3Configured": {
+                "type": "boolean"
+              },
+              "s3Status": {
+                "type": "string",
+                "enum": [
+                  "connected",
+                  "unreachable",
+                  "not-configured"
+                ]
+              },
+              "s3Bucket": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "localArchiveEnabled": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "s3Configured",
+              "s3Status",
+              "s3Bucket",
+              "localArchiveEnabled"
+            ]
+          },
+          "count": {
+            "type": "integer"
+          },
+          "datasets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ColdDatasetDescriptor"
+            }
+          }
+        },
+        "required": [
+          "generatedAt",
+          "storage",
+          "count",
+          "datasets"
+        ]
+      },
+      "ColdDatasetDescriptor": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "garage-s3",
+              "local-archive"
+            ]
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "parquet",
+              "ndjson",
+              "csv",
+              "json"
+            ]
+          },
+          "siteId": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "integer"
+          },
+          "rowCount": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "fromDate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "toDate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "datasetVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "objectKey": {
+            "type": "string"
+          },
+          "downloadPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "source",
+          "format",
+          "siteId",
+          "sizeBytes",
+          "rowCount",
+          "fromDate",
+          "toDate",
+          "createdAt",
+          "datasetVersion",
+          "downloadPath"
         ]
       }
     },
@@ -3853,6 +4140,16 @@
           },
           "413": {
             "description": "Batch exceeds 5,000 events per call",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Ingestion write queue saturated; retry after Retry-After seconds",
             "content": {
               "application/json": {
                 "schema": {
@@ -4959,6 +5256,17 @@
           {
             "schema": {
               "type": "string",
+              "maxLength": 64,
+              "description": "Plant site identifier (PLANT_SITE_ID)."
+            },
+            "required": false,
+            "description": "Plant site identifier (PLANT_SITE_ID).",
+            "name": "siteId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
               "maxLength": 48,
               "description": "Catalog type id."
             },
@@ -5138,6 +5446,559 @@
           },
           "503": {
             "description": "PostgreSQL is configured but the KPI query failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/features": {
+      "get": {
+        "tags": [
+          "Business Analytics (Grafana & Power BI)"
+        ],
+        "summary": "Query granular 1/5/15-minute feature windows in JSON, CSV, or NDJSON (scope: read)",
+        "description": "Hot-tier granular feature windows from PostgreSQL (`ml_machine_features`) or live snapshot, supporting `siteId`, `domain`, `lineId`, `machineId`, `windowMinutes`, `anomalousOnly`, date range, pagination (`limit`, `offset`), field projection (`fields`), and `format=json|csv|ndjson`.",
+        "security": [
+          {
+            "GatewayBearerAuth": []
+          },
+          {
+            "ApiKeyHeaderAuth": []
+          },
+          {
+            "GatewayHeaderAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "Plant site identifier (PLANT_SITE_ID)."
+            },
+            "required": false,
+            "description": "Plant site identifier (PLANT_SITE_ID).",
+            "name": "siteId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 48,
+              "description": "Catalog type id."
+            },
+            "required": false,
+            "description": "Catalog type id.",
+            "name": "machineType",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "manufacturing",
+                "gas-metering",
+                "power-generation"
+              ]
+            },
+            "required": false,
+            "name": "domain",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "Production line."
+            },
+            "required": false,
+            "description": "Production line.",
+            "name": "lineId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "Machine identifier."
+            },
+            "required": false,
+            "description": "Machine identifier.",
+            "name": "machineId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "First UTC day, YYYY-MM-DD."
+            },
+            "required": false,
+            "description": "First UTC day, YYYY-MM-DD.",
+            "name": "fromDate",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Last UTC day, YYYY-MM-DD."
+            },
+            "required": false,
+            "description": "Last UTC day, YYYY-MM-DD.",
+            "name": "toDate",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer"
+            },
+            "required": false,
+            "name": "windowMinutes",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "required": false,
+            "name": "anomalousOnly",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "postgres",
+                "live"
+              ]
+            },
+            "required": false,
+            "name": "source",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "required": false,
+            "name": "includeSimulated",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5000
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "required": false,
+            "name": "offset",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Comma-separated columns to return."
+            },
+            "required": false,
+            "description": "Comma-separated columns to return.",
+            "name": "fields",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "json",
+                "csv",
+                "ndjson"
+              ]
+            },
+            "required": false,
+            "name": "format",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Granular feature windows in JSON, formula-safe CSV, or NDJSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureWindowsResponse"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PostgreSQL is configured but the query failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/datasets": {
+      "get": {
+        "tags": [
+          "Business Analytics (Grafana & Power BI)"
+        ],
+        "summary": "List cold-tier Parquet and archived datasets from Garage S3 and local archive (scope: read)",
+        "description": "Unified cold-tier dataset catalog. Lists Parquet/NDJSON/CSV artifacts stored in Garage S3 when `S3_COLD_*` variables are configured, alongside local cold-archive snapshots.",
+        "security": [
+          {
+            "GatewayBearerAuth": []
+          },
+          {
+            "ApiKeyHeaderAuth": []
+          },
+          {
+            "GatewayHeaderAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "required": false,
+            "name": "siteId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "garage-s3",
+                "local-archive"
+              ]
+            },
+            "required": false,
+            "name": "source",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "parquet",
+                "ndjson",
+                "csv",
+                "json"
+              ]
+            },
+            "required": false,
+            "name": "format",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cold dataset catalog and storage status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ColdDatasetsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/datasets/snapshot": {
+      "post": {
+        "tags": [
+          "Business Analytics (Grafana & Power BI)"
+        ],
+        "summary": "Create a local cold-archive dataset snapshot from current feature windows (scope: admin)",
+        "description": "Materializes filtered feature windows into a versioned NDJSON or formula-safe CSV file in the confined local cold archive so BI tools and analysts can download reproducible snapshots even without Garage S3.",
+        "security": [
+          {
+            "GatewayBearerAuth": []
+          },
+          {
+            "ApiKeyHeaderAuth": []
+          },
+          {
+            "GatewayHeaderAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "format": {
+                    "type": "string",
+                    "enum": [
+                      "ndjson",
+                      "csv"
+                    ]
+                  },
+                  "siteId": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "domain": {
+                    "type": "string",
+                    "enum": [
+                      "manufacturing",
+                      "gas-metering",
+                      "power-generation"
+                    ]
+                  },
+                  "lineId": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "machineId": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "fromDate": {
+                    "type": "string"
+                  },
+                  "toDate": {
+                    "type": "string"
+                  },
+                  "includeSimulated": {
+                    "type": "boolean"
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "postgres",
+                      "live"
+                    ]
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 32
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Cold archive snapshot created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "dataset": {
+                      "$ref": "#/components/schemas/ColdDatasetDescriptor"
+                    }
+                  },
+                  "required": [
+                    "dataset"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid snapshot request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No feature windows match the requested filters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PostgreSQL is configured but unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/datasets/{id}/download": {
+      "get": {
+        "tags": [
+          "Business Analytics (Grafana & Power BI)"
+        ],
+        "summary": "Download a cold-tier Parquet, NDJSON, or CSV dataset artifact (scope: read)",
+        "description": "Streams a dataset artifact from Garage S3 or the confined local cold archive and records the download in the audit log.",
+        "security": [
+          {
+            "GatewayBearerAuth": []
+          },
+          {
+            "ApiKeyHeaderAuth": []
+          },
+          {
+            "GatewayHeaderAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Binary or text dataset file download",
+            "content": {
+              "application/vnd.apache.parquet": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Dataset not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Cold object storage unavailable",
             "content": {
               "application/json": {
                 "schema": {

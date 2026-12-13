@@ -94,6 +94,7 @@ describe('Fascia C Observability, Structured Logging, Probes & Grafana Dashboard
     const metricsRes = await request(app).get('/metrics');
     expect(metricsRes.status).toBe(200);
     expect(metricsRes.headers['content-type']).toContain('text/plain');
+    expect(metricsRes.headers['content-type']).toContain('version=0.0.4');
     expect(metricsRes.text).toContain('# TYPE telemetry_http_requests_total counter');
     expect(metricsRes.text).toContain('# TYPE telemetry_http_request_duration_ms histogram');
     expect(metricsRes.text).toContain('telemetry_events_ingested_total');
@@ -102,6 +103,8 @@ describe('Fascia C Observability, Structured Logging, Probes & Grafana Dashboard
 
     const v1MetricsRes = await request(app).get('/api/v1/metrics');
     expect(v1MetricsRes.status).toBe(200);
+    expect(v1MetricsRes.headers['content-type']).toContain('text/plain');
+    expect(v1MetricsRes.headers['content-type']).toContain('version=0.0.4');
     expect(v1MetricsRes.text).toContain('telemetry_process_uptime_seconds');
 
     // Flip graceful shutdown readiness flag -> /readyz must return 503

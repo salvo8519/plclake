@@ -8,6 +8,19 @@ All notable changes to this project are documented in this file following [Keep 
 
 - **Password reset with the server running**: `admin-reset-password` no longer needs the server to be stopped or restarted. Run it in the running app container (`docker compose exec`, `kubectl exec`); the server applies the new password at the next sign-in and ends the sessions of the account within 10 seconds. A server of 1.2 or earlier still needs the restart.
 - **ML kit development stack**: start it with `make up` (or `scripts/dev-up.sh`), which generates the secrets left empty in `.env` and prepares the Garage cold tier. `docker-compose.yml` no longer has the invalid default Garage keys `garageadmin`.
+- **PostgreSQL 18 and dedicated PG 18 volumes**: all Docker Compose stacks, backup/restore helpers, generated edge bundles (`local-db` profile), and CI now run `postgres:18-alpine` mounted on `/var/lib/postgresql` with dedicated PG 18 volumes (`plclake_pgdata_18`, `telemetry_pgdata_18`, `postgres_data_18`). Existing PostgreSQL 16 installations migrate via `./backup.sh` and `./restore.sh` (keeping the old PG 16 volume untouched until verified; see `docs/en/guides/operations.md`). Edge gateway SQLite spool and Garage metadata are unchanged.
+
+### Added
+
+- **Unified hot and cold data API**: `GET /api/v1/features` exports granular 1/5/15-minute feature windows in JSON, formula-safe CSV, or NDJSON with `siteId`, `domain`, `lineId`, `machineId`, `windowMinutes`, date range, and `anomalousOnly` filters. `GET /api/v1/datasets`, `POST /api/v1/datasets/snapshot`, and `GET /api/v1/datasets/:id/download` expose Garage S3 Parquet partitions (signed server-side with AWS SigV4) and a confined local cold archive fallback (`COLD_ARCHIVE_DIR`), with audit entries on exports and downloads.
+- **Fleet Evaluation Data Export & BI tab**: operators and BI analysts can export filtered hot-tier feature windows, browse and download cold-tier datasets, create local snapshots, and copy parameterized Power BI (Power Query M) and Grafana (PostgreSQL) snippets directly from the console.
+- **Shared PostgreSQL session and rate-limit stores**: when `DATABASE_URL` is configured, console sessions (`auth_sessions`) and rate-limit buckets (`rate_limit_buckets`) are stored in PostgreSQL behind `SessionStore` and `RateLimitStore` interfaces, surviving restarts and sharing state across replicas (ADR 0008).
+- **Ingestion port seam and golden contract fixtures**: `POST /api/v1/ingest/batch` routes through `IngestionPort` with bounded pending-write backpressure (`INGEST_MAX_PENDING_WRITES`, returning `503` with `Retry-After` when saturated), validated by language-agnostic golden telemetry fixtures.
+
+### Changed
+
+- **PostgreSQL feature upserts and `site_id` indexing**: `upsertFeatureRows` uses columnar `UNNEST` batches of up to 500 deduplicated rows with fixed array parameters; `ml_machine_features` adds `(site_id, dt, machine_id)` indexing and `GET /api/v1/ba/kpi` accepts `siteId`.
+- **Container images & Node dependencies**: upgraded pinned container images across Compose stacks to PostgreSQL `18-alpine`, PgBouncer `v1.26.1-p0`, Caddy `2.11.9-alpine`, Prometheus `v3.13.7` (LTS), Grafana `12.4.17`, Mailpit `v1.35.0`, and Garage `v1.1.0`, and updated Node runtime and tooling dependencies to current compatible stable versions.
 
 ### Fixed
 

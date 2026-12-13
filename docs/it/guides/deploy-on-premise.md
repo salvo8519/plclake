@@ -1,6 +1,6 @@
 ---
 source: guides/deploy-on-premise.md
-source_hash: bb51bd88f9d9
+source_hash: c345c40d8881
 ---
 # Installazione on-premise
 
@@ -16,7 +16,7 @@ che si può quindi copiare da sola sul server, anche senza accesso a internet.
 | `proxy` | Caddy 2: l'unico punto di ingresso pubblicato (porte 80 e 443), TLS, compressione, flussi live senza buffer |
 | `plclake` | La piattaforma (console, API, acquisizione), non root, limite di memoria `PLCLAKE_MEM_LIMIT` |
 | `pgbouncer` | Pool di connessioni in modalità transaction fra l'app e PostgreSQL |
-| `postgres` | PostgreSQL 16 con autenticazione `scram-sha-256`; non pubblicato sulla rete |
+| `postgres` | PostgreSQL 18 con autenticazione `scram-sha-256` e volume `/var/lib/postgresql`; non pubblicato sulla rete |
 | `pg-backup` | Un dump verificato del database ogni `BACKUP_INTERVAL_SEC` (un giorno per impostazione predefinita) |
 | `prometheus`, `grafana` | Opzionali, in `docker-compose.observability.yml` |
 
@@ -163,7 +163,7 @@ un file. La versione viene letta dal modello, così l'elenco corrisponde ai file
 ```bash
 cd deploy/onprem
 VERSION=$(sed -n 's|^PLCLAKE_IMAGE=.*:||p' .env.onprem.example)
-IMAGES="ghcr.io/salvo8519/plclake:$VERSION postgres:16-alpine edoburu/pgbouncer:v1.23.1-p1 caddy:2.8-alpine prom/prometheus:v2.54.1 grafana/grafana:11.2.0"
+IMAGES="ghcr.io/salvo8519/plclake:$VERSION postgres:18-alpine edoburu/pgbouncer:v1.26.1-p0 caddy:2.11.9-alpine prom/prometheus:v3.13.7 grafana/grafana:12.4.17"
 for i in $IMAGES; do docker pull "$i"; done
 docker save $IMAGES | gzip > plclake-$VERSION-offline-images.tar.gz
 ```
