@@ -690,6 +690,14 @@ export function FleetExportBiPanel({ availableLines, canWriteConfig }: FleetExpo
                     {ds.fromDate} — {ds.toDate}
                   </div>
                 )}
+                {ds.simulatedRowCount !== null && ds.simulatedRowCount > 0 && (
+                  <div className="mt-0.5 text-[11px] font-sans font-medium text-amber-700 dark:text-amber-400">
+                    {t('fleet.exportBi.simulatedRows', {
+                      count: ds.simulatedRowCount,
+                      total: ds.rowCount ?? ds.simulatedRowCount,
+                    })}
+                  </div>
+                )}
               </td>
               <td className="px-4 py-2.5 font-mono text-[11px] text-slate-600">
                 {ds.source === 'garage-s3'

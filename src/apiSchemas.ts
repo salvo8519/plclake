@@ -1040,6 +1040,10 @@ export const ColdDatasetDescriptorSchema = z
     siteId: z.string(),
     sizeBytes: z.number().int(),
     rowCount: z.number().int().nullable(),
+    simulatedRowCount: z.number().int().nullable().openapi({
+      description:
+        'Rows that come from simulation runs (0: measured data only). null when unknown: Garage S3 objects and files placed in the archive by hand.',
+    }),
     fromDate: z.string().nullable(),
     toDate: z.string().nullable(),
     createdAt: z.string(),

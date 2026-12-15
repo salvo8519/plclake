@@ -313,6 +313,8 @@ export interface ColdDatasetDescriptor {
   siteId: string;
   sizeBytes: number;
   rowCount: number | null;
+  /** Rows from simulation runs; null when unknown (Garage S3 objects, files placed by hand). */
+  simulatedRowCount: number | null;
   fromDate: string | null;
   toDate: string | null;
   createdAt: string;

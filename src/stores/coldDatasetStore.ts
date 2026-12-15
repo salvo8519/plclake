@@ -65,6 +65,27 @@ interface LocalCatalogEntry {
   toDate: string | null;
   createdAt: string;
   datasetVersion: string | null;
+  /** Rows from simulation runs. Absent in catalogs written before 1.3.0: unknown. */
+  simulatedRowCount?: number;
+}
+
+/** Catalog entry as returned by the API; size taken from the file on disk. */
+function localEntryToDescriptor(entry: LocalCatalogEntry, sizeBytes: number): ColdDatasetDescriptor {
+  return {
+    id: entry.id,
+    name: entry.name,
+    source: 'local-archive',
+    format: entry.format,
+    siteId: entry.siteId,
+    sizeBytes,
+    rowCount: entry.rowCount,
+    simulatedRowCount: entry.simulatedRowCount ?? null,
+    fromDate: entry.fromDate,
+    toDate: entry.toDate,
+    createdAt: entry.createdAt,
+    datasetVersion: entry.datasetVersion,
+    downloadPath: `/api/v1/datasets/${encodeURIComponent(entry.id)}/download`,
+  };
 }
 
 function sha256Hex(data: string | Buffer): string {
@@ -287,9 +308,12 @@ export function serializeFeaturesAsCsv(rows: MlFeatureRow[]): string {
     'will_fail_next_window',
     'dataset_version',
   ];
+  // Written on every row, also when false: a CSV snapshot must say which rows are simulated.
   const lines = [
-    cols.map((c) => sanitizeCsvCell(String(c))).join(','),
-    ...rows.map((row) => cols.map((c) => sanitizeCsvCell(row[c] ?? '')).join(',')),
+    [...cols, 'is_simulated'].map((c) => sanitizeCsvCell(String(c))).join(','),
+    ...rows.map((row) =>
+      [...cols.map((c) => sanitizeCsvCell(row[c] ?? '')), String(row.is_simulated === true)].join(',')
+    ),
   ];
   return lines.join('\n');
 }
@@ -369,20 +393,7 @@ export class ColdDatasetStore {
       try {
         const stat = await fs.stat(filePath);
         if (!stat.isFile()) continue;
-        byId.set(entry.id, {
-          id: entry.id,
-          name: entry.name,
-          source: 'local-archive',
-          format: entry.format,
-          siteId: entry.siteId,
-          sizeBytes: stat.size,
-          rowCount: entry.rowCount,
-          fromDate: entry.fromDate,
-          toDate: entry.toDate,
-          createdAt: entry.createdAt,
-          datasetVersion: entry.datasetVersion,
-          downloadPath: `/api/v1/datasets/${encodeURIComponent(entry.id)}/download`,
-        });
+        byId.set(entry.id, localEntryToDescriptor(entry, stat.size));
       } catch {
         // File removed from disk; skip stale entry
       }
@@ -410,6 +421,7 @@ export class ColdDatasetStore {
           siteId: extractSiteFromKey(dirent.name),
           sizeBytes: stat.size,
           rowCount: null,
+          simulatedRowCount: null,
           fromDate: dt,
           toDate: dt,
           createdAt: stat.mtime.toISOString(),
@@ -474,6 +486,7 @@ export class ColdDatasetStore {
           siteId: extractSiteFromKey(obj.key),
           sizeBytes: obj.size,
           rowCount: null,
+          simulatedRowCount: null,
           fromDate: dt,
           toDate: dt,
           createdAt: obj.lastModified,
@@ -569,6 +582,7 @@ export class ColdDatasetStore {
       siteId,
       sizeBytes: buf.byteLength,
       rowCount: rows.length,
+      simulatedRowCount: rows.filter((r) => r.is_simulated === true).length,
       fromDate: dates[0] ?? null,
       toDate: dates[dates.length - 1] ?? null,
       createdAt,
@@ -590,20 +604,7 @@ export class ColdDatasetStore {
       await atomicWriteJson(this.catalogFile, this.localEntries, false);
     });
 
-    return {
-      id: entry.id,
-      name: entry.name,
-      source: 'local-archive',
-      format: entry.format,
-      siteId: entry.siteId,
-      sizeBytes: entry.sizeBytes,
-      rowCount: entry.rowCount,
-      fromDate: entry.fromDate,
-      toDate: entry.toDate,
-      createdAt: entry.createdAt,
-      datasetVersion: entry.datasetVersion,
-      downloadPath: `/api/v1/datasets/${encodeURIComponent(entry.id)}/download`,
-    };
+    return localEntryToDescriptor(entry, entry.sizeBytes);
   }
 
   private enqueueCatalogWrite(task: () => Promise<void>): Promise<void> {
@@ -670,6 +671,7 @@ export class ColdDatasetStore {
           siteId: extractSiteFromKey(key),
           sizeBytes: data.byteLength,
           rowCount: null,
+          simulatedRowCount: null,
           fromDate: dt,
           toDate: dt,
           createdAt: new Date().toISOString(),
@@ -719,6 +721,7 @@ export class ColdDatasetStore {
           siteId: entry?.siteId ?? extractSiteFromKey(targetFileName),
           sizeBytes: data.byteLength,
           rowCount: entry?.rowCount ?? null,
+          simulatedRowCount: entry?.simulatedRowCount ?? null,
           fromDate: dt,
           toDate: entry?.toDate ?? dt,
           createdAt: entry?.createdAt ?? stat.mtime.toISOString(),

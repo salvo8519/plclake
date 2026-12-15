@@ -25,6 +25,7 @@ All notable changes to this project are documented in this file following [Keep 
 
 ### Fixed
 
+- **Cold snapshots of simulation runs are marked as such**: the catalog entry of a snapshot carries `simulatedRowCount` (shown in the console next to the dataset), and CSV snapshots now include the `is_simulated` column on every row. Before, a CSV snapshot built with `includeSimulated` could not be told apart from measured data.
 - User accounts are saved with a write counter (`control_plane_state.version`, or the modification time of `users.json` without PostgreSQL). A save made over accounts that someone else changed in the meantime, for example `admin-reset-password` while a user signs in, is refused with 409 instead of erasing that change; the server reloads the accounts before a change and every 10 seconds (issue #17).
 - ML kit: the Garage cold tier is prepared by one idempotent script, `scripts/garage-bootstrap.sh`, used by `install-onprem.sh` and by the new `scripts/dev-up.sh`. It also creates the quarantine bucket, which the builder's key cannot create, so the quarantine upload no longer fails on Garage. A CI job starts Garage, runs the bootstrap twice and uploads through the builder's own code (issue #16).
 
