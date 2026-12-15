@@ -1,4 +1,4 @@
-<!-- i18n source: README.md source_hash: 8d83855b6443 -->
+<!-- i18n source: README.md source_hash: 62b6c2d07f40 -->
 <div align="center">
 
 <a href="https://salvo8519.github.io/plclake/it/">
@@ -19,7 +19,7 @@ e rende disponibili dati puliti per finestre temporali a console live, alert, SQ
 <p align="center">
   <a href="https://github.com/salvo8519/plclake/actions/workflows/ci.yml"><img src="https://github.com/salvo8519/plclake/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://github.com/salvo8519/plclake/actions/workflows/docs.yml"><img src="https://github.com/salvo8519/plclake/actions/workflows/docs.yml/badge.svg" alt="Docs" /></a>
-  <a href="https://salvo8519.github.io/plclake/project/release-notes/"><img src="docs/_shared/assets/badges/release-it.svg" alt="Versione v1.2.0" /></a>
+  <a href="https://salvo8519.github.io/plclake/project/release-notes/"><img src="docs/_shared/assets/badges/release-it.svg" alt="Versione v1.3.0" /></a>
   <a href="LICENSE"><img src="docs/_shared/assets/badges/license-it.svg" alt="Licenza Apache-2.0" /></a>
   <br />
   <a href="https://salvo8519.github.io/plclake/it/getting-started/installation/"><img src="docs/_shared/assets/badges/node.svg" alt="Node.js 26" /></a>
@@ -46,8 +46,8 @@ e rende disponibili dati puliti per finestre temporali a console live, alert, SQ
 </div>
 
 > **Stato e Confini:** Pronto per l'uso in produzione su un singolo stabilimento e un singolo server
-> (singola replica; uno store condiviso per sessioni e rate-limit su più repliche è il punto aperto
-> nella [roadmap](https://salvo8519.github.io/plclake/project/roadmap/)). PLCLake opera
+> (singola replica; sessioni e rate-limit sono già condivisi tramite PostgreSQL, e il passaggio a
+> più repliche è il punto aperto nella [roadmap](https://salvo8519.github.io/plclake/project/roadmap/)). PLCLake opera
 > esclusivamente in sola lettura: non comanda mai una macchina e non è un sistema di sicurezza
 > ([avvertenze](DISCLAIMER.it.md)). Cronologia completa in [CHANGELOG.md](CHANGELOG.md).
 

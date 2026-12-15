@@ -5,7 +5,36 @@ every change, with upgrade notes, is in the [changelog](https://salvo8519.github
 
 <!-- release notes start -->
 
+## 1.3.0 - 2026-12-16
+
+The first published version since 1.1.0. It brings everything described under 1.2.0, which was
+not published on its own, and the following.
+
+**Data out of PLCLake without database access.** Feature windows of any period can be exported
+from the console or the API as CSV, JSON or NDJSON, filtered by line, machine, window length or
+anomalies. Archived datasets, from the Garage cold tier or from snapshots made in the console,
+can be listed and downloaded in one place. The console also gives ready-made queries for Power BI
+and Grafana.
+
+**A snapshot is complete, and says what it contains.** A snapshot holds every window that
+matches its filters, or is refused with a clear reason; and a snapshot that includes simulated
+data says so, both in the list and in every row of the file.
+
+**A new console.** Light and dark theme, a preferences panel, a new sign-in page and a layout
+that also works on a phone.
+
+**More robust under load.** When the database is slow, the server asks the edge gateway to send
+again later instead of piling up writes; the gateway keeps the readings meanwhile, so nothing is
+lost. Sessions are kept in the database and survive a restart.
+
+**Up-to-date foundations.** PostgreSQL 18, Node.js 26, Python 3.14 and current versions of the
+other components. A new installation needs no special step; an installation that already holds
+data moves it to PostgreSQL 18 with the backup and restore scripts, following the upgrade notes
+in the changelog. The previous database stays untouched until the new version has been checked.
+
 ## 1.2.0 - 2026-11-30
+
+Not published on its own: these changes reached plants with 1.3.0.
 
 This release makes the collected data trustworthy and closes the gaps found by an independent
 review. Read the upgrade notes in the changelog before updating: some behaviour changes on
