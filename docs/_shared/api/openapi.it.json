@@ -3485,6 +3485,13 @@
               "null"
             ]
           },
+          "simulatedRowCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Rows that come from simulation runs (0: measured data only). null when unknown: Garage S3 objects and files placed in the archive by hand."
+          },
           "fromDate": {
             "type": [
               "string",
@@ -3521,6 +3528,7 @@
           "siteId",
           "sizeBytes",
           "rowCount",
+          "simulatedRowCount",
           "fromDate",
           "toDate",
           "createdAt",

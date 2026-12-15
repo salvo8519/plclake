@@ -327,6 +327,7 @@
       "colAction": "Download",
       "sourceGarageS3": "Garage S3",
       "sourceLocalArchive": "Archivio locale",
+      "simulatedRows": "Dati simulati: {{count}} righe su {{total}}",
       "downloadBtn": "Scarica",
       "datasetsItemLabel": "dataset",
       "biTitle": "Connettori Power BI e Grafana",
