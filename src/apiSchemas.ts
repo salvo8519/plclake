@@ -1821,6 +1821,7 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
       400: { description: 'Invalid snapshot request', content: { 'application/json': { schema: ApiErrorSchema } } },
       401: { description: 'Unauthorized', content: { 'application/json': { schema: ApiErrorSchema } } },
       409: { description: 'No feature windows match the requested filters', content: { 'application/json': { schema: ApiErrorSchema } } },
+      413: { description: 'More than 50000 feature windows match: narrow the filters', content: { 'application/json': { schema: ApiErrorSchema } } },
       503: { description: 'PostgreSQL is configured but unavailable', content: { 'application/json': { schema: ApiErrorSchema } } },
     },
   });

@@ -17,6 +17,11 @@ import type { HttpContext } from '../context.ts';
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Feature windows in one cold snapshot. A larger request is refused, never cut silently. */
+export const SNAPSHOT_MAX_ROWS = 50_000;
+const SNAPSHOT_PAGE_ROWS = 5000;
+const featureRowKey = (r: MlFeatureRow) => `${r.site_id}|${r.machine_id}|${r.window_minutes}|${r.window_start}`;
+
 const DEFAULT_FEATURE_CSV_COLUMNS = [
   'site_id',
   'dt',
@@ -373,17 +378,25 @@ export function registerAnalyticsRoutes(apiRouter: Router, ctx: HttpContext): vo
         return;
       }
       try {
-        rows = await dbStore.queryFeatureWindows({
-          siteId,
-          domain,
-          lineId,
-          machineId,
-          fromDate,
-          toDate,
-          includeSimulated,
-          limit: 5000,
-          offset: 0,
-        });
+        // Page through the table; a window written meanwhile can shift a page, so rows are
+        // de-duplicated by their key. One row past the limit is enough to refuse.
+        const byKey = new Map<string, MlFeatureRow>();
+        for (let offset = 0; byKey.size <= SNAPSHOT_MAX_ROWS; offset += SNAPSHOT_PAGE_ROWS) {
+          const page = await dbStore.queryFeatureWindows({
+            siteId,
+            domain,
+            lineId,
+            machineId,
+            fromDate,
+            toDate,
+            includeSimulated,
+            limit: SNAPSHOT_PAGE_ROWS,
+            offset,
+          });
+          for (const row of page) byKey.set(featureRowKey(row), row);
+          if (page.length < SNAPSHOT_PAGE_ROWS) break;
+        }
+        rows = [...byKey.values()];
       } catch (err) {
         logInternalError(err, 'Unable to read feature windows for snapshot', requestId);
         res.status(503).json({ error: 'Unable to read feature windows for snapshot', requestId });
@@ -399,10 +412,17 @@ export function registerAnalyticsRoutes(apiRouter: Router, ctx: HttpContext): vo
           fromDate,
           toDate,
           includeSimulated,
-        })
-        .slice(0, 5000);
+        });
     }
 
+    if (rows.length > SNAPSHOT_MAX_ROWS) {
+      res.status(413).json({
+        error: `More than ${SNAPSHOT_MAX_ROWS} feature windows match these filters. Narrow the date range or the machines, or create several snapshots.`,
+        maxRows: SNAPSHOT_MAX_ROWS,
+        requestId,
+      });
+      return;
+    }
     if (rows.length === 0) {
       res.status(409).json({
         error: 'No feature windows match the requested filters to create a cold snapshot.',

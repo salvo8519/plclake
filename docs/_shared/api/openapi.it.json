@@ -5923,6 +5923,16 @@
               }
             }
           },
+          "413": {
+            "description": "More than 50000 feature windows match: narrow the filters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "503": {
             "description": "PostgreSQL is configured but unavailable",
             "content": {
