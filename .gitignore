@@ -24,6 +24,7 @@ __pycache__/
 # Documentation build: generated config, Zensical cache and copies of docs/_shared (scripts/build-docs.ts)
 .cache/
 /zensical.it.toml
+public/assets/aistudio/
 /docs/en/assets/
 /docs/en/api/
 /docs/en/stylesheets/
