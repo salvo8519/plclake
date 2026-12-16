@@ -50,12 +50,15 @@ mismatch, put the old password back in `.env`, start, then rotate it with the pr
 ### API keys and alert secrets stop working after an upgrade
 
 **Symptom.** Gateways and BI tools get 401, the alert e-mail and webhooks fail, although the
-keys were not changed.
+keys were not changed. At start, the platform log has an error line saying that stored API
+keys, the SMTP password or the webhook secret cannot be decrypted with the current
+`SECRETS_ENCRYPTION_KEY`.
 
 **Cause.** `SECRETS_ENCRYPTION_KEY` differs from the key the secrets were encrypted with, for
 example a new key generated during an upgrade from 1.0, which used `/app/.state/.master.key`.
 
-**Fix.** Put the original key back. For a 1.0 installation, `upgrade-1.0-to-1.1.sh` adopts the
+**Fix.** Put the original key back: the unreadable keys and secrets are kept unchanged, so they
+work again at the next start. For a 1.0 installation, `upgrade-1.0-to-1.1.sh` adopts the
 old key; see [Upgrade from 1.0 to 1.1](operations.md#upgrade-from-10-to-11). If the original key
 is lost, issue new keys and enter the SMTP and webhook secrets again.
 

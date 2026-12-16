@@ -267,6 +267,9 @@ export class AlertEngine {
   private dbStore: DatabaseStore | null;
   private state: PersistedAlertsState;
   private masterKey: Buffer | null = null;
+  /** Stored ciphertexts the current key cannot read, written back unchanged until replaced. */
+  private unreadableSmtpPassword = '';
+  private unreadableWebhookSecret = '';
   private cooldownMap = new Map<string, number>();
   private readonly ruleNotificationLog = new Map<string, number[]>();
 
@@ -316,7 +319,9 @@ export class AlertEngine {
             try {
               decodedPass = decryptSecret(rawPass, key);
             } catch (err) {
-              logger.warn('alerting', 'smtp_password_decrypt_failed', {
+              // Kept encrypted as stored: saving the alert state must not erase it.
+              this.unreadableSmtpPassword = rawPass;
+              logger.error('alerting', 'SMTP password cannot be decrypted with the current SECRETS_ENCRYPTION_KEY: e-mail alerts send without it until the original key is set again or a new password is saved', {
                 reason: err instanceof Error ? err.message : 'decrypt_error',
               });
               decodedPass = '';
@@ -337,7 +342,9 @@ export class AlertEngine {
             try {
               decodedSecret = decryptSecret(rawSecret, key);
             } catch (err) {
-              logger.warn('alerting', 'webhook_secret_decrypt_failed', {
+              // Kept encrypted as stored: saving the alert state must not erase it.
+              this.unreadableWebhookSecret = rawSecret;
+              logger.error('alerting', 'Webhook signing secret cannot be decrypted with the current SECRETS_ENCRYPTION_KEY: webhooks are sent unsigned until the original key is set again or a new secret is saved', {
                 reason: err instanceof Error ? err.message : 'decrypt_error',
               });
               decodedSecret = '';
@@ -373,13 +380,15 @@ export class AlertEngine {
       ...this.state,
       smtp: {
         ...this.state.smtp,
-        password: this.state.smtp.password ? encryptSecret(this.state.smtp.password, key) : '',
+        password: this.state.smtp.password
+          ? encryptSecret(this.state.smtp.password, key)
+          : this.unreadableSmtpPassword,
       },
       webhook: {
         ...this.state.webhook,
         signingSecret: this.state.webhook.signingSecret
           ? encryptSecret(this.state.webhook.signingSecret, key)
-          : '',
+          : this.unreadableWebhookSecret,
       },
     };
 
@@ -443,6 +452,7 @@ export class AlertEngine {
       if (typeof s.username === 'string') this.state.smtp.username = s.username.trim().slice(0, 128);
       if (typeof s.password === 'string' && s.password.length > 0) {
         this.state.smtp.password = s.password;
+        this.unreadableSmtpPassword = '';
       }
       if (typeof s.fromAddress === 'string' && s.fromAddress.trim()) {
         this.state.smtp.fromAddress = s.fromAddress.trim().slice(0, 128);
@@ -464,6 +474,7 @@ export class AlertEngine {
       if (typeof w.url === 'string') this.state.webhook.url = w.url.trim().slice(0, 300);
       if (typeof w.signingSecret === 'string' && w.signingSecret.length > 0) {
         this.state.webhook.signingSecret = w.signingSecret;
+        this.unreadableWebhookSecret = '';
       }
       if (Number.isFinite(Number(w.timeoutMs))) {
         this.state.webhook.timeoutMs = Math.min(15000, Math.max(1000, Number(w.timeoutMs)));

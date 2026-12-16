@@ -1,6 +1,6 @@
 ---
 source: guides/troubleshooting.md
-source_hash: 9bd74929490e
+source_hash: b136ef091836
 ---
 # Risoluzione dei problemi
 
@@ -55,13 +55,16 @@ database.
 ### Chiavi API e segreti degli allarmi smettono di funzionare dopo un aggiornamento
 
 **Sintomo.** Gateway e strumenti di BI ricevono 401, e-mail di allarme e webhook falliscono,
-anche se le chiavi non sono state cambiate.
+anche se le chiavi non sono state cambiate. All'avvio il log della piattaforma ha una riga di
+errore che dice che chiavi API salvate, password SMTP o segreto del webhook non si possono
+decifrare con la `SECRETS_ENCRYPTION_KEY` attuale.
 
 **Causa.** `SECRETS_ENCRYPTION_KEY` è diversa dalla chiave con cui sono stati cifrati i segreti,
 per esempio una chiave nuova generata durante un aggiornamento dalla 1.0, che usava
 `/app/.state/.master.key`.
 
-**Rimedio.** Rimetti la chiave originale. Per un'installazione 1.0, `upgrade-1.0-to-1.1.sh`
+**Rimedio.** Rimetti la chiave originale: le chiavi e i segreti illeggibili restano conservati
+così come sono, quindi tornano a funzionare all'avvio successivo. Per un'installazione 1.0, `upgrade-1.0-to-1.1.sh`
 adotta la vecchia chiave; vedi
 [Aggiornamento dalla 1.0 alla 1.1](operations.md#aggiornamento-dalla-10-alla-11). Se la chiave
 originale è persa, emetti nuove chiavi e inserisci di nuovo i segreti SMTP e del webhook.
