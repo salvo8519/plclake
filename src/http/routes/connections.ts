@@ -18,6 +18,29 @@ import {
 import { withName } from '../../utils/asyncRouter.ts';
 import type { HttpContext } from '../context.ts';
 
+/**
+ * A connection must name a machine type of the PLC catalog and, when it sets its tag bindings,
+ * map the primary channel of that type. Without it the ingest API quarantines every reading
+ * of the machine (missing_primary_metric), and the plant notices only in the gateway log.
+ * Returns the reason to refuse the connection, or null.
+ */
+export function primaryChannelProblem(
+  payload: Partial<PlcConnection>,
+  existing: PlcConnection | undefined,
+  getProfile: (typeId: string) => { typeId: string; primaryKey: string } | null
+): string | null {
+  const machineType = payload.machineType ?? existing?.machineType;
+  if (!machineType) return null;
+  const profile = getProfile(machineType);
+  if (!profile) {
+    return `Machine type "${machineType}" is not in the PLC catalog. Choose a catalog type, or add a custom type with its primary channel in the PLC catalog first.`;
+  }
+  const bindings = payload.tagBindings;
+  if (!bindings || bindings.length === 0) return null;
+  if (bindings.some((b) => b.targetMetric?.trim() === profile.primaryKey)) return null;
+  return `Machine type "${profile.typeId}" needs a tag bound to its primary channel "${profile.primaryKey}". Without it every reading of this machine is quarantined (missing_primary_metric). Bind the tag that measures ${profile.primaryKey}, or choose the machine type whose primary channel this machine measures.`;
+}
+
 /** Plant OT/IT connections: network settings, gateway and scoped key rotation, endpoints, probes, test batches and the on-premise deploy bundle. */
 export function registerConnectionRoutes(apiRouter: Router, ctx: HttpContext): void {
   const { connectionManager, requireScope, probeRateLimit, keyRotateRateLimit } = ctx;
@@ -125,6 +148,12 @@ export function registerConnectionRoutes(apiRouter: Router, ctx: HttpContext): v
         tier === 'strict'
           ? (parsed.data as Partial<PlcConnection>)
           : normalizePermissiveConnectionInput(parsed.data as Record<string, unknown>);
+      const existing = payload.id ? connectionManager.getConnection(payload.id) : undefined;
+      const problem = primaryChannelProblem(payload, existing, (typeId) => ctx.plcCatalogManager.getProfile(typeId));
+      if (problem) {
+        res.status(422).json({ error: problem, tier, requestId });
+        return;
+      }
       const saved = await connectionManager.upsertConnection(payload);
       res.status(payload.id ? 200 : 201).json(saved);
     } catch (err) {

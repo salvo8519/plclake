@@ -116,8 +116,12 @@ With an existing `id` the call updates that connection and replaces its bindings
 syntax for each protocol is in [Edge gateway](edge-gateway.md#tag-addressing).
 
 Every reading must include the primary measure of its machine type (see
-[PLC types](../reference/plc-types.md)): the server quarantines readings without it. The other
-channels are optional; `temp_c`, when bound, must stay between -50 and 250 °C.
+[PLC types](../reference/plc-types.md)): the server quarantines readings without it. For this
+reason a connection is saved only when its machine type is in the PLC catalog and one of its
+tags is bound to the primary measure of that type; otherwise the console and
+`POST /api/v1/connections` answer with the reason (`422`). A machine whose primary measure no
+built-in type matches gets a custom type in the PLC catalog first. The other channels are
+optional; `temp_c`, when bound, must stay between -50 and 250 °C.
 
 ## Probe a connection
 
