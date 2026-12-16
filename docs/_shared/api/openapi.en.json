@@ -4430,6 +4430,16 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Machine type not in the PLC catalog, or no tag bound to the primary channel of the type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         }
       }

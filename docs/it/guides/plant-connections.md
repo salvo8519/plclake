@@ -1,6 +1,6 @@
 ---
 source: guides/plant-connections.md
-source_hash: 2656165d77f2
+source_hash: 909aef64f15a
 ---
 # Connessioni di impianto
 
@@ -124,7 +124,12 @@ sintassi degli indirizzi per ogni protocollo è in
 
 Ogni lettura deve contenere la misura principale del suo tipo di macchina (vedi
 [Tipi di PLC](../reference/plc-types.md)): il server mette in quarantena le letture che non la
-hanno. Gli altri canali sono facoltativi; `temp_c`, se associato, deve restare fra -50 e 250 °C.
+hanno. Per questo una connessione si salva solo se il suo tipo di macchina è nel catalogo PLC e
+uno dei suoi tag è collegato alla misura principale di quel tipo; altrimenti la console e
+`POST /api/v1/connections` rispondono con il motivo (`422`). Una macchina la cui misura
+principale non corrisponde a nessun tipo predefinito riceve prima un tipo personalizzato nel
+catalogo PLC. Gli altri canali sono facoltativi; `temp_c`, se associato, deve restare fra -50 e
+250 °C.
 
 ## Sondare una connessione
 

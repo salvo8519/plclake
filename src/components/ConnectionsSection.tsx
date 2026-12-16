@@ -289,6 +289,19 @@ export function ConnectionsSection({
   const handleSaveConnection = async (e: FormEvent) => {
     e.preventDefault();
     setActionBanner(null);
+    // Same rule as the server: without the primary channel of its type, every reading of the
+    // machine would be quarantined.
+    const typeProfile = plcCatalog?.profiles.find((p) => p.typeId === draft.machineType);
+    if (typeProfile && !draft.tagBindings.some((b) => b.targetMetric.trim() === typeProfile.primaryKey)) {
+      setActionBanner({
+        kind: 'err',
+        text: t('operations:connections.registry.missingPrimaryChannel', {
+          machineType: typeProfile.typeId,
+          primaryKey: typeProfile.primaryKey,
+        }),
+      });
+      return;
+    }
     const resp = await apiFetch('/api/v1/connections', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -311,7 +324,14 @@ export function ConnectionsSection({
       }),
     });
     if (!resp.ok) {
-      setActionBanner({ kind: 'err', text: t('operations:connections.registry.saveConnectionError') });
+      const detail =
+        resp.status === 422 ? ((await resp.json().catch(() => null)) as { error?: string } | null)?.error : undefined;
+      setActionBanner({
+        kind: 'err',
+        text: detail
+          ? `${t('operations:connections.registry.saveConnectionError')} ${detail}`
+          : t('operations:connections.registry.saveConnectionError'),
+      });
       return;
     }
     const payload = (await resp.json()) as { state: ConnectionsStateResponse };

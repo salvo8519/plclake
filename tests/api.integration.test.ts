@@ -147,6 +147,49 @@ describe('Industrial Telemetry API Integration & Security Suite', () => {
     expect(channels.body.projectedFeatureWindow.cycle_ms_mean).toBeNull();
   });
 
+  it('refuses a connection that would have every reading quarantined', async () => {
+    // Found in the 1.4 interoperability run: a connection without the primary channel of its
+    // machine type, or with a type outside the catalog, was saved, and the ingest API then
+    // quarantined 100% of its readings (missing_primary_metric).
+    const base = {
+      name: 'Energy meter',
+      machineId: 'METER-01',
+      lineId: 'line-1',
+      protocol: 'modbus-tcp',
+      deploymentTopology: 'edge-gateway-push',
+      host: '10.0.0.20',
+      port: 502,
+      endpointOrTopic: 'unit=1',
+      pollIntervalSec: 2,
+      authMode: 'anonymous',
+    };
+    const post = (body: object) =>
+      request(app).post('/api/v1/connections').set('Authorization', `Bearer ${adminToken}`).send(body);
+
+    const unknownType = await post({ ...base, machineType: 'energy-meter' });
+    expect(unknownType.status).toBe(422);
+    expect(unknownType.body.error).toContain('not in the PLC catalog');
+
+    const noPrimary = await post({
+      ...base,
+      machineType: 'power-meter',
+      tagBindings: [{ sourceTag: 'HR:40003:float32', targetMetric: 'voltage_v', scaleFactor: 1, unit: 'V' }],
+    });
+    expect(noPrimary.status).toBe(422);
+    expect(noPrimary.body.error).toContain('"power_kw"');
+
+    const ok = await post({
+      ...base,
+      machineType: 'power-meter',
+      tagBindings: [{ sourceTag: 'HR:40001:float32', targetMetric: 'power_kw', scaleFactor: 1, unit: 'kW' }],
+    });
+    expect(ok.status).toBe(201);
+
+    // An update that does not touch the bindings keeps them and is accepted.
+    const renamed = await post({ ...base, id: ok.body.connection.id, name: 'Main meter', machineType: 'power-meter' });
+    expect(renamed.status).toBe(200);
+  });
+
   it('blocks SSRF probes against cloud metadata endpoints', async () => {
     const created = await request(app)
       .post('/api/v1/connections')

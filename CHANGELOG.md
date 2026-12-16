@@ -7,6 +7,7 @@ All notable changes to this project are documented in this file following [Keep 
 ### Fixed
 
 - **Edge gateway, OPC UA: one bad node no longer loses the whole machine.** A node with a status other than Good (for example `BadSensorFailure` from a disconnected sensor), a node the server does not know or a malformed node id made the whole poll of the connection fail, so its valid readings were lost too. Each node now fails alone and is reported in `invalid_values`; values with a bad status are never stored. All nodes of a connection are read in one request instead of one request per node. Found in the 1.4 interoperability run.
+- **A connection that would lose all its data is refused when saved.** The console and `POST /api/v1/connections` accepted a machine type outside the PLC catalog (it was then treated as a generic PLC) or tag bindings without the primary channel of the type; the ingest API then quarantined every reading of the machine (`missing_primary_metric`), visible only in the gateway log. Such a connection is now refused with the reason (`422`), and the console says which channel to bind. Existing connections are not changed. Found in the 1.4 interoperability run.
 
 ## [1.3.0] - 2026-12-16
 

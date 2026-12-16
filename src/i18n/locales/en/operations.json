@@ -432,6 +432,7 @@
       "batchFailedStatus": "Batch dispatch failed ({{status}})",
       "batchFailedError": "Test batch dispatch failed",
       "saveConnectionError": "Failed to save PLC/meter connection.",
+      "missingPrimaryChannel": "Not saved: machine type {{machineType}} needs a tag bound to its primary channel {{primaryKey}}. Without it, every reading of this machine would be quarantined.",
       "saveConnectionOk": "Saved endpoint {{machineId}} ({{host}}:{{port}})."
     },
     "drawer": {

@@ -1446,6 +1446,10 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
         content: { 'application/json': { schema: ConnectionUpsertResponseSchema } },
       },
       400: { description: 'Validation error', content: { 'application/json': { schema: ApiErrorSchema } } },
+      422: {
+        description: 'Machine type not in the PLC catalog, or no tag bound to the primary channel of the type',
+        content: { 'application/json': { schema: ApiErrorSchema } },
+      },
     },
   });
 

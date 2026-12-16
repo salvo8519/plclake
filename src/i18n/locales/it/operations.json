@@ -432,6 +432,7 @@
       "batchFailedStatus": "Invio batch fallito ({{status}})",
       "batchFailedError": "Invio batch di test fallito",
       "saveConnectionError": "Impossibile salvare la connessione PLC/contatore.",
+      "missingPrimaryChannel": "Non salvata: il tipo di macchina {{machineType}} richiede un tag collegato al suo canale principale {{primaryKey}}. Senza, tutte le letture di questa macchina finirebbero in quarantena.",
       "saveConnectionOk": "Endpoint {{machineId}} ({{host}}:{{port}}) salvato."
     },
     "drawer": {
