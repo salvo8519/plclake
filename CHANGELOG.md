@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file following [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- **Edge gateway, OPC UA: one bad node no longer loses the whole machine.** A node with a status other than Good (for example `BadSensorFailure` from a disconnected sensor), a node the server does not know or a malformed node id made the whole poll of the connection fail, so its valid readings were lost too. Each node now fails alone and is reported in `invalid_values`; values with a bad status are never stored. All nodes of a connection are read in one request instead of one request per node. Found in the 1.4 interoperability run.
+
 ## [1.3.0] - 2026-12-16
 
 First published release after 1.1.0: it contains all of 1.2.0, which was not published on its own, and the changes below. A new installation needs no special step. An existing installation reads the upgrade notes first: the move to PostgreSQL 18 copies the data into a new volume.
