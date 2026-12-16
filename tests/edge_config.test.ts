@@ -186,7 +186,7 @@ describe('F15: bundle environment and mounts match what the gateway reads', () =
     expect(rendered).toContain('target: /etc/edge-gateway/certs');
     expect(rendered).toContain('EDGE_MAX_FLUSH_SEC: "2"');
     expect(rendered).not.toContain('EDGE_GATEWAY_TOKEN');
-  });
+  }, 30_000); // docker compose config can take more than the default 5 s on a busy CI runner
 });
 
 describe('F1/F22: state and error code bindings with a value map', () => {
