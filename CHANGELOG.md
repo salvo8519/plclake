@@ -4,24 +4,33 @@ All notable changes to this project are documented in this file following [Keep 
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-16
+
+First published release after 1.1.0: it contains all of 1.2.0, which was not published on its own, and the changes below. A new installation needs no special step. An existing installation reads the upgrade notes first: the move to PostgreSQL 18 copies the data into a new volume.
+
 ### Upgrade notes
 
-- **Password reset with the server running**: `admin-reset-password` no longer needs the server to be stopped or restarted. Run it in the running app container (`docker compose exec`, `kubectl exec`); the server applies the new password at the next sign-in and ends the sessions of the account within 10 seconds. A server of 1.2 or earlier still needs the restart.
+- **PostgreSQL 18**: all Docker Compose stacks, the backup and restore helpers, the generated edge bundles (`local-db` profile) and CI use `postgres:18-alpine`, mounted on `/var/lib/postgresql` in a new volume (`plclake_pgdata_18`, `telemetry_pgdata_18`, `postgres_data_18`). A new installation needs nothing. An installation that already holds data in PostgreSQL 16 moves it with `./backup.sh` before the update and `./restore.sh` after it, as described in [Operations, upgrade PostgreSQL from 16 to 18](https://salvo8519.github.io/plclake/guides/operations/#upgrade-postgresql-from-16-to-18). The PostgreSQL 16 volume is left untouched, so the previous version can be started again until the new one has been checked. The edge gateway spool and the Garage metadata are not affected.
+- **Node.js 26 and Python 3.14**: the platform image runs on Node.js 26 (`node:26-alpine`). The edge gateway, the virtual PLC and the dataset builder need Python 3.14 (`requires-python = ">=3.14"`, image `python:3.14-slim`): an edge gateway installed directly on a plant PC, without the container, needs Python 3.14 there before the update.
+- **Password reset with the server running**: `admin-reset-password` no longer needs the server to be stopped or restarted. Run it in the running app container (`docker compose exec`, `kubectl exec`); the server applies the new password at the next sign-in and ends the sessions of the account within 10 seconds.
 - **ML kit development stack**: start it with `make up` (or `scripts/dev-up.sh`), which generates the secrets left empty in `.env` and prepares the Garage cold tier. `docker-compose.yml` no longer has the invalid default Garage keys `garageadmin`.
-- **PostgreSQL 18 and dedicated PG 18 volumes**: all Docker Compose stacks, backup/restore helpers, generated edge bundles (`local-db` profile), and CI now run `postgres:18-alpine` mounted on `/var/lib/postgresql` with dedicated PG 18 volumes (`plclake_pgdata_18`, `telemetry_pgdata_18`, `postgres_data_18`). Existing PostgreSQL 16 installations migrate via `./backup.sh` and `./restore.sh` (keeping the old PG 16 volume untouched until verified; see `docs/en/guides/operations.md`). Edge gateway SQLite spool and Garage metadata are unchanged.
-- **Node.js 26 LTS and Python 3.14 runtimes**: platform containers and CI now target Node.js 26 (`node:26-alpine`), and the OT edge gateway, dataset kit, and documentation workflows now target Python 3.14 (`python:3.14-slim`, `requires-python = ">=3.14"`). Regenerate `package-lock.json` (`npm install --package-lock-only`) and `project_repo/machine-logs-ml-pipeline/src/requirements-lock.txt` (`uv pip compile ... --python-version 3.14 --generate-hashes`) before building production images from a local checkout.
 
 ### Added
 
-- **Unified hot and cold data API**: `GET /api/v1/features` exports granular 1/5/15-minute feature windows in JSON, formula-safe CSV, or NDJSON with `siteId`, `domain`, `lineId`, `machineId`, `windowMinutes`, date range, and `anomalousOnly` filters. `GET /api/v1/datasets`, `POST /api/v1/datasets/snapshot`, and `GET /api/v1/datasets/:id/download` expose Garage S3 Parquet partitions (signed server-side with AWS SigV4) and a confined local cold archive fallback (`COLD_ARCHIVE_DIR`), with audit entries on exports and downloads.
-- **Fleet Evaluation Data Export & BI tab**: operators and BI analysts can export filtered hot-tier feature windows, browse and download cold-tier datasets, create local snapshots, and copy parameterized Power BI (Power Query M) and Grafana (PostgreSQL) snippets directly from the console.
-- **Shared PostgreSQL session and rate-limit stores**: when `DATABASE_URL` is configured, console sessions (`auth_sessions`) and rate-limit buckets (`rate_limit_buckets`) are stored in PostgreSQL behind `SessionStore` and `RateLimitStore` interfaces, surviving restarts and sharing state across replicas (ADR 0008).
-- **Ingestion port seam and golden contract fixtures**: `POST /api/v1/ingest/batch` routes through `IngestionPort` with bounded pending-write backpressure (`INGEST_MAX_PENDING_WRITES`, returning `503` with `Retry-After` when saturated), validated by language-agnostic golden telemetry fixtures.
+- **Feature windows and archived datasets through the API**: `GET /api/v1/features` exports 1, 5 or 15-minute feature windows as JSON, formula-safe CSV or NDJSON, with the filters of the daily KPIs plus `windowMinutes` and `anomalousOnly`. `GET /api/v1/datasets`, `POST /api/v1/datasets/snapshot` and `GET /api/v1/datasets/:id/download` list and download the Parquet partitions in Garage S3 (requests signed by the server with AWS SigV4) and the snapshots of a local archive (`COLD_ARCHIVE_DIR`). Exports, snapshots and downloads are recorded in the audit log. See [Extraction](https://salvo8519.github.io/plclake/data/extraction/).
+- **Data export & BI tab** in Fleet evaluation: export filtered feature windows, browse and download datasets, create snapshots, and copy ready-made Power BI (Power Query M) and Grafana (PostgreSQL) queries.
+- **Console redesign**: light and dark theme, a preferences panel (language, sidebar layout, account), a new sign-in page, and a layout that also works on a phone.
+- **Shared PostgreSQL stores for sessions and rate limits**: with `DATABASE_URL` set, console sessions (`auth_sessions`) and rate-limit counters (`rate_limit_buckets`) are kept in PostgreSQL behind the `SessionStore` and `RateLimitStore` interfaces ([ADR 0008](https://salvo8519.github.io/plclake/project/adr/0008-core-extension-seams-shared-stores-and-hot-cold-api/)). Sessions survive a restart. A single replica stays the supported setup until the multi-replica rollout is tested (issue #4).
+- **Ingestion backpressure**: `POST /api/v1/ingest/batch` goes through an `IngestionPort` that limits the writes waiting for PostgreSQL (`INGEST_MAX_PENDING_WRITES`) and answers `503` with `Retry-After` when it is full, so the edge gateway keeps the readings in its spool and sends them again. Golden telemetry fixtures check the contract in every language.
+- **Role preview for development**: when authentication is not enforced (development, never production), the sign-in page offers Admin, Operator and User buttons that show the console as that role would see it. They change only the interface; the server does not apply that role's permissions.
 
 ### Changed
 
-- **PostgreSQL feature upserts and `site_id` indexing**: `upsertFeatureRows` uses columnar `UNNEST` batches of up to 500 deduplicated rows with fixed array parameters; `ml_machine_features` adds `(site_id, dt, machine_id)` indexing and `GET /api/v1/ba/kpi` accepts `siteId`.
-- **Container images, runtimes & dependencies**: upgraded pinned container images across Compose stacks to PostgreSQL `18-alpine`, PgBouncer `v1.26.1-p0`, Caddy `2.11.9-alpine`, Prometheus `v3.13.7` (LTS), Grafana `12.4.17`, Mailpit `v1.35.0`, and Garage `v1.1.0`; upgraded platform runtime to Node.js `26-alpine` with Express `5.3.0`, `@types/express` `5.0.6`, `@types/node` `26.6.12`, and `lucide-react` `1.91.0` (retaining TypeScript `6.0.3` for `typescript-eslint` compatibility); upgraded edge gateway and CI to Python `3.14` and Zensical `0.1.6`.
+- **Feature writes and site filter**: `upsertFeatureRows` writes batches of up to 500 de-duplicated rows with `UNNEST`; `ml_machine_features` has an index on `(site_id, dt, machine_id)` and `GET /api/v1/ba/kpi` accepts `siteId`.
+- **Runtimes and images**: Node.js 26 with Express 5, Python 3.14, PostgreSQL 18, PgBouncer 1.26.1, Caddy 2.11.9, Prometheus 3.13.7, Grafana 12.4.17, Mailpit 1.35.0, Garage 1.1.0, Zensical 0.1.6.
+- **README badges** are SVG files in the repository, generated by `npm run sync:badges`, instead of images from an external service.
+- **API reference**: the Scalar page follows the console style.
+- **IEC 62443 self-assessment**: the page states the version the rows were checked against (`assessed_version` in `docs/assessments/iec62443-4-2.yaml`), which no longer follows the product version by itself.
 
 ### Fixed
 
@@ -31,6 +40,8 @@ All notable changes to this project are documented in this file following [Keep 
 - ML kit: the Garage cold tier is prepared by one idempotent script, `scripts/garage-bootstrap.sh`, used by `install-onprem.sh` and by the new `scripts/dev-up.sh`. It also creates the quarantine bucket, which the builder's key cannot create, so the quarantine upload no longer fails on Garage. A CI job starts Garage, runs the bootstrap twice and uploads through the builder's own code (issue #16).
 
 ## [1.2.0] - 2026-11-30
+
+Not published on its own: these changes are part of 1.3.0.
 
 Second hardening round, from an independent review panel and four security/reliability scouts, and a correction of the data path so that stored values are measured, never invented. The only additions serve those fixes: a quarantine read endpoint and a password reset command.
 

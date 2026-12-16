@@ -10,7 +10,9 @@ data.
 | --- | --- |
 | Daily KPIs per machine for a report, a spreadsheet or Power BI, without database access | `GET /api/v1/ba/kpi` (JSON or CSV) |
 | What is happening now: last readings, quarantine, newest feature windows | `GET /api/v1/pipeline/runs/latest` or the live stream |
+| Feature windows of a period (1, 5 or 15 minutes) for BI or a script, without database access | `GET /api/v1/features` (JSON, CSV or NDJSON) |
 | Long history, window-level detail, joins with other tables | SQL on `ml_machine_features` and the `vw_ba_*` views |
+| A fixed file of a period to keep, share or load later | [Archived datasets](#archived-datasets): `GET /api/v1/datasets` |
 | Files for analytics or machine learning | [Datasets](datasets.md) |
 
 ## Credentials
@@ -76,6 +78,62 @@ The CSV has a header row, comma separators and every value in double quotes. To 
 who opens the file in Excel, a text value that starts with `=`, `+`, `-`, `@`, a tab or a
 carriage return is prefixed with an apostrophe, so it is shown as text and never run as a
 formula. Numbers, including negative ones, are written as numbers.
+
+## Feature windows
+
+`GET /api/v1/features` returns the feature windows themselves: one row per machine and window,
+the same rows as `ml_machine_features`. It takes the filters of the daily KPIs (`fromDate`,
+`toDate`, `domain`, `machineType`, `lineId`, `machineId`, `siteId`, `fields`, `limit`, `offset`,
+`source`, `includeSimulated`) and adds:
+
+| Query parameter | Effect |
+| --- | --- |
+| `windowMinutes` | `1`, `5` or `15`: only windows of that length |
+| `anomalousOnly` | `true`: only windows marked anomalous |
+| `format` | `json` (default), `csv` or `ndjson` (one JSON object per line) |
+
+```bash
+# One day of 5-minute windows of one machine, as CSV
+curl -sS "$PLCLAKE_URL/api/v1/features?format=csv&fromDate=2026-12-01&toDate=2026-12-01&machineId=M-01&windowMinutes=5" \
+  -H "X-API-Key: $PLCLAKE_READ_KEY" -o features.csv
+```
+
+Paging, the `X-Has-More` header and the CSV protection work as for the daily KPIs. Rows of
+simulation runs appear only with `includeSimulated=true`, marked `is_simulated`. Every CSV or
+NDJSON export is recorded in the audit log.
+
+## Archived datasets
+
+A dataset is a file of feature windows kept for later: for a model, a report to repeat, or a
+colleague without access to the console. PLCLake lists two kinds:
+
+- **Garage S3**: the Parquet partitions written by the [dataset builder kit](datasets.md#the-dataset-builder-kit),
+  when `S3_COLD_ENDPOINT`, `S3_COLD_BUCKET` and the keys are set
+  ([configuration](../reference/configuration.md)). The server signs the requests; the keys never
+  reach the browser.
+- **Local archive**: snapshots created from the console or the API, kept in `COLD_ARCHIVE_DIR`
+  (`.state/cold-archive` by default, at most 200 files).
+
+```bash
+# List the datasets
+curl -sS "$PLCLAKE_URL/api/v1/datasets" -H "X-API-Key: $PLCLAKE_READ_KEY"
+
+# Create a snapshot of one week (needs a key with the admin scope)
+curl -sS -X POST "$PLCLAKE_URL/api/v1/datasets/snapshot" \
+  -H "X-API-Key: $PLCLAKE_ADMIN_KEY" -H "Content-Type: application/json" \
+  -d '{"fromDate":"2026-12-01","toDate":"2026-12-07","format":"csv","label":"week-49"}'
+
+# Download it by the id that the list or the creation returned
+curl -sS "$PLCLAKE_URL/api/v1/datasets/<id>/download" -H "X-API-Key: $PLCLAKE_READ_KEY" -OJ
+```
+
+A snapshot holds every window that matches its filters, up to 50000; when more match, the
+request is refused with `413` and the range has to be narrowed. Each entry of the list carries
+`simulatedRowCount`: `0` for measured data only, the number of rows from simulation runs when
+the snapshot was created with `includeSimulated`, `null` when unknown (Garage S3 objects and
+files placed in the archive by hand). In the console, the same functions are in **Fleet
+evaluation, Data export & BI**. Downloads are limited to 100 MB per file and recorded in the
+audit log.
 
 ## Live data
 

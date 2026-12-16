@@ -1,6 +1,6 @@
 ---
 source: data/extraction.md
-source_hash: 7641d0351623
+source_hash: 8091135b8e46
 ---
 # Estrazione
 
@@ -13,7 +13,9 @@ PostgreSQL. Per analisti, tecnici BI e chiunque scriva uno script sui dati di st
 | --- | --- |
 | KPI giornalieri per macchina per un report, un foglio di calcolo o Power BI, senza accesso al database | `GET /api/v1/ba/kpi` (JSON o CSV) |
 | Che cosa succede ora: ultime letture, quarantena, finestre di feature più recenti | `GET /api/v1/pipeline/runs/latest` o lo stream live |
+| Finestre di feature di un periodo (1, 5 o 15 minuti) per la BI o uno script, senza accesso al database | `GET /api/v1/features` (JSON, CSV o NDJSON) |
 | Storico lungo, dettaglio per finestra, unioni con altre tabelle | SQL su `ml_machine_features` e sulle viste `vw_ba_*` |
+| Un file fisso di un periodo da conservare, condividere o caricare in seguito | [Dataset archiviati](#dataset-archiviati): `GET /api/v1/datasets` |
 | File per analisi o machine learning | [Dataset](datasets.md) |
 
 ## Credenziali
@@ -81,6 +83,62 @@ doppie. Per proteggere chi apre il file in Excel, un valore di testo che inizia 
 `-`, `@`, una tabulazione o un ritorno a capo viene preceduto da un apostrofo, così viene
 mostrato come testo e mai eseguito come formula. I numeri, compresi quelli negativi, restano
 numeri.
+
+## Finestre di feature
+
+`GET /api/v1/features` restituisce le finestre di feature vere e proprie: una riga per macchina e
+finestra, le stesse righe di `ml_machine_features`. Accetta i filtri dei KPI giornalieri
+(`fromDate`, `toDate`, `domain`, `machineType`, `lineId`, `machineId`, `siteId`, `fields`,
+`limit`, `offset`, `source`, `includeSimulated`) e aggiunge:
+
+| Parametro | Effetto |
+| --- | --- |
+| `windowMinutes` | `1`, `5` o `15`: solo le finestre di quella durata |
+| `anomalousOnly` | `true`: solo le finestre segnate come anomale |
+| `format` | `json` (predefinito), `csv` o `ndjson` (un oggetto JSON per riga) |
+
+```bash
+# Un giorno di finestre da 5 minuti di una macchina, in CSV
+curl -sS "$PLCLAKE_URL/api/v1/features?format=csv&fromDate=2026-12-01&toDate=2026-12-01&machineId=M-01&windowMinutes=5" \
+  -H "X-API-Key: $PLCLAKE_READ_KEY" -o features.csv
+```
+
+La paginazione, l'header `X-Has-More` e la protezione del CSV funzionano come per i KPI
+giornalieri. Le righe delle simulazioni compaiono solo con `includeSimulated=true`, segnate con
+`is_simulated`. Ogni esportazione CSV o NDJSON viene registrata nel log di audit.
+
+## Dataset archiviati
+
+Un dataset è un file di finestre di feature conservato per dopo: per un modello, per un report da
+ripetere, o per un collega che non ha accesso alla console. PLCLake ne elenca di due tipi:
+
+- **Garage S3**: le partizioni Parquet scritte dal [kit del dataset builder](datasets.md#il-kit-del-dataset-builder),
+  quando sono impostati `S3_COLD_ENDPOINT`, `S3_COLD_BUCKET` e le chiavi
+  ([configurazione](../reference/configuration.md)). Le richieste le firma il server; le chiavi non
+  arrivano mai al browser.
+- **Archivio locale**: gli snapshot creati dalla console o dall'API, conservati in
+  `COLD_ARCHIVE_DIR` (`.state/cold-archive` se non impostato, al massimo 200 file).
+
+```bash
+# Elenco dei dataset
+curl -sS "$PLCLAKE_URL/api/v1/datasets" -H "X-API-Key: $PLCLAKE_READ_KEY"
+
+# Snapshot di una settimana (serve una chiave con scope admin)
+curl -sS -X POST "$PLCLAKE_URL/api/v1/datasets/snapshot" \
+  -H "X-API-Key: $PLCLAKE_ADMIN_KEY" -H "Content-Type: application/json" \
+  -d '{"fromDate":"2026-12-01","toDate":"2026-12-07","format":"csv","label":"week-49"}'
+
+# Download con l'id restituito dall'elenco o dalla creazione
+curl -sS "$PLCLAKE_URL/api/v1/datasets/<id>/download" -H "X-API-Key: $PLCLAKE_READ_KEY" -OJ
+```
+
+Uno snapshot contiene tutte le finestre che corrispondono ai filtri, fino a 50000; se ne
+corrispondono di più la richiesta viene rifiutata con `413` e va ristretto l'intervallo. Ogni voce
+dell'elenco riporta `simulatedRowCount`: `0` per soli dati misurati, il numero di righe delle
+simulazioni se lo snapshot è stato creato con `includeSimulated`, `null` se non è noto (oggetti
+Garage S3 e file messi a mano nell'archivio). Nella console le stesse funzioni sono in
+**Valutazione flotta, Export dati e BI**. I download sono limitati a 100 MB per file e
+registrati nel log di audit.
 
 ## Dati live
 

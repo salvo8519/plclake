@@ -945,6 +945,8 @@ interface IecRequirement {
 
 interface IecAssessment {
   assessed_on: string;
+  /** Version that was assessed: a release does not re-assess itself by bumping the version. */
+  assessed_version: string;
   standard: string;
   requirements: IecRequirement[];
 }
@@ -966,14 +968,14 @@ function iecEvidenceLink(evidence: string): string {
 }
 
 function renderIecSummary(lang: Lang): string {
-  const { requirements, assessed_on, standard } = loadIecAssessment();
+  const { requirements, assessed_on, assessed_version, standard } = loadIecAssessment();
   const rows = (Object.keys(IEC_STATUSES) as IecStatus[]).map((status) => [
     t(lang, IEC_STATUSES[status]),
     String(requirements.filter((r) => r.status === status).length),
   ]);
   rows.push([t(lang, 'Total'), String(requirements.length)]);
   return [
-    `${t(lang, 'Assessed on')} ${assessed_on} · PLCLake ${APP_META.version} · ${standard}`,
+    `${t(lang, 'Assessed on')} ${assessed_on} · PLCLake ${assessed_version} · ${standard}`,
     '',
     table([t(lang, 'Status'), t(lang, 'Requirements')], rows),
   ].join('\n');

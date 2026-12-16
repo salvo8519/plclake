@@ -1,10 +1,10 @@
 ---
 source: guides/verify-release.md
-source_hash: 76e46c0b792c
+source_hash: b99cd9ea66bb
 ---
 # Verificare un'immagine di rilascio
 
-Ogni immagine PLCLake pubblicata dalla versione 1.2.0 in poi porta tre prove: una firma, la
+Ogni immagine PLCLake pubblicata dalla versione 1.3.0 in poi porta tre prove: una firma, la
 provenienza della build e una distinta dei componenti software (SBOM). Permettono a chi installa
 PLCLake di controllare, prima di avviarla, che l'immagine sia stata costruita dal workflow di
 rilascio di questo repository e che cosa contiene. I controlli richiedono l'accesso a GitHub
@@ -22,12 +22,12 @@ eseguono sulla macchina che scarica le immagini.
 Installate [cosign](https://docs.sigstore.dev/cosign/system_config/installation/), poi:
 
 ```bash
-cosign verify ghcr.io/salvo8519/plclake:1.2.0 \
-  --certificate-identity 'https://github.com/salvo8519/plclake/.github/workflows/release.yml@refs/tags/v1.2.0' \
+cosign verify ghcr.io/salvo8519/plclake:1.3.0 \
+  --certificate-identity 'https://github.com/salvo8519/plclake/.github/workflows/release.yml@refs/tags/v1.3.0' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-Il comando riesce solo per un'immagine firmata da `release.yml` eseguito sul tag `v1.2.0`; per un'altra versione cambiate sia il tag dell'immagine sia l'identità. Stampa il digest verificato (`sha256:...`): usate quel digest nei comandi che seguono, così leggete esattamente l'immagine verificata.
+Il comando riesce solo per un'immagine firmata da `release.yml` eseguito sul tag `v1.3.0`; per un'altra versione cambiate sia il tag dell'immagine sia l'identità. Stampa il digest verificato (`sha256:...`): usate quel digest nei comandi che seguono, così leggete esattamente l'immagine verificata.
 Anche le immagini di staging costruite da `main` sono firmate, con l'identità che termina in
 `@refs/heads/main`: non accettate quell'identità per un'installazione di produzione. Un'immagine
 non firmata o alterata fallisce con `no matching signatures`: non avviatela.
@@ -46,9 +46,9 @@ provenienza indica il commit, così l'immagine si collega al sorgente e al
 ## Fissare il digest
 
 Un tag si può spostare, un digest no. Dopo la verifica scrivete il digest nell'installazione
-(`PLCLAKE_IMAGE=ghcr.io/salvo8519/plclake:1.2.0@sha256:...` on-premise,
-`--set image.tag="1.2.0@sha256:..."` con Helm), così l'impianto esegue esattamente l'immagine
+(`PLCLAKE_IMAGE=ghcr.io/salvo8519/plclake:1.3.0@sha256:...` on-premise,
+`--set image.tag="1.3.0@sha256:..."` con Helm), così l'impianto esegue esattamente l'immagine
 controllata. Il digest è stampato da `cosign verify` e da
-`docker buildx imagetools inspect ghcr.io/salvo8519/plclake:1.2.0`.
+`docker buildx imagetools inspect ghcr.io/salvo8519/plclake:1.3.0`.
 
-Le immagini pubblicate prima della 1.2.0 non hanno firma né attestazioni.
+Le immagini pubblicate prima della 1.3.0 non hanno firma né attestazioni.
