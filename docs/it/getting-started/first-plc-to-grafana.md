@@ -1,6 +1,6 @@
 ---
 source: getting-started/first-plc-to-grafana.md
-source_hash: 101b9270cf4e
+source_hash: f31e08c192f7
 ---
 # Il primo PLC in Grafana
 
@@ -176,3 +176,5 @@ Ferma il banco con `docker rm -f plc-bench`, poi modifica la connessione:
    [Edge gateway](../guides/edge-gateway.md#autenticazione-e-certificati).
 5. Salva la connessione. Il gateway riceve la modifica alla successiva sincronizzazione della
    configurazione, entro 30 secondi.
+
+Poi verifica il risultato passo per passo con [Primo collaudo su un PLC reale](../guides/field-test.md).

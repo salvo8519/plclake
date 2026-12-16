@@ -168,3 +168,5 @@ Stop the bench with `docker rm -f plc-bench`, then edit the connection:
    [Edge gateway](../guides/edge-gateway.md#authentication-and-certificates).
 5. Save the connection. The gateway picks up the change at its next configuration sync, within
    30 seconds.
+
+Then check the result step by step with [First test on a real PLC](../guides/field-test.md).
