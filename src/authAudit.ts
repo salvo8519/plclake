@@ -349,6 +349,11 @@ export class AuthAuditManager {
   private usersReloadPending = false;
   private usersWatchTimer: NodeJS.Timeout | null = null;
   private apiTokens: RuntimeApiToken[] = [];
+  /**
+   * Stored keys that the current encryption key cannot read, kept unchanged: they are refused
+   * while unreadable, and become valid again when the key that encrypted them is set back.
+   */
+  private unreadableApiTokens: StoredApiToken[] = [];
   private lastTokenUsagePersistMs = 0;
   private auditLogs: AuditLogEntry[] = [];
   private rolePermissions: RolePermissionsMatrix = {
@@ -1436,26 +1441,43 @@ export class AuthAuditManager {
     }
 
     const hydrated: RuntimeApiToken[] = [];
+    const unreadable: StoredApiToken[] = [];
     for (const item of loaded) {
       if (!item || typeof item.tokenHashEncrypted !== 'string') continue;
+      let decryptedHash = '';
       try {
-        const decryptedHash = decryptSecret(item.tokenHashEncrypted, this.masterKey);
-        if (/^[0-9a-f]{64}$/i.test(decryptedHash)) {
-          hydrated.push({
-            ...item,
-            tokenHashRuntime: decryptedHash,
-          });
-        }
+        decryptedHash = decryptSecret(item.tokenHashEncrypted, this.masterKey);
       } catch {
-        // Skip records encrypted with an unreadable/corrupted key
+        decryptedHash = '';
+      }
+      if (/^[0-9a-f]{64}$/i.test(decryptedHash)) {
+        hydrated.push({ ...item, tokenHashRuntime: decryptedHash });
+      } else {
+        unreadable.push(item);
       }
     }
     this.apiTokens = hydrated;
+    this.unreadableApiTokens = unreadable;
+    if (unreadable.length > 0) {
+      // Usually SECRETS_ENCRYPTION_KEY (or .state/.master.key) differs from the one that wrote
+      // the keys, for example after a restore with a new .env. Dropping them would delete every
+      // integration key at the next write: they are kept, refused, and reported.
+      logger.error(
+        'security',
+        `${unreadable.length} stored API key(s) cannot be decrypted with the current SECRETS_ENCRYPTION_KEY: they are refused until the key that encrypted them is set again, and kept unchanged`,
+        { unreadableApiKeys: unreadable.length, readableApiKeys: hydrated.length }
+      );
+    }
   }
 
   private async persistApiTokens(): Promise<void> {
     // A lost revocation would bring a revoked key back at the next restart: failures are reported.
-    await this.persistMirroredState('api_tokens', this.apiTokensFile, this.apiTokens.map(stripRuntimeToken), 0o600);
+    await this.persistMirroredState(
+      'api_tokens',
+      this.apiTokensFile,
+      [...this.apiTokens.map(stripRuntimeToken), ...this.unreadableApiTokens],
+      0o600
+    );
   }
 
   listApiTokens(): {
