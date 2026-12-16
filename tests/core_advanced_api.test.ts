@@ -293,6 +293,53 @@ describe('Garage S3 SigV4 Cold Dataset Catalog', () => {
   });
 });
 
+describe('Garage S3 listing with more than one page', () => {
+  it('follows the continuation token so the newest partitions are listed', async () => {
+    // Found while checking 1.3.0: only the first ListObjectsV2 page was read. Keys come in
+    // ascending order, so on a bucket with more partitions than one page the newest days were
+    // missing from the dataset list.
+    const page = (keys: string[], next: string | null) =>
+      `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult>${keys
+        .map((k) => `<Contents><Key>${k}</Key><Size>10</Size><LastModified>2026-12-16T00:00:00.000Z</LastModified></Contents>`)
+        .join('')}<IsTruncated>${next ? 'true' : 'false'}</IsTruncated>${
+        next ? `<NextContinuationToken>${next}</NextContinuationToken>` : ''
+      }</ListBucketResult>`;
+    const pages: Record<string, string> = {
+      '': page(['gold/site=plant-01/dt=2026-01-01/part-000.parquet'], 'tok&1'),
+      'tok&1': page(['gold/site=plant-01/dt=2026-06-01/part-000.parquet'], 'tok2'),
+      tok2: page(['gold/site=plant-01/dt=2026-12-15/part-000.parquet'], null),
+    };
+    const requested: string[] = [];
+    const mockFetch: typeof fetch = vi.fn(async (input) => {
+      const url = new URL(typeof input === 'string' ? input : input.toString());
+      const token = url.searchParams.get('continuation-token') ?? '';
+      requested.push(token);
+      return new Response(pages[token], { status: 200, headers: { 'Content-Type': 'application/xml' } });
+    });
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'plclake-s3-pages-'));
+    try {
+      const store = new ColdDatasetStore({
+        rootDir: tmpDir,
+        archiveDir: path.join(tmpDir, 'cold'),
+        s3Config: {
+          endpoint: 'http://garage.local:3900',
+          bucket: 'ml-datasets',
+          region: 'garage',
+          accessKeyId: 'GK_TEST_KEY',
+          secretAccessKey: 'TEST_SECRET_VALUE',
+          prefix: 'gold/',
+        },
+        fetchImpl: mockFetch,
+      });
+      const list = await store.listDatasets();
+      expect(requested).toEqual(['', 'tok&1', 'tok2']);
+      expect(list.datasets.map((d) => d.fromDate).sort()).toEqual(['2026-01-01', '2026-06-01', '2026-12-15']);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('IngestionPort Backpressure Contract', () => {
   it('returns 503 with Retry-After when pending write queue is saturated', async () => {
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'plclake-bp-'));
