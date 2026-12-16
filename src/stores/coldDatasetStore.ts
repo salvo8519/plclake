@@ -199,6 +199,16 @@ function decodeXmlEntities(text: string): string {
 }
 
 /** Parses flat `<Contents>` entries from an S3 ListObjectsV2 XML response without external XML parsers. */
+/** Continuation token of a truncated ListObjectsV2 page, or null on the last page. */
+export function parseS3NextContinuationToken(xml: string): string | null {
+  if (!/<IsTruncated>\s*true\s*<\/IsTruncated>/i.test(xml)) return null;
+  const token = /<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/.exec(xml);
+  return token ? decodeXmlEntities(token[1].trim()) || null : null;
+}
+
+/** ListObjectsV2 pages read per listing: 1000 keys each, 20000 datasets at most. */
+const S3_LIST_MAX_PAGES = 20;
+
 export function parseS3ListObjectsXml(xml: string): Array<{ key: string; size: number; lastModified: string }> {
   const results: Array<{ key: string; size: number; lastModified: string }> = [];
   const contentsRegex = /<Contents>([\s\S]*?)<\/Contents>/g;
@@ -444,34 +454,48 @@ export class ColdDatasetStore {
       return { status: 'not-configured', datasets: [] };
     }
     const cfg = this.s3Config;
-    const url = new URL(`/${encodeURIComponent(cfg.bucket)}`, cfg.endpoint);
-    url.searchParams.set('list-type', '2');
-    url.searchParams.set('max-keys', '500');
-    if (cfg.prefix) url.searchParams.set('prefix', cfg.prefix);
-
-    const headers = signS3Request({
-      method: 'GET',
-      url,
-      region: cfg.region,
-      accessKeyId: cfg.accessKeyId,
-      secretAccessKey: cfg.secretAccessKey,
-    });
 
     try {
-      const response = await this.fetchImpl(url.toString(), {
-        method: 'GET',
-        headers,
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!response.ok) {
-        logger.warn('database', 'Garage S3 ListObjectsV2 failed', {
-          status: response.status,
-          bucket: cfg.bucket,
+      // ListObjectsV2 returns keys in ascending order, one page at a time: reading only the
+      // first page would show the oldest partitions and hide the newest ones.
+      const objects: Array<{ key: string; size: number; lastModified: string }> = [];
+      let continuationToken: string | null = null;
+      for (let page = 0; page < S3_LIST_MAX_PAGES; page += 1) {
+        const url = new URL(`/${encodeURIComponent(cfg.bucket)}`, cfg.endpoint);
+        url.searchParams.set('list-type', '2');
+        url.searchParams.set('max-keys', '1000');
+        if (cfg.prefix) url.searchParams.set('prefix', cfg.prefix);
+        if (continuationToken) url.searchParams.set('continuation-token', continuationToken);
+        const headers = signS3Request({
+          method: 'GET',
+          url,
+          region: cfg.region,
+          accessKeyId: cfg.accessKeyId,
+          secretAccessKey: cfg.secretAccessKey,
         });
-        return { status: 'unreachable', datasets: [] };
+        const response = await this.fetchImpl(url.toString(), {
+          method: 'GET',
+          headers,
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!response.ok) {
+          logger.warn('database', 'Garage S3 ListObjectsV2 failed', {
+            status: response.status,
+            bucket: cfg.bucket,
+          });
+          return { status: 'unreachable', datasets: [] };
+        }
+        const xml = await response.text();
+        objects.push(...parseS3ListObjectsXml(xml));
+        continuationToken = parseS3NextContinuationToken(xml);
+        if (!continuationToken) break;
       }
-      const xml = await response.text();
-      const objects = parseS3ListObjectsXml(xml);
+      if (continuationToken) {
+        logger.warn('database', 'Garage S3 listing stopped at the page limit: older keys after the limit are not listed', {
+          bucket: cfg.bucket,
+          listed: objects.length,
+        });
+      }
       const datasets: ColdDatasetDescriptor[] = [];
       for (const obj of objects) {
         const format = inferFormatFromName(obj.key);
