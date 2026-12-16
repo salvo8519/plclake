@@ -431,12 +431,14 @@ def poll_modbus_tcp(
             return _with_tag_errors(readings, tag_errors)
 
 
-def _with_tag_errors(readings: dict[str, Any], tag_errors: dict[str, str]) -> dict[str, Any]:
+def _with_tag_errors(
+    readings: dict[str, Any], tag_errors: dict[str, str], device: str = "Modbus device"
+) -> dict[str, Any]:
     """Readings plus the refused tags; a poll in which every tag was refused is a failure."""
     if tag_errors and not readings:
         first_tag, first_error = next(iter(tag_errors.items()))
         raise RuntimeError(
-            f"Modbus device refused every tag ({len(tag_errors)}), first {first_tag}: {first_error}"
+            f"{device} refused every tag ({len(tag_errors)}), first {first_tag}: {first_error}"
         )
     if tag_errors:
         readings[TAG_ERRORS_KEY] = tag_errors
@@ -494,19 +496,62 @@ def poll_opcua(
                     f"{type(exc).__name__}: {exc}"
                 ) from exc
             raise
-        readings: dict[str, Any] = {}
         # No source timestamp: an OPC UA server keeps the SourceTimestamp (and often the
         # ServerTimestamp) of the last value change, so a value that holds steady would stamp
         # every poll with the same old time. A polled read is valid at the moment of the poll,
         # and the collector uses the gateway time, as for Modbus.
-        for binding in tag_bindings:
-            data_value = client.get_node(binding.source_tag).get_data_value()
-            variant = getattr(data_value, "Value", None)
-            readings[binding.source_tag] = getattr(variant, "Value", None)
-        return readings
+        readings, tag_errors = _read_opcua_nodes(client, tag_bindings)
+        return _with_tag_errors(readings, tag_errors, device=f"OPC UA server {url}")
     finally:
         with contextlib.suppress(Exception):
             client.disconnect()
+
+
+def _read_opcua_nodes(
+    client: Any, tag_bindings: list[Any]
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """Read every bound node; a node that cannot give a good value fails alone.
+
+    A PLC reports a disconnected sensor or a missing variable through the status of that one
+    node (BadSensorFailure, BadNodeIdUnknown, ...): the other nodes of the machine are still
+    valid readings. Only values with a Good status are kept; any other status, a node id that
+    does not parse, or a node the server does not know becomes a tag error, never a value.
+    asyncua reads all nodes in one request (``read_attributes``); the legacy ``opcua`` client
+    is read node by node.
+    """
+    readings: dict[str, Any] = {}
+    tag_errors: dict[str, str] = {}
+    nodes: list[tuple[str, Any]] = []
+    for binding in tag_bindings:
+        try:
+            nodes.append((binding.source_tag, client.get_node(binding.source_tag)))
+        except Exception as exc:  # noqa: BLE001 - a malformed NodeId string
+            tag_errors[binding.source_tag] = f"invalid OPC UA node id: {exc}"
+    if not nodes:
+        return readings, tag_errors
+
+    read_attributes = getattr(client, "read_attributes", None)
+    if callable(read_attributes):
+        data_values = list(read_attributes([node for _, node in nodes]))
+    else:
+        data_values = []
+        for source_tag, node in nodes:
+            try:
+                data_values.append(node.get_data_value())
+            except Exception as exc:  # noqa: BLE001 - legacy client raises on a bad status
+                tag_errors[source_tag] = f"OPC UA read failed: {exc}"
+                data_values.append(None)
+
+    for (source_tag, _), data_value in zip(nodes, data_values, strict=True):
+        if data_value is None:
+            continue
+        status = getattr(data_value, "StatusCode", None)
+        if status is not None and hasattr(status, "is_good") and not status.is_good():
+            tag_errors[source_tag] = f"OPC UA status {getattr(status, 'name', status)}"
+            continue
+        variant = getattr(data_value, "Value", None)
+        readings[source_tag] = getattr(variant, "Value", None)
+    return readings, tag_errors
 
 
 _UNPINNED_WARNED: set[str] = set()

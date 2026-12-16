@@ -776,6 +776,52 @@ def test_e10_real_opcua_server_pin_match_and_mismatch() -> None:
             server.stop()
 
 
+def test_e14_opcua_bad_node_fails_alone_on_a_real_server() -> None:
+    """A disconnected sensor, a missing node or a typo in one node id loses only that tag.
+
+    Found in the interoperability run of 1.4: one node with status BadSensorFailure made the
+    whole poll of the machine fail, so its valid readings were lost too.
+    """
+    pytest.importorskip("asyncua")
+    from asyncua import ua
+    from asyncua.sync import Server
+    from edge_gateway.drivers import TAG_ERRORS_KEY
+
+    server = Server()
+    port = _free_port_py()
+    server.set_endpoint(f"opc.tcp://127.0.0.1:{port}/")
+    server.set_security_policy([ua.SecurityPolicyType.NoSecurity])
+    idx = server.register_namespace("plclake-test")
+    good = server.nodes.objects.add_variable(idx, "temp", 61.5)
+    broken = server.nodes.objects.add_variable(idx, "vibration", 0.0)
+    server.start()
+    try:
+        broken.write_value(
+            ua.DataValue(
+                ua.Variant(0.0, ua.VariantType.Double),
+                StatusCode=ua.StatusCode(ua.StatusCodes.BadSensorFailure),
+            )
+        )
+        bindings = [
+            TagBinding(good.nodeid.to_string(), "temp_c"),
+            TagBinding(broken.nodeid.to_string(), "vibration_mm_s"),
+            TagBinding(f"ns={idx};s=DoesNotExist", "pressure_bar"),
+            TagBinding("NotANodeId", "flow_nm3_h"),
+        ]
+        readings = poll_opcua("127.0.0.1", port, "/", "anonymous", bindings, timeout_sec=3.0)
+        assert readings[good.nodeid.to_string()] == 61.5
+        errors = readings[TAG_ERRORS_KEY]
+        assert errors[broken.nodeid.to_string()] == "OPC UA status BadSensorFailure"
+        assert errors[f"ns={idx};s=DoesNotExist"] == "OPC UA status BadNodeIdUnknown"
+        assert errors["NotANodeId"].startswith("invalid OPC UA node id")
+        assert broken.nodeid.to_string() not in readings  # a bad value is never kept
+
+        with pytest.raises(RuntimeError, match="refused every tag"):
+            poll_opcua("127.0.0.1", port, "/", "anonymous", bindings[1:], timeout_sec=3.0)
+    finally:
+        server.stop()
+
+
 def _free_port_py() -> int:
     import socket
 
