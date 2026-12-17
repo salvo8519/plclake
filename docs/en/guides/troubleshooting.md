@@ -40,7 +40,9 @@ in `PLCLAKE_METRICS_TOKEN_FILE`), and the file does not exist.
 password in `.env` is not the one of the database role. The second case follows an upgrade from
 1.0, or a change of `POSTGRES_PASSWORD` in `.env`: PostgreSQL applies that value only when the
 volume is created. At start the app retries 10 times (`DATABASE_CONNECT_RETRIES`) and then
-exits.
+exits. If PostgreSQL stops while the app runs, the app stays up: ingest answers 503 and the
+gateways keep the readings in their spool, console pages that read stored data show an error,
+and everything resumes by itself when the database is back.
 
 **Fix.** Check `docker compose ps postgres` and `docker compose logs plclake`. For a password
 mismatch, put the old password back in `.env`, start, then rotate it with the procedure in

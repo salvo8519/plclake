@@ -601,6 +601,8 @@ export class SimulationRunManager {
   /** PostgreSQL writes, serialized so that windows are written in order and exactly once. */
   private persistChain: Promise<void> = Promise.resolve();
   private pendingPersistCount = 0;
+  /** Time of the first failed PostgreSQL write since the last successful one; null when writes work. */
+  private persistFailingSinceMs: number | null = null;
   private lastQuarantinePruneMs = 0;
 
   constructor(rootDir?: string, dbStore?: DatabaseStore, alertEngine?: AlertEngine) {
@@ -628,6 +630,29 @@ export class SimulationRunManager {
     } catch {
       // No persisted run snapshot yet
     }
+  }
+
+  /**
+   * True while PostgreSQL writes fail (database stopped, disk full, permissions). Ingest then
+   * answers 503 so the edge gateways keep the readings in their spool on disk, instead of the
+   * server holding acknowledged readings only in memory, where a restart would lose them.
+   */
+  isPersistenceFailing(): boolean {
+    return this.persistFailingSinceMs !== null;
+  }
+
+  /**
+   * Checks whether PostgreSQL answers again after failed writes. When it does, ingest resumes
+   * and the next write also stores the windows kept in memory since the failure.
+   */
+  async probePersistence(): Promise<boolean> {
+    if (this.persistFailingSinceMs === null) return true;
+    if (!(await this.dbStore?.ping())) return false;
+    logger.info('database', 'PostgreSQL writes resumed; ingestion accepts readings again', {
+      failingForSec: Math.round((Date.now() - this.persistFailingSinceMs) / 1000),
+    });
+    this.persistFailingSinceMs = null;
+    return true;
   }
 
   /** Waits for the pending PostgreSQL writes (feature rows and quarantine records). */
@@ -658,8 +683,12 @@ export class SimulationRunManager {
     run.lastPersistMs = Date.now();
     this.pendingPersistCount += 1;
     this.persistChain = this.persistChain
-      .then(() => this.persistRun(run))
+      .then(async () => {
+        await this.persistRun(run);
+        this.persistFailingSinceMs = null;
+      })
       .catch((err: unknown) => {
+        this.persistFailingSinceMs ??= Date.now();
         logger.warn('database', 'Unable to write feature windows to PostgreSQL', {
           runId: run.runId,
           error: err instanceof Error ? err.message : String(err),

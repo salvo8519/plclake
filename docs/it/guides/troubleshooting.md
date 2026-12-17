@@ -1,6 +1,6 @@
 ---
 source: guides/troubleshooting.md
-source_hash: 54bf906dafff
+source_hash: a9bd8aeddd69
 ---
 # Risoluzione dei problemi
 
@@ -44,7 +44,9 @@ mostra `Refusing to start with insecure production configuration:` seguito dai m
 password in `.env` non è quella del ruolo del database. Il secondo caso segue un aggiornamento
 dalla 1.0, o una modifica di `POSTGRES_PASSWORD` in `.env`: PostgreSQL applica quel valore solo
 quando crea il volume. All'avvio l'app ritenta 10 volte (`DATABASE_CONNECT_RETRIES`) e poi
-termina.
+termina. Se PostgreSQL si ferma mentre l'app è in esecuzione, l'app resta attiva: l'ingestione
+risponde 503 e i gateway tengono le letture nello spool, le pagine della console che leggono
+i dati salvati mostrano un errore, e tutto riprende da solo quando il database torna.
 
 **Rimedio.** Controlla `docker compose ps postgres` e `docker compose logs plclake`. Se la
 password non corrisponde, rimetti in `.env` quella vecchia, avvia, poi ruotala con la procedura
