@@ -4,7 +4,7 @@ import path from 'node:path';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../server.ts';
-import { findEnvelopeLimitViolation, resolveMaxEventAgeMs } from '../src/simulationRunner.ts';
+import { findEnvelopeLimitViolation, hasUtcOffset, resolveMaxEventAgeMs } from '../src/simulationRunner.ts';
 
 describe('Ingestion limits applied in every validation tier', () => {
   const now = Date.parse('2026-11-29T12:00:00Z');
@@ -41,6 +41,54 @@ describe('Ingestion limits applied in every validation tier', () => {
     expect(findEnvelopeLimitViolation(ok, null, Date.parse('2000-01-01T00:00:00Z'), now, null)).toBeNull();
     expect(resolveMaxEventAgeMs('90')).toBe(90 * day);
     expect(resolveMaxEventAgeMs('not-a-number')).toBe(30 * day);
+  });
+
+  it('recognises a timestamp that states its UTC offset', () => {
+    for (const ts of ['2026-12-17T09:00:00Z', '2026-12-17T10:00:00+01:00', '2026-12-17T10:00:00.250+0100', '2026-12-17 04:00:00-05']) {
+      expect(hasUtcOffset(ts), ts).toBe(true);
+    }
+    // A meter or a script often sends local time without offset; a date alone has no time.
+    for (const ts of ['2026-12-17T10:00:00', '2026-12-17 10:00:00.123', '2026-12-17', '17/12/2026 10:00']) {
+      expect(hasUtcOffset(ts), ts).toBe(false);
+    }
+  });
+
+  it('quarantines a time without offset instead of reading it in the time zone of the server', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'plclake-ingest-offset-'));
+    const created = await createApp({ rootDir: tmpDir, mountFrontend: false });
+    const { app } = created;
+    try {
+      const admin = (await request(app).post('/api/v1/connections/api-keys/rotate').send({ scope: 'admin' })).body
+        .token as string;
+      const edge = (
+        await request(app)
+          .post('/api/v1/connections/api-keys/rotate')
+          .set('Authorization', `Bearer ${admin}`)
+          .send({ scope: 'edge' })
+      ).body.token as string;
+      const now = new Date().toISOString().slice(0, 19);
+      const event = (id: string, timestamp: string) => ({
+        event_id: id,
+        timestamp,
+        machine_id: 'TZ-01',
+        line_id: 'line-01',
+        machine_type: 'plc-controller',
+        state: 'RUNNING',
+        metrics: { temp_c: 40, cycle_ms: 900 },
+      });
+      const res = await request(app)
+        .post('/api/v1/ingest/batch')
+        .set('Authorization', `Bearer ${edge}`)
+        .send({ events: [event('naive', now), event('utc', `${now}Z`)] });
+      expect(res.status).toBe(202);
+      expect(res.body).toMatchObject({ accepted: 1, quarantined: 1 });
+      const records = created.runManager.getIngestSnapshot()?.quarantineRecords ?? [];
+      expect(records.map((r) => r.error_reason)).toContain('timestamp_without_offset');
+    } finally {
+      created.runManager.stopAllRuns();
+      await created.drainPendingWrites();
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
   });
 
   it('keeps accepting valid events after a batch stamped far in the future', async () => {

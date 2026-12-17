@@ -1,6 +1,6 @@
 ---
 source: data/collection.md
-source_hash: 1ab85aefa1a0
+source_hash: c12999e547c0
 ---
 # Raccolta
 
@@ -77,6 +77,7 @@ identifica il payload.
 | `missing_or_invalid_envelope` | Manca `machine_id` o un `timestamp` interpretabile, oppure `state` è presente ma non è un valore ammesso |
 | `timestamp_in_future` | Il timestamp è avanti di oltre 5 minuti rispetto all'orologio del server |
 | `timestamp_too_old` | Il timestamp è più vecchio di `INGEST_MAX_EVENT_AGE_DAYS` (30 giorni se non impostato) |
+| `timestamp_without_offset` | Il timestamp non ha l'offset UTC (`Z` o `+01:00`): il suo fuso orario è sconosciuto |
 | `oversized_machine_id`, `oversized_line_id`, `oversized_site_id` | Identificativo più lungo di 64 caratteri |
 | `oversized_event_id` | Identificativo dell'evento più lungo di 128 caratteri |
 | `oversized_error_code` | Codice di errore più lungo di 64 caratteri |

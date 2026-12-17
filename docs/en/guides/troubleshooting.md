@@ -169,6 +169,7 @@ console instead, remove the line and run the same command.
 | `missing_primary_metric` | The reading lacks the primary measure of its machine type | Bind the primary measure of the machine type (see [PLC types](../reference/plc-types.md)) and check the machine type of the connection |
 | `timestamp_in_future` | The event time is more than 5 minutes ahead of the server clock | Synchronise the clocks of gateway, devices and server (NTP) |
 | `timestamp_too_old` | The event time is older than `INGEST_MAX_EVENT_AGE_DAYS` (30 days by default); a date such as 1970 or 2000 means the gateway restarted without a clock | Set the gateway clock and NTP; for an import of old data, raise or turn off the limit |
+| `timestamp_without_offset` | A client sent a time without `Z` or an offset, for example `2026-12-17T10:00:00`; the server would have read it in its own time zone | Send the time with its offset (`2026-12-17T10:00:00+01:00`) or in UTC (`2026-12-17T09:00:00Z`). The edge gateway always sends UTC |
 | `missing_or_invalid_envelope` | Machine id or timestamp missing, or a state that is not a machine state | Check the connection; this should not happen with the gateway |
 | `invalid_primary_metric` | The primary measure of the machine type is negative or not a number | Check the binding and scale of the primary measure |
 

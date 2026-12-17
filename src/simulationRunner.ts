@@ -253,6 +253,18 @@ const DOMAIN_PROFILE_MODES = new Set<string>([
   'power-generation',
 ]);
 
+/** ISO 8601 time with its UTC offset: `Z`, `+01:00`, `-0500` or `+01`. */
+const UTC_OFFSET_SUFFIX = /(?:Z|[+-]\d{2}(?::?\d{2})?)$/i;
+
+/**
+ * True when a timestamp states its UTC offset. The envelope requires it: a time without offset
+ * (often the local time of a meter or a PLC) cannot be placed on the time line without guessing.
+ */
+export function hasUtcOffset(timestamp: string): boolean {
+  const value = timestamp.trim();
+  return /\d[T ]\d/.test(value) && UTC_OFFSET_SUFFIX.test(value);
+}
+
 /**
  * Limits applied to every ingested event whatever the validation tier: oversized identifiers,
  * error codes or metric maps would grow live snapshots without bound, and timestamps far in the
@@ -990,6 +1002,14 @@ export class SimulationRunManager {
       }
       if (!machineId || Number.isNaN(tsMs) || !stateValid) {
         quarantine('missing_or_invalid_envelope', rawLine);
+        continue;
+      }
+
+      // Without an offset Date.parse reads the time in the time zone of the server process: UTC
+      // in the container, local time elsewhere. The reading would land one or two hours off with
+      // no error, so it is quarantined instead of guessed.
+      if (!hasUtcOffset(obj.timestamp as string)) {
+        quarantine('timestamp_without_offset', rawLine);
         continue;
       }
 
