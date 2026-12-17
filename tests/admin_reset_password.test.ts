@@ -1,7 +1,8 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthAuditManager, UserStoreConflictError } from '../src/authAudit.ts';
 import {
   CLI_RESET_ACTOR,
@@ -152,16 +153,36 @@ describe('admin password reset CLI', () => {
     const server = await reload();
     const other = await reload();
     const admin = other.listUsers().find((u) => u.email === 'admin@plant.local');
-    // The server starts creating a user (hashing its password takes a while); meanwhile the other
-    // writer saves its change. The server's save is refused, not written over the other change.
+    // The server starts creating a user and is held while hashing its password; meanwhile the
+    // other writer saves its change. The server's save is refused, not written over the other
+    // change. The hash is held on purpose: left to timing, a fast machine could finish it before
+    // the other write and the test would not exercise the conflict.
+    let releaseHash!: () => void;
+    const hashHeld = new Promise<void>((resolve) => {
+      releaseHash = resolve;
+    });
+    const realScrypt = crypto.scrypt.bind(crypto);
+    const scrypt = vi.spyOn(crypto, 'scrypt').mockImplementationOnce(((
+      password: string,
+      salt: string,
+      keylen: number,
+      callback: (err: Error | null, derived: Buffer) => void
+    ) => {
+      realScrypt(password, salt, keylen, (err, derived) => {
+        void hashHeld.then(() => callback(err, derived));
+      });
+    }) as unknown as typeof crypto.scrypt);
     const pending = server.createUser({
       email: 'late@plant.local',
       fullName: 'Late',
       role: 'viewer',
       password: 'Late-Viewer-2026!',
     });
+    await vi.waitFor(() => expect(scrypt).toHaveBeenCalled());
     await other.updateUser(admin!.id, { fullName: 'Renamed Admin' });
+    releaseHash();
     await expect(pending).rejects.toBeInstanceOf(UserStoreConflictError);
+    scrypt.mockRestore();
     // Retried, on the reloaded accounts: both changes are kept.
     await server.createUser({ email: 'late@plant.local', fullName: 'Late', role: 'viewer', password: 'Late-Viewer-2026!' });
     const stored = await reload();
