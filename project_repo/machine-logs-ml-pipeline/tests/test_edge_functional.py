@@ -451,3 +451,59 @@ def test_example_connection_file_parses_with_state_bindings() -> None:
     )
     assert env["state"] == "FAULT"
     assert env["error_code"] == "2"
+
+
+# ---------------------------------------------------------------- F20 a dead device backs off
+
+
+def test_f20_dead_device_backs_off_and_does_not_slow_the_others(tmp_path: Any) -> None:
+    """A device that does not answer is retried with a growing delay, up to one minute.
+
+    Found in the 1.3.1 contingency run: three devices that did not answer cost their timeout
+    at every poll, and two healthy machines polled every 2 s were read every 5 s instead.
+    """
+    from edge_gateway import collector as col
+
+    clock = {"now": 1000.0}
+    calls: dict[str, int] = {"dead": 0, "ok": 0}
+
+    def fake_poll(conn: Any, timeout_sec: float = 2.5) -> dict[str, Any]:
+        calls[conn.id] += 1
+        if conn.id == "dead":
+            raise TimeoutError()  # an empty message, as asyncua raises it
+        return {"t": 20.0}
+
+    dead = _conn(id="dead", poll_interval_sec=2)
+    ok = _conn(id="ok", poll_interval_sec=2)
+    collector = _collector(tmp_path)
+    collector.connections = [dead, ok]
+    with (
+        mock.patch.object(col, "poll_connection", fake_poll),
+        mock.patch.object(col.time, "monotonic", lambda: clock["now"]),
+        mock.patch.object(collector, "sync_config_if_due", lambda force=False: False),
+        mock.patch.object(
+            collector,
+            "flush_spool",
+            lambda: {
+                "flushed": 0,
+                "failed_batches": 0,
+                "dead_lettered": 0,
+                "server_quarantined": 0,
+                "server_deduplicated": 0,
+                "remaining_spool": 0,
+            },
+        ),
+    ):
+        errors = []
+        for _ in range(60):  # two minutes, one cycle every 2 s
+            out = collector.run_once()
+            errors.extend(out["poll_errors"])
+            clock["now"] += 2.0
+
+    assert calls["ok"] == 60  # never delayed by the dead device
+    # Attempts at 0, 2, 6, 14, 30 and 62 s: 6 in two minutes instead of 60.
+    assert calls["dead"] == 6
+    assert errors[0]["error"] == "TimeoutError"
+    assert [e["retry_in_sec"] for e in errors[:6]] == ["2", "4", "8", "16", "32", "60"]
+    assert col.poll_retry_delay_sec(5, 1) == 5
+    assert col.poll_retry_delay_sec(5, 50) == 60
