@@ -20,6 +20,7 @@ Supported protocols:
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import math
 import os
@@ -445,6 +446,60 @@ def _with_tag_errors(
     return readings
 
 
+_OPCUA_SETTING_NAMES = (
+    "EDGE_OPCUA_USERNAME",
+    "EDGE_OPCUA_PASSWORD",
+    "EDGE_OPCUA_CERT_PATH",
+    "EDGE_OPCUA_KEY_PATH",
+    "EDGE_OPCUA_SERVER_CERT_PATH",
+    "EDGE_OPCUA_ALLOW_UNPINNED_SERVER_CERT",
+)
+
+# Open OPC UA sessions, one per connection: key -> (settings fingerprint, client).
+_OPCUA_SESSIONS: dict[str, tuple[str, Any]] = {}
+_OPCUA_SESSIONS_LOCK = threading.Lock()
+
+
+def _opcua_settings_fingerprint(
+    url: str, auth_mode: str, timeout_sec: float, connection_id: str | None
+) -> str:
+    """What the session was opened with; a change (URL, auth, credentials) means a new session.
+
+    Hashed, so that the password is never kept in clear next to the session.
+    """
+    material = json.dumps(
+        [url, auth_mode, timeout_sec]
+        + [connection_env(name, connection_id) for name in _OPCUA_SETTING_NAMES]
+    )
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+def _drop_opcua_session(key: str) -> None:
+    with _OPCUA_SESSIONS_LOCK:
+        entry = _OPCUA_SESSIONS.pop(key, None)
+    if entry is not None:
+        with contextlib.suppress(Exception):
+            entry[1].disconnect()
+
+
+def close_opcua_sessions(keep: set[str] | None = None) -> int:
+    """Close the open OPC UA sessions whose connection is not in ``keep``; all when None.
+
+    Called after a configuration sync (removed or disabled connections) and when the gateway
+    stops, so that the PLC gets its sessions back. Returns how many were closed.
+    """
+    with _OPCUA_SESSIONS_LOCK:
+        keys = [k for k in _OPCUA_SESSIONS if keep is None or k not in keep]
+    for key in keys:
+        _drop_opcua_session(key)
+    return len(keys)
+
+
+def open_opcua_session_count() -> int:
+    with _OPCUA_SESSIONS_LOCK:
+        return len(_OPCUA_SESSIONS)
+
+
 def poll_opcua(
     host: str,
     port: int,
@@ -458,7 +513,51 @@ def poll_opcua(
 
     Credentials come from the ``EDGE_OPCUA_*`` variables, per connection when
     ``<VAR>__<CONNECTION_ID>`` is set (see ``connection_env``).
+
+    The session stays open between polls, one per connection: a PLC allows few sessions, and
+    a new session at every poll (with the secure-channel handshake of SignAndEncrypt) costs it
+    time and can exhaust them. A read that fails on the open session (PLC restarted, network
+    cut) closes it and connects again once in the same poll; a change of URL, auth mode or
+    credentials opens a new session.
     """
+    url = (
+        endpoint_or_topic
+        if endpoint_or_topic.startswith("opc.tcp://")
+        else f"opc.tcp://{host}:{port}{endpoint_or_topic if endpoint_or_topic.startswith('/') else ''}"
+    )
+    key = connection_id or url
+    fingerprint = _opcua_settings_fingerprint(url, auth_mode, timeout_sec, connection_id)
+    with _OPCUA_SESSIONS_LOCK:
+        cached = _OPCUA_SESSIONS.get(key)
+    if cached is not None and cached[0] != fingerprint:
+        _drop_opcua_session(key)
+        cached = None
+    if cached is not None:
+        try:
+            readings, tag_errors = _read_opcua_nodes(cached[1], tag_bindings)
+        except Exception:  # noqa: BLE001 - the session is gone: connect again below
+            _drop_opcua_session(key)
+        else:
+            return _with_tag_errors(readings, tag_errors, device=f"OPC UA server {url}")
+
+    client = _connect_opcua(url, auth_mode, timeout_sec, connection_id)
+    try:
+        # No source timestamp: an OPC UA server keeps the SourceTimestamp (and often the
+        # ServerTimestamp) of the last value change, so a value that holds steady would stamp
+        # every poll with the same old time. A polled read is valid at the moment of the poll,
+        # and the collector uses the gateway time, as for Modbus.
+        readings, tag_errors = _read_opcua_nodes(client, tag_bindings)
+    except BaseException:
+        with contextlib.suppress(Exception):
+            client.disconnect()
+        raise
+    with _OPCUA_SESSIONS_LOCK:
+        _OPCUA_SESSIONS[key] = (fingerprint, client)
+    return _with_tag_errors(readings, tag_errors, device=f"OPC UA server {url}")
+
+
+def _connect_opcua(url: str, auth_mode: str, timeout_sec: float, connection_id: str | None) -> Any:
+    """A connected OPC UA client, or an exception with nothing left running."""
     ClientCls: Any = None
     try:
         from asyncua.sync import Client as AsyncUaSyncClient  # type: ignore[import-not-found]
@@ -474,14 +573,9 @@ def poll_opcua(
                 "Install optional [edge] extra ('asyncua') to poll live OPC-UA nodes."
             ) from exc
 
-    url = (
-        endpoint_or_topic
-        if endpoint_or_topic.startswith("opc.tcp://")
-        else f"opc.tcp://{host}:{port}{endpoint_or_topic if endpoint_or_topic.startswith('/') else ''}"
-    )
     client = ClientCls(url, timeout=timeout_sec)
     # The asyncua sync client owns a background thread + event loop from construction on;
-    # only disconnect() stops it, so every path after this line must reach the finally.
+    # only disconnect() stops it: a failed connect must not leave it running.
     try:
         pinned_cert = _configure_opcua_auth(client, auth_mode, url, connection_id)
         try:
@@ -496,15 +590,11 @@ def poll_opcua(
                     f"{type(exc).__name__}: {exc}"
                 ) from exc
             raise
-        # No source timestamp: an OPC UA server keeps the SourceTimestamp (and often the
-        # ServerTimestamp) of the last value change, so a value that holds steady would stamp
-        # every poll with the same old time. A polled read is valid at the moment of the poll,
-        # and the collector uses the gateway time, as for Modbus.
-        readings, tag_errors = _read_opcua_nodes(client, tag_bindings)
-        return _with_tag_errors(readings, tag_errors, device=f"OPC UA server {url}")
-    finally:
+    except BaseException:
         with contextlib.suppress(Exception):
             client.disconnect()
+        raise
+    return client
 
 
 def _read_opcua_nodes(

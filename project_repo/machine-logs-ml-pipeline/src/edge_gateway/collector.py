@@ -24,6 +24,7 @@ from edge_gateway.drivers import (
     SOURCE_TIMESTAMP_KEY,
     TAG_ERRORS_KEY,
     MqttSubscriptionBuffer,
+    close_opcua_sessions,
     extract_unit_id,
     parse_modbus_tag,
     poll_http_rest_meter,
@@ -1002,6 +1003,8 @@ class EdgeCollector:
         if changed and new_conns is not None:
             self.connections = new_conns
             _MQTT_BUFFER.retain_only({c.id for c in new_conns})
+            # A removed or disabled OPC UA connection gives its session back to the PLC.
+            close_opcua_sessions(keep={c.id for c in new_conns if c.protocol == "opcua"})
             self.apply_console_settings(meta or {})
             log_event(
                 "INFO",
@@ -1234,7 +1237,8 @@ def run_forever(
             log_event("ERROR", f"Collector cycle failed: {type(exc).__name__}: {exc}")
             wait = interval_sec
         stop_event.wait(wait)
-    log_event("INFO", "Edge collector stopped")
+    closed = close_opcua_sessions()
+    log_event("INFO", "Edge collector stopped", opcua_sessions_closed=closed)
 
 
 def main() -> None:

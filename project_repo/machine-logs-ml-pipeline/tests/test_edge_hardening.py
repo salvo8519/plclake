@@ -822,6 +822,85 @@ def test_e14_opcua_bad_node_fails_alone_on_a_real_server() -> None:
         server.stop()
 
 
+def test_e15_opcua_keeps_one_session_and_survives_a_server_restart(monkeypatch) -> None:
+    """One session per connection across polls; a restarted PLC is read again in the same poll.
+
+    Issue #38: a new session at every poll (connect, read, disconnect) costs a PLC a
+    handshake each time and can exhaust its few sessions.
+    """
+    pytest.importorskip("asyncua")
+    from asyncua.sync import Client, Server
+    from edge_gateway import drivers
+
+    connects: list[str] = []
+    real_connect = Client.connect
+
+    def counting_connect(self: Any) -> None:
+        connects.append("connect")
+        real_connect(self)
+
+    monkeypatch.setattr(Client, "connect", counting_connect)
+    port = _free_port_py()
+
+    def start_server(value: float) -> tuple[Any, str]:
+        server = Server()
+        server.set_endpoint(f"opc.tcp://127.0.0.1:{port}/")
+        idx = server.register_namespace("plclake-test")
+        node = server.nodes.objects.add_variable(idx, "temp", value)
+        server.start()
+        return server, node.nodeid.to_string()
+
+    server, node_id = start_server(20.0)
+    bindings = [TagBinding(node_id, "temp_c")]
+    try:
+        for _ in range(5):
+            readings = poll_opcua(
+                "127.0.0.1",
+                port,
+                "/",
+                "anonymous",
+                bindings,
+                timeout_sec=3.0,
+                connection_id="conn-press",
+            )
+            assert readings[node_id] == 20.0
+        assert len(connects) == 1
+        assert drivers.open_opcua_session_count() == 1
+
+        server.stop()
+        server, node_id = start_server(21.0)
+        readings = poll_opcua(
+            "127.0.0.1",
+            port,
+            "/",
+            "anonymous",
+            bindings,
+            timeout_sec=3.0,
+            connection_id="conn-press",
+        )
+        assert readings[node_id] == 21.0  # reconnected within the same poll
+        assert len(connects) == 2
+
+        # New credentials for the connection mean a new session.
+        monkeypatch.setenv("EDGE_OPCUA_ALLOW_UNPINNED_SERVER_CERT", "true")
+        poll_opcua(
+            "127.0.0.1",
+            port,
+            "/",
+            "anonymous",
+            bindings,
+            timeout_sec=3.0,
+            connection_id="conn-press",
+        )
+        assert len(connects) == 3
+
+        assert drivers.close_opcua_sessions(keep=set()) == 1
+        assert drivers.open_opcua_session_count() == 0
+    finally:
+        drivers.close_opcua_sessions()
+        server.stop()
+
+
 def _free_port_py() -> int:
     import socket
 
