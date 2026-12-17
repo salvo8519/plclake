@@ -1,6 +1,6 @@
 ---
 source: guides/plant-connections.md
-source_hash: 909aef64f15a
+source_hash: 0410c0c2fb3b
 ---
 # Connessioni di impianto
 
@@ -130,6 +130,14 @@ uno dei suoi tag è collegato alla misura principale di quel tipo; altrimenti la
 principale non corrisponde a nessun tipo predefinito riceve prima un tipo personalizzato nel
 catalogo PLC. Gli altri canali sono facoltativi; `temp_c`, se associato, deve restare fra -50 e
 250 °C.
+
+Ogni connessione ha bisogno del proprio ID macchina. L'ID identifica la macchina in ogni
+finestra, dataset e report: due connessioni con lo stesso ID mescolerebbero le letture di due
+dispositivi nelle stesse finestre, con il numero di campioni raddoppiato e una qualità dei dati
+che sembra perfetta. La console e `POST /api/v1/connections` rifiutano un ID già usato da
+un'altra connessione (`409`, l'altra connessione in `conflictingConnectionId`); maiuscole e
+minuscole non contano. Una macchina con due dispositivi, per esempio un PLC e un contatore di
+energia, riceve un ID per dispositivo, come `PRESS-01` e `PRESS-01-ENERGY`.
 
 ## Sondare una connessione
 

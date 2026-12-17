@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { findMachineIdOwner, nextFreeMachineId } from '../utils/machineIds.ts';
 import { Filter, Pencil, Plus, Power, RefreshCw, Send, Trash2, Wifi } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { normalizeLanguage } from '../i18n/types';
@@ -203,7 +204,7 @@ export function ConnectionsSection({
     setDraft((prev) => ({
       editingId: null,
       connName: '',
-      machineId: `M-0${(state?.connections.length ?? 3) + 2}`,
+      machineId: nextFreeMachineId(state?.connections ?? []),
       lineId: 'line-01',
       machineType: 'plc-controller',
       protocol: 'opcua',
@@ -289,6 +290,19 @@ export function ConnectionsSection({
   const handleSaveConnection = async (e: FormEvent) => {
     e.preventDefault();
     setActionBanner(null);
+    // Same rule as the server: two connections with the same machine id would merge the readings
+    // of two devices into the same windows.
+    const owner = findMachineIdOwner(draft.machineId, state?.connections ?? [], draft.editingId);
+    if (owner) {
+      setActionBanner({
+        kind: 'err',
+        text: t('operations:connections.registry.duplicateMachineId', {
+          machineId: draft.machineId.trim(),
+          connection: owner.name,
+        }),
+      });
+      return;
+    }
     // Same rule as the server: without the primary channel of its type, every reading of the
     // machine would be quarantined.
     const typeProfile = plcCatalog?.profiles.find((p) => p.typeId === draft.machineType);
@@ -325,7 +339,7 @@ export function ConnectionsSection({
     });
     if (!resp.ok) {
       const detail =
-        resp.status === 422 ? ((await resp.json().catch(() => null)) as { error?: string } | null)?.error : undefined;
+        resp.status === 422 || resp.status === 409 ? ((await resp.json().catch(() => null)) as { error?: string } | null)?.error : undefined;
       setActionBanner({
         kind: 'err',
         text: detail

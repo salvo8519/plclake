@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response, Router } from 'express';
+import { findMachineIdOwner } from '../../utils/machineIds.ts';
 import {
   ConnectionUpsertPermissiveSchema,
   ConnectionUpsertStrictSchema,
@@ -152,6 +153,17 @@ export function registerConnectionRoutes(apiRouter: Router, ctx: HttpContext): v
       const problem = primaryChannelProblem(payload, existing, (typeId) => ctx.plcCatalogManager.getProfile(typeId));
       if (problem) {
         res.status(422).json({ error: problem, tier, requestId });
+        return;
+      }
+      const machineId = payload.machineId ?? existing?.machineId ?? '';
+      const owner = findMachineIdOwner(machineId, connectionManager.getPublicState().connections, payload.id);
+      if (owner) {
+        res.status(409).json({
+          error: `Machine id "${machineId.trim()}" is already used by connection "${owner.name}" (${owner.id}). Each connection needs its own machine id: two devices with the same id are merged into the same windows. A machine with two devices gets one id per device, for example PRESS-01 and PRESS-01-ENERGY.`,
+          conflictingConnectionId: owner.id,
+          tier,
+          requestId,
+        });
         return;
       }
       const saved = await connectionManager.upsertConnection(payload);

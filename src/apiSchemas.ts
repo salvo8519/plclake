@@ -1450,6 +1450,10 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
         description: 'Machine type not in the PLC catalog, or no tag bound to the primary channel of the type',
         content: { 'application/json': { schema: ApiErrorSchema } },
       },
+      409: {
+        description: 'Machine id already used by another connection (conflictingConnectionId names it)',
+        content: { 'application/json': { schema: ApiErrorSchema } },
+      },
     },
   });
 

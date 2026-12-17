@@ -123,6 +123,14 @@ tags is bound to the primary measure of that type; otherwise the console and
 built-in type matches gets a custom type in the PLC catalog first. The other channels are
 optional; `temp_c`, when bound, must stay between -50 and 250 °C.
 
+Each connection needs its own machine id. The id names the machine in every window, dataset and
+report: two connections with the same id would merge the readings of two devices into the same
+windows, with doubled sample counts and a data quality that looks perfect. The console and
+`POST /api/v1/connections` refuse an id already used by another connection (`409`, the other
+connection in `conflictingConnectionId`); case is ignored. A machine with two devices, for
+example a PLC and an energy meter, gets one id per device, such as `PRESS-01` and
+`PRESS-01-ENERGY`.
+
 ## Probe a connection
 
 **Probe Socket** opens a TCP connection (an HTTP GET for meters) from the platform server to
