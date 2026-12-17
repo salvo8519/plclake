@@ -62,6 +62,26 @@ describe('A connection that stops delivering data', () => {
   });
 });
 
+describe('A restart of the server', () => {
+  it('keeps the last reading, the status and the counter of each connection', async () => {
+    const dir = await tmp();
+    const before = new ConnectionManager(dir);
+    await before.init();
+    const { connection } = await before.upsertConnection(powerMeter);
+    await before.recordIngestedMachineCounts(new Map([['METER-01', 5]]));
+    const lastDataAt = before.getPublicState().connections.find((c) => c.id === connection.id)!.lastDataAt!;
+
+    // The gateway dies while the server restarts: after the restart the connection must still
+    // know its last reading, or it never turns stale and the no-data alert never fires.
+    const after = new ConnectionManager(dir);
+    await after.init();
+    const restored = after.getPublicState().connections.find((c) => c.id === connection.id)!;
+    expect(restored).toMatchObject({ status: 'connected', lastDataAt, samplesIngested: 5 });
+    const silence = after.dataSilence(Date.parse(lastDataAt) + 20 * 60_000);
+    expect(silence.map((s) => s.machineId)).toContain('METER-01');
+  });
+});
+
 describe('The no-data alert rule', () => {
   const source = (minutes: number) => ({
     machineId: 'METER-01',

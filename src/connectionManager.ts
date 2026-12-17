@@ -264,6 +264,37 @@ function shellQuote(value: unknown): string {
   return `'${toSingleLine(value).replace(/'/g, `'\\''`)}'`;
 }
 
+/**
+ * Runtime fields of a stored connection (status, last reading, last probe, counter), kept across
+ * a restart. They used to be reset at every start: a connection whose gateway died while the
+ * server restarted stayed "configured" with no last reading, so it never turned stale and the
+ * no-data alert never fired for it.
+ */
+function restoreRuntimeFields(conn: PlcConnection, stored: Partial<PlcConnection>): PlcConnection {
+  const instant = (value: unknown): string | null =>
+    typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? value : null;
+  const storedStatus = stored.status;
+  return {
+    ...conn,
+    status: !conn.enabled
+      ? 'disabled'
+      : storedStatus === 'connected' || storedStatus === 'unreachable'
+        ? storedStatus
+        : 'configured',
+    lastProbeAt: instant(stored.lastProbeAt),
+    lastDataAt: instant(stored.lastDataAt),
+    lastLatencyMs:
+      typeof stored.lastLatencyMs === 'number' && Number.isFinite(stored.lastLatencyMs) && stored.lastLatencyMs >= 0
+        ? stored.lastLatencyMs
+        : null,
+    lastError: typeof stored.lastError === 'string' ? stored.lastError.slice(0, 500) : null,
+    samplesIngested:
+      typeof stored.samplesIngested === 'number' && Number.isFinite(stored.samplesIngested) && stored.samplesIngested >= 0
+        ? Math.floor(stored.samplesIngested)
+        : 0,
+  };
+}
+
 /** Readings missing for this long mark an enabled connection as stale. */
 const STALE_MIN_SEC = 120;
 const STALE_POLL_INTERVALS = 5;
@@ -360,7 +391,7 @@ export class ConnectionManager {
         this.state.adminTokenHash = parsed.adminTokenHash ?? null;
       }
       if (Array.isArray(parsed.connections)) {
-        this.state.connections = parsed.connections.map((c) => this.sanitizeConnection(c));
+        this.state.connections = parsed.connections.map((c) => restoreRuntimeFields(this.sanitizeConnection(c), c));
       }
       if (typeof parsed.updatedAt === 'string') {
         this.state.updatedAt = parsed.updatedAt;
