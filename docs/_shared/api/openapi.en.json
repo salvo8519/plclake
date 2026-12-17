@@ -1459,10 +1459,17 @@
               "configured",
               "connected",
               "unreachable",
-              "disabled"
+              "disabled",
+              "stale"
             ]
           },
           "lastProbeAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lastDataAt": {
             "type": [
               "string",
               "null"

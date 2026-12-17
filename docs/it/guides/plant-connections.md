@@ -1,6 +1,6 @@
 ---
 source: guides/plant-connections.md
-source_hash: 0410c0c2fb3b
+source_hash: 3e4829ac1bf8
 ---
 # Connessioni di impianto
 
@@ -162,6 +162,20 @@ sonde al minuto.
 **Invia Batch Test** manda una lettura sintetica della connessione direttamente
 all'acquisizione della piattaforma. Dimostra che la piattaforma accetta dati per quella
 macchina; anche questa prova non usa il gateway.
+
+## Stato della connessione
+
+| Stato | Significato |
+| --- | --- |
+| `configured` | Salvata; nessuna lettura ricevuta finora |
+| `connected` | Le letture arrivano |
+| `stale` (**NESSUN DATO RECENTE**) | La connessione ha inviato letture in passato, ma da cinque intervalli di polling, e almeno da due minuti, non arriva nulla. Cause tipiche: il gateway è fermo, il suo token è scaduto o è stato ruotato, la rete è interrotta o il dispositivo è spento. Controlla il log del gateway |
+| `unreachable` | L'ultima sonda dal server della piattaforma è fallita |
+| `disabled` | Disattivata dalla console |
+
+Sotto lo stato la console mostra l'ora dell'ultima lettura. La regola di alert predefinita
+**No data for more than 10 minutes** segnala la stessa situazione via e-mail e webhook, vedi
+[Gestione operativa](operations.md#alert-canali-di-notifica-e-diagnostica-smtp).
 
 ## Chiavi macchina
 

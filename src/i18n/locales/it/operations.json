@@ -433,6 +433,8 @@
       "batchFailedError": "Invio batch di test fallito",
       "saveConnectionError": "Impossibile salvare la connessione PLC/contatore.",
       "duplicateMachineId": "Non salvata: l'ID macchina {{machineId}} è già usato dalla connessione {{connection}}. Ogni connessione ha bisogno del proprio ID macchina, altrimenti le letture di due dispositivi si mescolano nelle stesse finestre. Per una macchina con due dispositivi usa un ID per dispositivo, per esempio PRESS-01 e PRESS-01-ENERGY.",
+      "statusStale": "NESSUN DATO RECENTE",
+      "lastData": "Ultimo dato {{time}} UTC",
       "missingPrimaryChannel": "Non salvata: il tipo di macchina {{machineType}} richiede un tag collegato al suo canale principale {{primaryKey}}. Senza, tutte le letture di questa macchina finirebbero in quarantena.",
       "saveConnectionOk": "Endpoint {{machineId}} ({{host}}:{{port}}) salvato."
     },

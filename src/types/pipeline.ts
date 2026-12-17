@@ -338,7 +338,11 @@ export interface ColdDatasetsResponse {
 export type ConnectionProtocol = 'opcua' | 'modbus-tcp' | 'mqtt-sparkplug' | 'http-rest-meter';
 export type DeploymentTopology = 'on-premise-lan' | 'site-to-site-vpn' | 'edge-gateway-push';
 export type ConnectionAuthMode = 'anonymous' | 'username-password' | 'x509-cert' | 'bearer-token';
-export type ConnectionStatus = 'configured' | 'connected' | 'unreachable' | 'disabled';
+/**
+ * `stale`: enabled and delivered data before, but nothing arrived for longer than
+ * connectionStaleAfterSec (computed when the state is read, never stored).
+ */
+export type ConnectionStatus = 'configured' | 'connected' | 'unreachable' | 'disabled' | 'stale';
 
 export interface TagBinding {
   sourceTag: string;
@@ -374,6 +378,8 @@ export interface PlcConnection {
   enabled: boolean;
   status: ConnectionStatus;
   lastProbeAt: string | null;
+  /** Time the server last received a reading of this machine (null: never). */
+  lastDataAt?: string | null;
   lastLatencyMs: number | null;
   lastError: string | null;
   samplesIngested: number;
@@ -518,7 +524,9 @@ export type AlertMetric =
   | 'primary_metric_p95'
   | 'fault_count'
   | 'is_anomalous_window'
-  | 'availability_pct';
+  | 'availability_pct'
+  /** Minutes since the last reading of a connection that delivered data before. */
+  | 'minutes_without_data';
 
 export type AlertOperator = 'gt' | 'gte' | 'lt' | 'lte';
 export type AlertSeverity = 'info' | 'warning' | 'critical';

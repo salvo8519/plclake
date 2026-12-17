@@ -20,6 +20,7 @@ import type {
   ConnectionProtocol,
   ConnectionsStateResponse,
   DeploymentTopology,
+  MachineDomain,
   MachineState,
   NetworkDeploymentSettings,
   OnPremDeployBundle,
@@ -263,6 +264,42 @@ function shellQuote(value: unknown): string {
   return `'${toSingleLine(value).replace(/'/g, `'\\''`)}'`;
 }
 
+/** Readings missing for this long mark an enabled connection as stale. */
+const STALE_MIN_SEC = 120;
+const STALE_POLL_INTERVALS = 5;
+
+/**
+ * Seconds without data after which a connection is shown as stale: five poll intervals, at
+ * least two minutes, so that a slow cycle or a short network hiccup does not flip the status.
+ */
+export function connectionStaleAfterSec(pollIntervalSec: number): number {
+  return Math.max(STALE_MIN_SEC, STALE_POLL_INTERVALS * pollIntervalSec);
+}
+
+/**
+ * A connection that delivered data, is enabled and has received nothing for longer than
+ * connectionStaleAfterSec. Without this the console kept such a connection green ("connected")
+ * forever after its last reading: an expired gateway token, a stopped gateway or a cut network
+ * went unnoticed.
+ */
+export function isConnectionStale(
+  conn: Pick<PlcConnection, 'enabled' | 'status' | 'lastDataAt' | 'pollIntervalSec'>,
+  nowMs: number
+): boolean {
+  if (!conn.enabled || conn.status === 'disabled' || !conn.lastDataAt) return false;
+  return nowMs - Date.parse(conn.lastDataAt) > connectionStaleAfterSec(conn.pollIntervalSec) * 1000;
+}
+
+export interface DataSilence {
+  connectionId: string;
+  machineId: string;
+  lineId: string;
+  machineType: string;
+  domain: MachineDomain;
+  lastDataAt: string;
+  minutesWithoutData: number;
+}
+
 /**
  * One `KEY='value'` line of a Compose env file. Single-quoted values are literal in Compose
  * (no `${VAR}` interpolation) and in POSIX shells; a single quote cannot be escaped inside them,
@@ -357,6 +394,7 @@ export class ConnectionManager {
       settings: { ...this.state.settings },
       connections: this.state.connections.map((c) => ({
         ...c,
+        status: isConnectionStale(c, Date.now()) ? 'stale' : c.status,
         tagBindings: c.tagBindings.map((b) => ({ ...b })),
       })),
       updatedAt: this.state.updatedAt,
@@ -496,6 +534,7 @@ export class ConnectionManager {
       enabled,
       status: !enabled ? 'disabled' : existing?.status === 'disabled' ? 'configured' : existing?.status ?? 'configured',
       lastProbeAt: existing?.lastProbeAt ?? null,
+      lastDataAt: existing?.lastDataAt ?? null,
       lastLatencyMs: existing?.lastLatencyMs ?? null,
       lastError: existing?.lastError ?? null,
       samplesIngested: existing?.samplesIngested ?? 0,
@@ -679,6 +718,24 @@ export class ConnectionManager {
     return this.state.connections.find((c) => c.id === connectionId);
   }
 
+  /**
+   * Enabled connections that delivered data before, with the minutes since their last reading:
+   * the input of the alert rules on `minutes_without_data`.
+   */
+  dataSilence(nowMs: number): DataSilence[] {
+    return this.state.connections
+      .filter((c) => c.enabled && c.lastDataAt)
+      .map((c) => ({
+        connectionId: c.id,
+        machineId: c.machineId,
+        lineId: c.lineId,
+        machineType: c.machineType,
+        domain: resolveMachineSpec(c.machineType).domain,
+        lastDataAt: c.lastDataAt as string,
+        minutesWithoutData: Math.max(0, (nowMs - Date.parse(c.lastDataAt as string)) / 60_000),
+      }));
+  }
+
   async recordIngestedMachineCounts(machineCounts: Map<string, number>): Promise<void> {
     if (machineCounts.size === 0) return;
     const nowIso = new Date().toISOString();
@@ -688,6 +745,7 @@ export class ConnectionManager {
       if (inc && inc > 0) {
         conn.samplesIngested += inc;
         conn.lastProbeAt = nowIso;
+        conn.lastDataAt = nowIso;
         conn.lastError = null;
         if (conn.enabled) conn.status = 'connected';
         changed = true;

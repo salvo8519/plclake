@@ -27,6 +27,7 @@ import type {
   MailpitAddress,
   MailpitMessageDetail,
   MailpitMessageDetailResponse,
+  MachineDomain,
   MailpitMessageSummary,
   MailpitMessagesResponse,
   MailpitStatusResponse,
@@ -131,9 +132,17 @@ interface PersistedAlertsState {
     timeoutMs: number;
   };
   rules: AlertRule[];
+  /**
+   * Ids of the built-in rules already offered to this installation. A built-in rule added in a
+   * later version is created once on upgrade; one the operator deleted is not created again.
+   */
+  seededRuleIds?: string[];
   recentEvents: AlertEvent[];
   updatedAt: string;
 }
+
+/** Built-in rules of the versions before seededRuleIds existed (up to 1.3). */
+const RULES_SEEDED_BEFORE_TRACKING = ['rule-temp-critical', 'rule-fault-burst', 'rule-oee-drop'];
 
 const DEFAULT_RULES: AlertRule[] = [
   {
@@ -178,7 +187,33 @@ const DEFAULT_RULES: AlertRule[] = [
     machineTypeFilter: null,
     updatedAt: '2026-01-01T00:00:00.000Z',
   },
+  {
+    // A machine that stops sending (gateway stopped, expired token, cut network, PLC off)
+    // produces no window, so the rules above can never fire for it.
+    id: 'rule-no-data',
+    name: 'No data for more than 10 minutes',
+    enabled: true,
+    metric: 'minutes_without_data',
+    operator: 'gt',
+    threshold: 10,
+    severity: 'warning',
+    channels: ['email', 'webhook'],
+    cooldownSec: 3600,
+    domainFilter: null,
+    machineTypeFilter: null,
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  },
 ];
+
+/** A connection and the minutes since its last reading (see ConnectionManager.dataSilence). */
+export interface DataSilenceSource {
+  machineId: string;
+  lineId: string;
+  machineType: string;
+  domain: MachineDomain;
+  lastDataAt: string;
+  minutesWithoutData: number;
+}
 
 function createDefaultState(): PersistedAlertsState {
   return {
@@ -230,6 +265,9 @@ function extractFeatureMetric(row: MlFeatureRow, metric: AlertMetric): number | 
       return row.fault_count;
     case 'is_anomalous_window':
       return row.is_anomalous_window;
+    case 'minutes_without_data':
+      // Not a window value: evaluated by evaluateDataSilence.
+      return null;
     case 'availability_pct': {
       // Computed by the server over readings with a known state; null when none had one.
       if (row.availability_pct !== undefined) return row.availability_pct;
@@ -359,6 +397,9 @@ export class AlertEngine {
       }
       if (Array.isArray(loaded.rules)) {
         this.state.rules = loaded.rules;
+        this.state.seededRuleIds = Array.isArray(loaded.seededRuleIds)
+          ? loaded.seededRuleIds
+          : [...RULES_SEEDED_BEFORE_TRACKING];
       }
       if (Array.isArray(loaded.recentEvents)) {
         this.state.recentEvents = loaded.recentEvents.slice(0, 200);
@@ -368,7 +409,18 @@ export class AlertEngine {
       }
     }
 
-    if (needsEncryptionMigration) {
+    // Built-in rules that this installation has never been offered (added by an upgrade).
+    const seeded = new Set(this.state.seededRuleIds ?? DEFAULT_RULES.map((r) => r.id));
+    const added = DEFAULT_RULES.filter((r) => !seeded.has(r.id) && !this.state.rules.some((x) => x.id === r.id));
+    for (const rule of added) {
+      this.state.rules.push({ ...rule, channels: [...rule.channels], updatedAt: new Date().toISOString() });
+    }
+    this.state.seededRuleIds = [...new Set([...seeded, ...DEFAULT_RULES.map((r) => r.id)])];
+    if (added.length > 0) {
+      logger.info('alerting', 'Built-in alert rules added by the upgrade', { rules: added.map((r) => r.name) });
+    }
+
+    if (needsEncryptionMigration || added.length > 0) {
       await this.persist();
     }
   }
@@ -508,6 +560,7 @@ export class AlertEngine {
           'fault_count',
           'is_anomalous_window',
           'availability_pct',
+          'minutes_without_data',
         ].includes(input.metric)
           ? input.metric
           : existing?.metric ?? 'temp_max',
@@ -1422,7 +1475,7 @@ export class AlertEngine {
   }
 
   async evaluateFeatureRows(rows: MlFeatureRow[]): Promise<AlertEvent[]> {
-    const activeRules = this.state.rules.filter((r) => r.enabled);
+    const activeRules = this.state.rules.filter((r) => r.enabled && r.metric !== 'minutes_without_data');
     if (activeRules.length === 0 || rows.length === 0) return [];
 
     const nowMs = Date.now();
@@ -1435,101 +1488,20 @@ export class AlertEngine {
 
         const observed = extractFeatureMetric(row, rule.metric);
         if (observed === null || !compareMetric(observed, rule.operator, rule.threshold)) continue;
-
-        const cooldownKey = `${rule.id}:${row.machine_id}`;
-        const lastFired = this.cooldownMap.get(cooldownKey) ?? 0;
-        if (nowMs - lastFired < rule.cooldownSec * 1000) continue;
-        this.cooldownMap.set(cooldownKey, nowMs);
-        // The cooldown is per machine; a per-rule budget also caps notifications when many
-        // machine ids trip the same rule at once (or a client invents new ids to flood mail).
-        const deliveryAllowed = this.consumeRuleNotificationBudget(rule.id, nowMs);
-
-        const message = `[${rule.severity.toUpperCase()}] ${rule.name}: ${row.machine_id} (${row.machine_type}) ${rule.metric}=${observed} (threshold ${rule.operator} ${rule.threshold})`;
-        const deliveries: AlertDeliveryOutcome[] = [];
-
-        if (rule.channels.includes('email') && !deliveryAllowed) {
-          deliveries.push(rateLimitedDelivery('email'));
-        } else if (rule.channels.includes('email')) {
-          if (this.state.smtp.enabled) {
-            deliveries.push(
-              await this.sendEmailViaSmtp(
-                `[${rule.severity.toUpperCase()}] ${row.machine_id} — ${rule.name}`,
-                `${message}\nLine: ${row.line_id}\nDomain: ${row.domain}\nWindow: ${row.window_start}`,
-                // Telemetry fields (machine_id, line_id) come from edge clients: always escape.
-                `<div style="font-family:Inter,Arial,sans-serif;padding:16px;border:1px solid #cbd5e1;border-radius:6px;">
-                  <h3 style="margin:0 0 8px;color:#991b1b;">${escapeHtml(rule.name)}</h3>
-                  <p style="margin:0 0 8px;color:#0f172a;">${escapeHtml(message)}</p>
-                  <p style="margin:0;font-size:12px;color:#475569;">Line: ${escapeHtml(String(row.line_id))} | Domain: ${escapeHtml(String(row.domain))} | Window: ${escapeHtml(String(row.window_start))}</p>
-                </div>`
-              )
-            );
-          } else {
-            deliveries.push({
-              channel: 'email',
-              status: 'skipped',
-              target: `${this.state.smtp.host}:${this.state.smtp.port}`,
-              error: 'SMTP channel disabled',
-              sentAt: new Date().toISOString(),
-            });
-          }
-        }
-
-        if (rule.channels.includes('webhook') && !deliveryAllowed) {
-          deliveries.push(rateLimitedDelivery('webhook'));
-        } else if (rule.channels.includes('webhook')) {
-          if (this.state.webhook.enabled && this.state.webhook.url) {
-            deliveries.push(
-              await this.sendWebhook({
-                eventType: 'telemetry.alert.triggered',
-                ruleId: rule.id,
-                ruleName: rule.name,
-                severity: rule.severity,
-                machineId: row.machine_id,
-                lineId: row.line_id,
-                machineType: row.machine_type,
-                domain: row.domain,
-                metric: rule.metric,
-                observedValue: observed,
-                threshold: rule.threshold,
-                windowStart: row.window_start,
-                message,
-              })
-            );
-          } else {
-            deliveries.push({
-              channel: 'webhook',
-              status: 'skipped',
-              target: this.state.webhook.url || '(unset)',
-              error: 'Webhook channel disabled',
-              sentAt: new Date().toISOString(),
-            });
-          }
-        }
-
-        const event: AlertEvent = {
-          id: `alt-${crypto.randomUUID().slice(0, 10)}`,
-          ruleId: rule.id,
-          ruleName: rule.name,
-          severity: rule.severity,
-          machineId: row.machine_id,
-          lineId: row.line_id,
-          machineType: row.machine_type,
-          domain: row.domain,
-          metric: rule.metric,
-          observedValue: observed,
-          threshold: rule.threshold,
-          message,
-          triggeredAt: new Date().toISOString(),
-          acknowledgedAt: null,
-          acknowledgedBy: null,
-          acknowledgementNote: null,
-          reopenedAt: null,
-          reopenedBy: null,
-          actionHistory: [],
-          deliveries,
-        };
-        triggered.push(event);
-        this.state.recentEvents.unshift(event);
+        const event = await this.fire(
+          rule,
+          {
+            machineId: row.machine_id,
+            lineId: row.line_id,
+            machineType: row.machine_type,
+            domain: row.domain,
+            context: `Window: ${row.window_start}`,
+            windowStart: row.window_start,
+          },
+          observed,
+          nowMs
+        );
+        if (event) triggered.push(event);
       }
     }
 
@@ -1538,5 +1510,157 @@ export class AlertEngine {
       await this.persist();
     }
     return triggered;
+  }
+
+  /**
+   * Rules on `minutes_without_data`, evaluated on a timer: a machine that stops sending produces
+   * no window, so no rule on window values can ever fire for it. Only connections that delivered
+   * data before are evaluated, so connections configured but not installed yet stay quiet.
+   */
+  async evaluateDataSilence(sources: DataSilenceSource[], nowMs = Date.now()): Promise<AlertEvent[]> {
+    const rules = this.state.rules.filter((r) => r.enabled && r.metric === 'minutes_without_data');
+    if (rules.length === 0 || sources.length === 0) return [];
+    const triggered: AlertEvent[] = [];
+    for (const source of sources) {
+      for (const rule of rules) {
+        if (rule.domainFilter && source.domain !== rule.domainFilter) continue;
+        if (rule.machineTypeFilter && source.machineType !== rule.machineTypeFilter) continue;
+        // One decimal: a rule "more than 10 minutes" fires at 10.1, not only at 11.
+        const observed = Math.round(source.minutesWithoutData * 10) / 10;
+        if (!compareMetric(observed, rule.operator, rule.threshold)) continue;
+        const event = await this.fire(
+          rule,
+          {
+            machineId: source.machineId,
+            lineId: source.lineId,
+            machineType: source.machineType,
+            domain: source.domain,
+            context: `Last reading: ${source.lastDataAt}`,
+            windowStart: null,
+          },
+          observed,
+          nowMs
+        );
+        if (event) triggered.push(event);
+      }
+    }
+    if (triggered.length > 0) {
+      this.state.recentEvents = this.state.recentEvents.slice(0, 200);
+      await this.persist();
+    }
+    return triggered;
+  }
+
+  /**
+   * Applies the cooldown (per rule and machine) and the notification budget of the rule, sends
+   * the e-mail and the webhook, and records the event. Returns null while the cooldown runs.
+   */
+  private async fire(
+    rule: AlertRule,
+    subject: {
+      machineId: string;
+      lineId: string;
+      machineType: string;
+      domain: MachineDomain;
+      context: string;
+      windowStart: string | null;
+    },
+    observed: number,
+    nowMs: number
+  ): Promise<AlertEvent | null> {
+    const cooldownKey = `${rule.id}:${subject.machineId}`;
+    const lastFired = this.cooldownMap.get(cooldownKey) ?? 0;
+    if (nowMs - lastFired < rule.cooldownSec * 1000) return null;
+    this.cooldownMap.set(cooldownKey, nowMs);
+    // The cooldown is per machine; a per-rule budget also caps notifications when many
+    // machine ids trip the same rule at once (or a client invents new ids to flood mail).
+    const deliveryAllowed = this.consumeRuleNotificationBudget(rule.id, nowMs);
+
+    const message = `[${rule.severity.toUpperCase()}] ${rule.name}: ${subject.machineId} (${subject.machineType}) ${rule.metric}=${observed} (threshold ${rule.operator} ${rule.threshold})`;
+    const deliveries: AlertDeliveryOutcome[] = [];
+
+    if (rule.channels.includes('email') && !deliveryAllowed) {
+      deliveries.push(rateLimitedDelivery('email'));
+    } else if (rule.channels.includes('email')) {
+      if (this.state.smtp.enabled) {
+        deliveries.push(
+          await this.sendEmailViaSmtp(
+            `[${rule.severity.toUpperCase()}] ${subject.machineId} — ${rule.name}`,
+            `${message}\nLine: ${subject.lineId}\nDomain: ${subject.domain}\n${subject.context}`,
+            // Telemetry fields (machine_id, line_id) come from edge clients: always escape.
+            `<div style="font-family:Inter,Arial,sans-serif;padding:16px;border:1px solid #cbd5e1;border-radius:6px;">
+                  <h3 style="margin:0 0 8px;color:#991b1b;">${escapeHtml(rule.name)}</h3>
+                  <p style="margin:0 0 8px;color:#0f172a;">${escapeHtml(message)}</p>
+                  <p style="margin:0;font-size:12px;color:#475569;">Line: ${escapeHtml(String(subject.lineId))} | Domain: ${escapeHtml(String(subject.domain))} | ${escapeHtml(subject.context)}</p>
+                </div>`
+          )
+        );
+      } else {
+        deliveries.push({
+          channel: 'email',
+          status: 'skipped',
+          target: `${this.state.smtp.host}:${this.state.smtp.port}`,
+          error: 'SMTP channel disabled',
+          sentAt: new Date().toISOString(),
+        });
+      }
+    }
+
+    if (rule.channels.includes('webhook') && !deliveryAllowed) {
+      deliveries.push(rateLimitedDelivery('webhook'));
+    } else if (rule.channels.includes('webhook')) {
+      if (this.state.webhook.enabled && this.state.webhook.url) {
+        deliveries.push(
+          await this.sendWebhook({
+            eventType: 'telemetry.alert.triggered',
+            ruleId: rule.id,
+            ruleName: rule.name,
+            severity: rule.severity,
+            machineId: subject.machineId,
+            lineId: subject.lineId,
+            machineType: subject.machineType,
+            domain: subject.domain,
+            metric: rule.metric,
+            observedValue: observed,
+            threshold: rule.threshold,
+            windowStart: subject.windowStart,
+            message,
+          })
+        );
+      } else {
+        deliveries.push({
+          channel: 'webhook',
+          status: 'skipped',
+          target: this.state.webhook.url || '(unset)',
+          error: 'Webhook channel disabled',
+          sentAt: new Date().toISOString(),
+        });
+      }
+    }
+
+    const event: AlertEvent = {
+      id: `alt-${crypto.randomUUID().slice(0, 10)}`,
+      ruleId: rule.id,
+      ruleName: rule.name,
+      severity: rule.severity,
+      machineId: subject.machineId,
+      lineId: subject.lineId,
+      machineType: subject.machineType,
+      domain: subject.domain,
+      metric: rule.metric,
+      observedValue: observed,
+      threshold: rule.threshold,
+      message,
+      triggeredAt: new Date().toISOString(),
+      acknowledgedAt: null,
+      acknowledgedBy: null,
+      acknowledgementNote: null,
+      reopenedAt: null,
+      reopenedBy: null,
+      actionHistory: [],
+      deliveries,
+    };
+    this.state.recentEvents.unshift(event);
+    return event;
   }
 }

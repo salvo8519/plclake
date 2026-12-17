@@ -17,6 +17,7 @@ const METRIC_KEYS: AlertMetric[] = [
   'fault_count',
   'availability_pct',
   'is_anomalous_window',
+  'minutes_without_data',
 ];
 
 const OPERATOR_OPTIONS: Array<{ value: AlertOperator; label: string }> = [

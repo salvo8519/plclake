@@ -153,6 +153,20 @@ A refused target shows the error code `SSRF_BLOCKED`. Each client can run 30 pro
 ingestion. It proves that the platform accepts data for that machine; it does not use the
 gateway either.
 
+## Connection status
+
+| Status | Meaning |
+| --- | --- |
+| `configured` | Saved; no reading received yet |
+| `connected` | Readings are arriving |
+| `stale` (**NO RECENT DATA**) | The connection delivered readings before, but nothing arrived for five poll intervals, and at least two minutes. Typical causes: the gateway is stopped, its token expired or was rotated, the network is cut, or the device is off. Check the gateway log |
+| `unreachable` | The last probe from the platform server failed |
+| `disabled` | Switched off in the console |
+
+Under the status the console shows the time of the last reading. The default alert rule
+**No data for more than 10 minutes** notifies the same situation by e-mail and webhook, see
+[Operations](operations.md#alerts-channels-and-smtp-diagnostics).
+
 ## Machine keys
 
 The three buttons **Rotate Edge Key (gw)**, **Rotate BI Read Key (bi)** and **Rotate Admin Key
