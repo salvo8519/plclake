@@ -16,7 +16,7 @@ import type {
 } from '../types/pipeline';
 import { apiFetch, setSessionApiKey } from '../utils/apiAuth';
 import { downloadApiFile } from '../utils/apiJson';
-import { formatUtcTimestamp } from '../utils/formatters';
+import { formatPlantTimestamp } from '../utils/formatters';
 import { invalidateQueryCache, setCachedQuery, useCachedQuery } from '../utils/queryCache';
 import {
   buildDefaultTags,
@@ -763,7 +763,7 @@ export function ConnectionsSection({
                     />
                     {conn.lastDataAt && (
                       <div className="text-[11px] text-slate-500 mt-0.5">
-                        {t('operations:connections.registry.lastData', { time: formatUtcTimestamp(conn.lastDataAt) })}
+                        {t('operations:connections.registry.lastData', { time: formatPlantTimestamp(conn.lastDataAt) })}
                       </div>
                     )}
                     {conn.lastLatencyMs !== null && (
@@ -846,7 +846,7 @@ export function ConnectionsSection({
           {lastProbe && (
             <div className="px-5 py-2.5 border-t border-hairline bg-[#f8f9fb] font-mono text-[11px] text-slate-600">
               {t('operations:connections.registry.lastProbe', {
-                time: formatUtcTimestamp(lastProbe.checkedAt),
+                time: formatPlantTimestamp(lastProbe.checkedAt),
               })}{' '}
               {lastProbe.host}:{lastProbe.port} →{' '}
               {lastProbe.reachable

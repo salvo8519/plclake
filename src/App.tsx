@@ -20,6 +20,7 @@ import { PreferencesDrawer, type ConsoleTheme } from './components/PreferencesDr
 import { SlideOverDrawer } from './components/SlideOverDrawer';
 import { StatusBanner } from './components/ui';
 import { WorkbenchSection } from './components/WorkbenchSection';
+import { setDisplayTimeZone } from './utils/formatters';
 import type { RuntimeVersionInfo } from './config/appMeta';
 import {
   DEFAULT_SECURITY_POLICY,
@@ -233,6 +234,8 @@ export default function App() {
           if (res.ok) {
             const data = (await res.json()) as RuntimeVersionInfo;
             if (active && data?.version) {
+              // Before the state update, so that the re-render shows plant time everywhere.
+              setDisplayTimeZone(data.plantTimeZone);
               setRuntimeVersion(data);
             }
           }

@@ -16,7 +16,7 @@
       "colEmail": "Email",
       "colFullName": "Nome completo",
       "colRole": "Ruolo",
-      "colLastLogin": "Ultimo accesso (UTC)",
+      "colLastLogin": "Ultimo accesso",
       "colStatus": "Stato",
       "colActions": "Azioni",
       "actionsAria": "Azioni per {{email}}",
@@ -192,7 +192,7 @@
       "showingEvents": "Visualizzati {{count}} evento/i"
     },
     "table": {
-      "colTimestamp": "Timestamp (UTC)",
+      "colTimestamp": "Timestamp",
       "colActor": "Attore e ruolo",
       "colAction": "Azione",
       "colResource": "Risorsa",
@@ -246,7 +246,7 @@
       "colScopes": "Scope",
       "colStatus": "Stato",
       "colUsage": "Utilizzo e ultimo accesso",
-      "colExpiry": "Scadenza (UTC)",
+      "colExpiry": "Scadenza",
       "colActions": "Azioni",
       "sandboxTag": "SANDBOX",
       "neverUsed": "Mai usata",

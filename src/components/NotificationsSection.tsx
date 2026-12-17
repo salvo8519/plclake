@@ -19,7 +19,7 @@ import type {
   SmtpChannelConfig,
 } from '../types/pipeline';
 import { apiFetch } from '../utils/apiAuth';
-import { formatUtcTimestamp } from '../utils/formatters';
+import { formatPlantTimestamp } from '../utils/formatters';
 import { setCachedQuery, useCachedQuery } from '../utils/queryCache';
 import {
   ERP_SEGMENTED_GROUP_CLASS,
@@ -694,7 +694,7 @@ export function NotificationsSection() {
             </div>
             <span className="text-[11px] font-mono text-slate-500 tabular-nums">
               {t('configuration:notifications.historySection.updatedAt', {
-                time: formatUtcTimestamp(state?.updatedAt),
+                time: formatPlantTimestamp(state?.updatedAt),
               })}
             </span>
           </div>
@@ -752,7 +752,7 @@ export function NotificationsSection() {
                   className={`${rowToneClass} cursor-pointer`}
                 >
                   <td className="py-2 px-4 font-mono text-[11px] text-slate-600 tabular-nums whitespace-nowrap">
-                    {formatUtcTimestamp(ev.triggeredAt)}
+                    {formatPlantTimestamp(ev.triggeredAt)}
                   </td>
                   <td className="py-2 px-3 font-mono text-slate-900 whitespace-nowrap">
                     {ev.machineId} <span className="text-slate-500">({ev.lineId})</span>
@@ -796,7 +796,7 @@ export function NotificationsSection() {
                           openEventDetails(ev);
                         }}
                         title={t('configuration:notifications.historySection.ackTooltip', {
-                          time: formatUtcTimestamp(ev.acknowledgedAt),
+                          time: formatPlantTimestamp(ev.acknowledgedAt),
                         })}
                         className="inline-flex flex-col items-end text-right group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand rounded"
                       >
@@ -808,7 +808,7 @@ export function NotificationsSection() {
                           className="group-hover:underline"
                         />
                         <span className="text-[10px] font-mono text-slate-500 tabular-nums">
-                          {formatUtcTimestamp(ev.acknowledgedAt)}
+                          {formatPlantTimestamp(ev.acknowledgedAt)}
                         </span>
                       </button>
                     ) : (

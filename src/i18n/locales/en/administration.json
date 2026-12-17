@@ -16,7 +16,7 @@
       "colEmail": "Email",
       "colFullName": "Full name",
       "colRole": "Role",
-      "colLastLogin": "Last sign-in (UTC)",
+      "colLastLogin": "Last sign-in",
       "colStatus": "Status",
       "colActions": "Actions",
       "actionsAria": "Actions for {{email}}",
@@ -192,7 +192,7 @@
       "showingEvents": "Showing {{count}} event(s)"
     },
     "table": {
-      "colTimestamp": "Timestamp (UTC)",
+      "colTimestamp": "Timestamp",
       "colActor": "Actor & role",
       "colAction": "Action",
       "colResource": "Resource",
@@ -246,7 +246,7 @@
       "colScopes": "Scopes",
       "colStatus": "Status",
       "colUsage": "Usage & last seen",
-      "colExpiry": "Expires (UTC)",
+      "colExpiry": "Expires",
       "colActions": "Actions",
       "sandboxTag": "SANDBOX",
       "neverUsed": "Never used",

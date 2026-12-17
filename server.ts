@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { resolvePlantTimeZone } from './src/config/plantTimeZone.ts';
 import { pathToFileURL } from 'node:url';
 import express from 'express';
 import { AlertEngine } from './src/alertEngine.ts';
@@ -55,6 +56,9 @@ export async function createApp(options: CreateAppOptions = {}) {
   if (productionConfigErrors.length > 0) {
     throw new Error(`Refusing to start with insecure production configuration:\n- ${productionConfigErrors.join('\n- ')}`);
   }
+  // An unknown PLANT_TIMEZONE stops the start: times would be shown and days cut in another zone.
+  const plantTimeZone = resolvePlantTimeZone();
+  logger.info('system', 'Plant time zone', { plantTimeZone });
   const { policy: securityPolicy, errors: securityPolicyErrors } = resolveSecurityPolicy();
   if (securityPolicyErrors.length > 0) {
     throw new Error(`Refusing to start with an invalid security policy:\n- ${securityPolicyErrors.join('\n- ')}`);

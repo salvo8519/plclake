@@ -24,7 +24,7 @@ import type {
   SmtpVerifyResult,
 } from '../types/pipeline';
 import { apiFetch } from '../utils/apiAuth';
-import { formatBytes } from '../utils/formatters';
+import { formatBytes, formatPlantTime } from '../utils/formatters';
 import {
   ERP_INPUT_COMPACT_CLASS,
   ERP_SEGMENTED_GROUP_CLASS,
@@ -473,7 +473,7 @@ export function SmtpDiagnosticsPanel({
             <div className="text-[11px] text-slate-500 font-mono tabular-nums">
               {mailpitStatus?.checkedAt
                 ? t('smtpDiagnostics.checkedAt', {
-                    time: new Date(mailpitStatus.checkedAt).toLocaleTimeString(),
+                    time: formatPlantTime(mailpitStatus.checkedAt),
                   })
                 : t('smtpDiagnostics.notCheckedYet')}
             </div>
@@ -563,7 +563,7 @@ export function SmtpDiagnosticsPanel({
             <div className="font-mono text-[11px] text-slate-600 tabular-nums">
               {t('smtpDiagnostics.latencyChecked', {
                 ms: verifyResult.latencyMs,
-                time: new Date(verifyResult.checkedAt).toLocaleTimeString(),
+                time: formatPlantTime(verifyResult.checkedAt),
               })}
             </div>
           </div>
@@ -891,7 +891,7 @@ export function SmtpDiagnosticsPanel({
                           }`}
                         >
                           <td className="py-2 px-3 font-mono text-[11px] text-slate-600 whitespace-nowrap tabular-nums align-top">
-                            {new Date(msg.createdAt).toLocaleTimeString()}
+                            {formatPlantTime(msg.createdAt)}
                           </td>
                           <td className="py-2 px-3 align-top">
                             <div className="font-medium text-ink">{msg.subject}</div>

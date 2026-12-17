@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file following [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- **Plant time zone (`PLANT_TIMEZONE`).** Data stay stored in UTC; an IANA name such as `Europe/Rome` (default `UTC`, so nothing changes until it is set) now decides how times are shown and days are cut for people:
+  - the console shows every date and time in plant time, in the format of the interface language (`17/12/2026 10:10:00 CET` in Italian), with the zone; it used to show UTC, so a stop at 10:10 in Italy appeared as 09:10 (08:10 in summer), and a few screens used the time of the browser instead;
+  - the daily and monthly BI views (`vw_ba_controllo_gestione_daily`, `vw_ba_plant_cost_kpi`) and the KPI API cut the day at midnight of the plant, with a new `time_zone` column: with UTC days the night shift of an Italian plant was split across two days. The `dt` of `ml_machine_features` stays the UTC day;
+  - alert e-mails give the plant time and the UTC time;
+  - `GET /api/v1/version` returns `plantTimeZone`. An unknown name stops the server at start.
+
 ### Fixed
 
 - **A reading whose time has no UTC offset is quarantined instead of being shifted by one or two hours.** The envelope requires an offset, but the ingest API accepted `2026-12-17T10:00:00` and read it in the time zone of the server process: UTC in the container, so a reading sent in Italian local time landed one hour off (two in summer), with no error. Such readings are now quarantined as `timestamp_without_offset`. The edge gateway always sends UTC and is not affected; scripts, MES integrations and other direct clients must send `Z` or an offset.

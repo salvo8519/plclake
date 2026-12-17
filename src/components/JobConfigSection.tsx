@@ -16,6 +16,7 @@ import type {
   PlcCatalogListResponse,
 } from '../types/pipeline';
 import { ERP_INPUT_CLASS } from '../theme/tokens';
+import { formatPlantTimestamp } from '../utils/formatters';
 import { ActionBar, Button, SectionCard, SectionTabs } from './ui';
 
 interface JobConfigSectionProps {
@@ -150,7 +151,7 @@ export function JobConfigSection({
           {updatedAt && (
             <div className="font-mono tabular-nums text-[11px] text-slate-500">
               {t('configuration:jobConfig.lastApplied', {
-                timestamp: updatedAt.replace('T', ' ').slice(0, 19),
+                timestamp: formatPlantTimestamp(updatedAt),
               })}
             </div>
           )}

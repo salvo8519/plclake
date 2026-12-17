@@ -23,7 +23,7 @@ import {
   type RoleCapabilityKey,
 } from '../config/rolePolicy.ts';
 import { ERP_TABLE_HEAD_ROW_CLASS, ERP_TABLE_ROW_TONE_CLASS } from '../theme/tokens';
-import { formatUtcTimestamp } from '../utils/formatters';
+import { formatPlantTimestamp } from '../utils/formatters';
 import { Button, ErpCheckbox, SectionCard, SectionHeader } from './ui';
 
 export type CapabilityKey = RoleCapabilityKey;
@@ -299,7 +299,7 @@ export function RolePermissionsPanel({
             {t('roleMatrix.subtitle')}
             {matrixUpdatedAt && (
               <span className="ml-2 font-mono text-[11px] text-slate-500 whitespace-nowrap tabular-nums">
-                · {t('roleMatrix.savedAt', { timestamp: `${formatUtcTimestamp(matrixUpdatedAt)} UTC` })}
+                · {t('roleMatrix.savedAt', { timestamp: formatPlantTimestamp(matrixUpdatedAt) })}
               </span>
             )}
           </>

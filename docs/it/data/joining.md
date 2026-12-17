@@ -1,6 +1,6 @@
 ---
 source: data/joining.md
-source_hash: d2b9b0ee336b
+source_hash: 892a9ca11c4b
 ---
 # Unione con altre fonti
 
@@ -146,10 +146,13 @@ Configurazione Job, applicata dal successivo riavvio del server).
 
 - `window_start` è un `TIMESTAMPTZ`: l'istante è esatto e PostgreSQL lo mostra nel fuso orario
   della sessione.
-- `dt`, e quindi le viste giornaliere e mensili, usano la data **UTC**. Per uno stabilimento in
-  Italia, la prima o le prime due ore del giorno locale appartengono al `dt` precedente.
-- Per report per giorno locale, aggregare `ml_machine_features` sulla data locale invece di
-  usare la vista giornaliera:
+- La colonna `dt` di `ml_machine_features` è la data **UTC** della finestra. Le viste
+  giornaliere e mensili (`vw_ba_controllo_gestione_daily`, `vw_ba_plant_cost_kpi`) tagliano invece
+  il giorno alla mezzanotte dello stabilimento: il loro `dt` è il giorno in `PLANT_TIMEZONE`,
+  indicato nella colonna `time_zone`. Con il valore predefinito `UTC` coincidono. Imposta
+  `PLANT_TIMEZONE` (per esempio `Europe/Rome`) prima dei primi report: in UTC la prima o le prime
+  due ore di un giorno italiano appartengono al giorno precedente.
+- Per le tue query per giorno locale su `ml_machine_features`, aggrega sulla data locale:
 
 ```sql
 SELECT (window_start AT TIME ZONE 'Europe/Rome')::date AS local_day,

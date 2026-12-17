@@ -15,7 +15,7 @@ import type {
   MlFeatureRow,
   QuarantineRecord,
 } from '../../types/pipeline';
-import { formatBytes, formatUtcTimestamp } from '../../utils/formatters';
+import { formatBytes, formatPlantTimestamp } from '../../utils/formatters';
 import { formatFeatureCell, type FeatureCellLabels } from '../featureCells';
 import { Button, DataTable, type DataTableColumn, SectionCard, StatusIndicator } from '../ui';
 import type { InspectedRecord } from './WorkbenchRecordInspectorDrawer';
@@ -28,7 +28,7 @@ const FIELD_LABELS: Record<string, string> = {
   line_id: 'Line',
   machine_type: 'PLC Type',
   domain: 'Domain',
-  window_start: 'Window Start (UTC)',
+  window_start: 'Window Start',
   sample_count: 'Samples',
   valid_sample_ratio: 'Valid %',
   temp_mean: 'Temp Mean',
@@ -423,7 +423,7 @@ export function WorkbenchTablesPanel({
                     #{entry.seq}
                   </td>
                   <td className="py-1.5 px-3 text-slate-700 tabular-nums whitespace-nowrap">
-                    {formatUtcTimestamp(entry.timestamp)}
+                    {formatPlantTimestamp(entry.timestamp)}
                   </td>
                   <td className="py-1.5 px-3 font-medium text-slate-900 whitespace-nowrap">
                     {entry.machine_id} · {entry.machine_type}
@@ -618,7 +618,7 @@ export function WorkbenchTablesPanel({
                     {rec.quarantine_id}
                   </td>
                   <td className="py-2 px-3 font-mono text-slate-700 tabular-nums whitespace-nowrap">
-                    {formatUtcTimestamp(rec.quarantined_at)}
+                    {formatPlantTimestamp(rec.quarantined_at)}
                   </td>
                   <td className="py-2 px-3 text-slate-800">{rec.source}</td>
                   <td className="py-2 px-3 whitespace-nowrap">
@@ -670,7 +670,7 @@ export function WorkbenchTablesPanel({
               <tr key={seg.name} className={ERP_TABLE_ROW_TONE_CLASS.default}>
                 <td className="py-2 px-3 font-mono font-medium text-slate-900">{seg.name}</td>
                 <td className="py-2 px-3 font-mono text-slate-600 tabular-nums">
-                  {formatUtcTimestamp(seg.rotatedAt)}
+                  {formatPlantTimestamp(seg.rotatedAt)}
                 </td>
                 <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-800">
                   {seg.lines.toLocaleString()}

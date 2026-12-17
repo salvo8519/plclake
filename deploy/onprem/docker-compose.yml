@@ -63,6 +63,7 @@ services:
       NODE_ENV: production
       PORT: "3000"
       PLANT_SITE_ID: ${PLANT_SITE_ID:-plant-01}
+      PLANT_TIMEZONE: ${PLANT_TIMEZONE:-UTC}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       DATABASE_URL: postgres://${POSTGRES_USER:-plclake}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@pgbouncer:6432/${POSTGRES_DB:-plclake_telemetry}
       DATABASE_SSL: "false"

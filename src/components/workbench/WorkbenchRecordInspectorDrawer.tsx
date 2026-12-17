@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { AlertTriangle, Check, Code2, Copy, Database, Download } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { LiveLogFeedEntry, QuarantineRecord } from '../../types/pipeline';
-import { formatUtcTimestamp } from '../../utils/formatters';
+import { formatPlantTimestamp } from '../../utils/formatters';
 import { Button, SlideOverDrawer, StatusIndicator } from '../ui';
 
 export type InspectedRecord =
@@ -114,14 +114,14 @@ export function WorkbenchRecordInspectorDrawer({
       subtitle={
         record?.kind === 'log'
           ? t('operations:workbench.recordInspector.subtitleLog', {
-              timestamp: formatUtcTimestamp(record.entry.timestamp),
+              timestamp: formatPlantTimestamp(record.entry.timestamp),
               lineId: record.entry.line_id,
               machineType: record.entry.machine_type,
               domain: record.entry.domain,
             })
           : record?.kind === 'quarantine'
             ? t('operations:workbench.recordInspector.subtitleQuarantine', {
-                timestamp: formatUtcTimestamp(record.record.quarantined_at),
+                timestamp: formatPlantTimestamp(record.record.quarantined_at),
                 source: record.record.source,
               })
             : ''

@@ -24,7 +24,7 @@ import {
   ERP_TABLE_ROW_TONE_CLASS,
 } from '../theme/tokens';
 import { apiFetch } from '../utils/apiAuth';
-import { extractErrorMessage, formatUtcTimestamp } from '../utils/formatters';
+import { extractErrorMessage, formatPlantTimestamp } from '../utils/formatters';
 import { setCachedQuery, useCachedQuery } from '../utils/queryCache';
 import {
   Button,
@@ -452,7 +452,7 @@ export function UsersSection({ currentUser }: UsersSectionProps) {
                   {t(`administration:roleMatrix.roles.${u.role}`)}
                 </td>
                 <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600 tabular-nums">
-                  {formatUtcTimestamp(u.lastLoginAt, t('administration:users.never'))}
+                  {formatPlantTimestamp(u.lastLoginAt, t('administration:users.never'))}
                 </td>
                 <td className="py-2.5 px-3 font-mono text-[11px] text-slate-700 tabular-nums text-right">
                   {u.activeSessions ?? 0}

@@ -139,10 +139,13 @@ short.
 
 - `window_start` is a `TIMESTAMPTZ`: the instant is exact, and PostgreSQL displays it in the time
   zone of the session.
-- `dt`, and therefore the daily and monthly views, use the **UTC** date. For a plant in Italy,
-  the first one or two hours of the local day belong to the previous `dt`.
-- For reports by local day, aggregate `ml_machine_features` on the local date instead of using
-  the daily view:
+- The `dt` column of `ml_machine_features` is the **UTC** date of the window. The daily and
+  monthly views (`vw_ba_controllo_gestione_daily`, `vw_ba_plant_cost_kpi`) cut the day at
+  midnight of the plant instead: their `dt` is the day in `PLANT_TIMEZONE`, shown in their
+  `time_zone` column. With the default `UTC` the two are the same. Set `PLANT_TIMEZONE` (for
+  example `Europe/Rome`) before the first reports: with UTC the first one or two hours of an
+  Italian day belong to the day before.
+- For your own queries by local day on `ml_machine_features`, aggregate on the local date:
 
 ```sql
 SELECT (window_start AT TIME ZONE 'Europe/Rome')::date AS local_day,

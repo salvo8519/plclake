@@ -22,6 +22,8 @@ export interface RuntimeVersionInfo {
   license: string;
   environment: string;
   plantSiteId: string;
+  /** PLANT_TIMEZONE: the console shows times in it. */
+  plantTimeZone: string;
   buildSha: string | null;
   buildTime: string | null;
 }
@@ -50,6 +52,7 @@ export const APP_LICENSE = APP_META.license;
 export function buildRuntimeVersionInfo(opts: {
   environment: string;
   plantSiteId: string;
+  plantTimeZone: string;
 }): RuntimeVersionInfo {
   const buildShaRaw = typeof process !== 'undefined' ? process.env.APP_BUILD_SHA?.trim() : '';
   const buildTimeRaw = typeof process !== 'undefined' ? process.env.APP_BUILD_TIME?.trim() : '';
@@ -65,6 +68,7 @@ export function buildRuntimeVersionInfo(opts: {
     license: APP_LICENSE,
     environment: opts.environment,
     plantSiteId: opts.plantSiteId,
+    plantTimeZone: opts.plantTimeZone,
     buildSha: buildShaRaw && buildShaRaw.length > 0 ? buildShaRaw : null,
     buildTime: buildTimeRaw && buildTimeRaw.length > 0 ? buildTimeRaw : null,
   };
