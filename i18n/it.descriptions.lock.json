@@ -130,6 +130,7 @@
   "env.server.EDGE_GATEWAY_TOKEN": "e03c71167102",
   "env.server.GRAFANA_ADMIN_PASSWORD": "124ad0ca193b",
   "env.server.GRAFANA_ADMIN_USER": "f8d6f2781679",
+  "env.server.INGEST_MAX_EVENT_AGE_DAYS": "069ff2c664c3",
   "env.server.INGEST_MAX_PENDING_WRITES": "0a04f855fa65",
   "env.server.LOG_LEVEL": "79f49eb2e340",
   "env.server.MAILPIT_UI_URL": "c50d761ea647",

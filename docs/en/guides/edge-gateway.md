@@ -327,6 +327,7 @@ docker compose -f docker-compose.onprem.yml logs -f --tail 50 edge-gateway
 | --- | --- |
 | `collected`, `active_connections` | Readings taken in this cycle, connections configured |
 | `poll_errors`, `invalid_values` | Per-connection errors and values left out. A connection whose poll fails is retried after twice its poll interval, then 4, 8 and so on up to one minute (`consecutive_failures`, `retry_in_sec`), so a device that does not answer does not slow the other machines; the first good poll or a new configuration resets the delay |
+| `clock_offset_sec` | Gateway clock minus server clock, from the last answer of the server. Readings are stamped with the gateway clock: beyond 2 minutes the gateway logs a warning (at most every 10 minutes), because the server quarantines readings more than 5 minutes in the future or older than `INGEST_MAX_EVENT_AGE_DAYS`. Enable NTP on the gateway host |
 | `flushed`, `remaining_spool`, `failed_batches`, `flush_retry_in_sec` | Delivery in this cycle and the backlog |
 | `dead_lettered`, `server_quarantined_total`, `server_deduplicated_total` | Readings rejected by the platform, quarantined or recognised as duplicates |
 | `spool_evicted_total`, `mqtt_dropped_total` | Data lost to a full spool, MQTT messages that could not be decoded |

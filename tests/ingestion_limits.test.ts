@@ -4,7 +4,7 @@ import path from 'node:path';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../server.ts';
-import { findEnvelopeLimitViolation } from '../src/simulationRunner.ts';
+import { findEnvelopeLimitViolation, resolveMaxEventAgeMs } from '../src/simulationRunner.ts';
 
 describe('Ingestion limits applied in every validation tier', () => {
   const now = Date.parse('2026-11-29T12:00:00Z');
@@ -17,6 +17,30 @@ describe('Ingestion limits applied in every validation tier', () => {
     expect(findEnvelopeLimitViolation({ ...ok, machine_id: 'm'.repeat(65) }, null, now, now)).toBe('oversized_machine_id');
     const manyMetrics = Object.fromEntries(Array.from({ length: 65 }, (_, i) => [`k${i}`, i]));
     expect(findEnvelopeLimitViolation(ok, manyMetrics, now, now)).toBe('too_many_metrics');
+  });
+
+  it('quarantines events older than the age limit: a gateway clock reset to 1970 or 2000', () => {
+    // Found in the 1.3.1 contingency run: a gateway that restarts without a clock (no RTC
+    // battery, no NTP on the plant network) stamped readings in 1970 or 2000, and they were
+    // accepted into windows of that year.
+    const ok = { machine_id: 'm-1', line_id: 'l-1' };
+    const day = 86_400_000;
+    const limit = resolveMaxEventAgeMs(undefined);
+    expect(limit).toBe(30 * day);
+    expect(findEnvelopeLimitViolation(ok, null, Date.parse('1970-01-02T00:00:00Z'), now, limit)).toBe(
+      'timestamp_too_old'
+    );
+    expect(findEnvelopeLimitViolation(ok, null, Date.parse('2000-01-01T00:05:00Z'), now, limit)).toBe(
+      'timestamp_too_old'
+    );
+    expect(findEnvelopeLimitViolation(ok, null, now - 31 * day, now, limit)).toBe('timestamp_too_old');
+    // A spool delivered after a long network outage is still accepted.
+    expect(findEnvelopeLimitViolation(ok, null, now - 29 * day, now, limit)).toBeNull();
+    // 0 turns the check off (historical imports); other values set the days.
+    expect(resolveMaxEventAgeMs('0')).toBeNull();
+    expect(findEnvelopeLimitViolation(ok, null, Date.parse('2000-01-01T00:00:00Z'), now, null)).toBeNull();
+    expect(resolveMaxEventAgeMs('90')).toBe(90 * day);
+    expect(resolveMaxEventAgeMs('not-a-number')).toBe(30 * day);
   });
 
   it('keeps accepting valid events after a batch stamped far in the future', async () => {

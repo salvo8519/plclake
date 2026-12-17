@@ -507,3 +507,42 @@ def test_f20_dead_device_backs_off_and_does_not_slow_the_others(tmp_path: Any) -
     assert [e["retry_in_sec"] for e in errors[:6]] == ["2", "4", "8", "16", "32", "60"]
     assert col.poll_retry_delay_sec(5, 1) == 5
     assert col.poll_retry_delay_sec(5, 50) == 60
+
+
+# ---------------------------------------------------------------- F21 gateway clock offset
+
+
+def test_f21_gateway_clock_offset_is_measured_and_reported(tmp_path: Any, capsys: Any) -> None:
+    """A gateway clock far from the server clock is reported, at most every 10 minutes.
+
+    Found in the 1.3.1 contingency run: a gateway that restarted at 2000-01-01 sent readings
+    that landed, accepted, in windows of that year. The server now quarantines them as too old;
+    the gateway says why.
+    """
+    from datetime import UTC, datetime
+
+    from edge_gateway import collector as col
+
+    server = "Wed, 16 Dec 2026 10:00:00 GMT"
+    assert (
+        col.clock_offset_from_date_header(server, now=datetime(2026, 12, 16, 10, 0, 30, tzinfo=UTC))
+        == 30
+    )
+    assert (
+        col.clock_offset_from_date_header(server, now=datetime(2000, 1, 1, tzinfo=UTC))
+        < -26 * 365 * 86400
+    )
+    assert col.clock_offset_from_date_header(None) is None
+    assert col.clock_offset_from_date_header("not a date") is None
+
+    collector = _collector(tmp_path)
+    clock = {"now": 1000.0}
+    with mock.patch.object(col.time, "monotonic", lambda: clock["now"]):
+        collector._warn_clock_offset(-900_000_000.0)
+        collector._warn_clock_offset(-900_000_000.0)  # within 10 minutes: not repeated
+        clock["now"] += 601
+        collector._warn_clock_offset(-900_000_000.0)
+        collector._warn_clock_offset(30.0)  # a small offset is not reported
+    warnings = [line for line in capsys.readouterr().out.splitlines() if "Gateway clock" in line]
+    assert len(warnings) == 2
+    assert "behind the server clock" in warnings[0]

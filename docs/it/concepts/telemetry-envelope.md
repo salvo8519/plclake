@@ -1,6 +1,6 @@
 ---
 source: concepts/telemetry-envelope.md
-source_hash: 289fd6471088
+source_hash: e0237b83e057
 ---
 # L'envelope di telemetria
 
@@ -68,6 +68,7 @@ una motivazione, e la console la mostra con il suo contenuto originale.
 | `invalid_json_object` | L'elemento non è un oggetto JSON |
 | `missing_or_invalid_envelope` | Manca `machine_id` o un `timestamp` interpretabile, oppure `state` è presente ma non è uno dei cinque valori |
 | `timestamp_in_future` | Il timestamp è più di 5 minuti avanti rispetto all'orologio del server |
+| `timestamp_too_old` | Il timestamp è più vecchio di `INGEST_MAX_EVENT_AGE_DAYS` (30 giorni se non impostato) |
 | `oversized_machine_id`, `oversized_line_id`, `oversized_site_id`, `oversized_event_id`, `oversized_error_code` | Un identificativo più lungo di 64 caratteri (128 per `event_id`) |
 | `too_many_metrics`, `oversized_metric_key` | Più di 64 metriche, o un nome di metrica più lungo di 64 caratteri |
 | `invalid_sample_interval` | `sample_interval_ms` non è un numero da 1 a 86.400.000 |

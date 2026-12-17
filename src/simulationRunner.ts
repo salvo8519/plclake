@@ -200,6 +200,21 @@ const MAX_TRACKED_PARTITIONS = 2000;
 /** Bytes of a rejected payload kept in a quarantine record (the hash identifies the full payload). */
 /** Events stamped further in the future than this are rejected: clock skew beyond it is a fault. */
 const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
+const DEFAULT_MAX_EVENT_AGE_DAYS = 30;
+
+/**
+ * Oldest accepted event, in days (INGEST_MAX_EVENT_AGE_DAYS, default 30, 0 turns the check off).
+ * A gateway without a battery-backed clock or NTP restarts at a date such as 1970-01-01 or
+ * 2000-01-01 after a power cut; without a lower bound its readings would land, accepted, in
+ * windows of that year. 30 days still accepts a spool delivered after a long network outage.
+ */
+export function resolveMaxEventAgeMs(rawEnv = process.env.INGEST_MAX_EVENT_AGE_DAYS): number | null {
+  if (rawEnv === undefined || rawEnv.trim() === '') return DEFAULT_MAX_EVENT_AGE_DAYS * 86_400_000;
+  const days = Number(rawEnv);
+  if (!Number.isFinite(days) || days < 0) return DEFAULT_MAX_EVENT_AGE_DAYS * 86_400_000;
+  if (days === 0) return null;
+  return Math.min(days, 36_500) * 86_400_000;
+}
 /** Per-event limits applied in every validation tier. */
 const MAX_ID_LENGTH = 64;
 const MAX_ERROR_CODE_LENGTH = 64;
@@ -248,9 +263,11 @@ export function findEnvelopeLimitViolation(
   obj: Record<string, unknown>,
   metricsObj: Record<string, unknown> | null,
   tsMs: number,
-  nowMs: number
+  nowMs: number,
+  maxAgeMs: number | null = resolveMaxEventAgeMs()
 ): string | null {
   if (tsMs > nowMs + MAX_FUTURE_SKEW_MS) return 'timestamp_in_future';
+  if (maxAgeMs !== null && tsMs < nowMs - maxAgeMs) return 'timestamp_too_old';
   for (const key of ['machine_id', 'line_id', 'site_id', 'event_id'] as const) {
     const value = obj[key];
     if (typeof value === 'string' && value.length > (key === 'event_id' ? 128 : MAX_ID_LENGTH)) {
@@ -906,6 +923,8 @@ export class SimulationRunManager {
     acceptedByMachine: Map<string, number>;
   } {
     const run = this.ensureIngestRun(runDefaults);
+    const nowMs = Date.now();
+    const maxEventAgeMs = resolveMaxEventAgeMs();
 
     let accepted = 0;
     const acceptedByMachine = new Map<string, number>();
@@ -945,7 +964,7 @@ export class SimulationRunManager {
         continue;
       }
 
-      const limitViolation = findEnvelopeLimitViolation(obj, metricsObj, tsMs, Date.now());
+      const limitViolation = findEnvelopeLimitViolation(obj, metricsObj, tsMs, nowMs, maxEventAgeMs);
       if (limitViolation) {
         quarantine(limitViolation, rawLine);
         continue;

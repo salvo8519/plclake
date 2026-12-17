@@ -16,6 +16,7 @@ import urllib.request
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
 
@@ -667,6 +668,8 @@ class HttpBatchSink:
         self.ingest_url = ingest_url
         self.token = token.strip() if token else None
         self.timeout_sec = timeout_sec
+        # Gateway clock minus server clock, from the Date header of the last answer (seconds).
+        self.clock_offset_sec: float | None = None
 
     def push_batch(self, events: list[dict[str, Any]]) -> dict[str, Any]:
         # allow_nan=False: NaN/Infinity are not JSON and would get the whole batch rejected.
@@ -679,8 +682,32 @@ class HttpBatchSink:
             raise ValueError(f"Unsupported ingest URL scheme: {self.ingest_url}")
         req = urllib.request.Request(self.ingest_url, data=body, headers=headers, method="POST")  # noqa: S310
         with safe_http.safe_urlopen(req, timeout=self.timeout_sec) as resp:
+            self.clock_offset_sec = clock_offset_from_date_header(resp.headers.get("Date"))
             raw = resp.read().decode("utf-8")
             return json.loads(raw) if raw else {"accepted": len(events)}
+
+
+CLOCK_OFFSET_WARN_SEC = 120.0
+
+
+def clock_offset_from_date_header(
+    date_header: str | None, now: datetime | None = None
+) -> float | None:
+    """Gateway clock minus server clock in seconds, from an HTTP ``Date`` header (1 s resolution).
+
+    Readings are stamped with the gateway clock. A gateway without a battery-backed clock or
+    NTP can restart at 1970 or 2000 after a power cut: the server then quarantines its readings
+    as too old (or in the future), and this offset tells the operator why.
+    """
+    if not date_header:
+        return None
+    try:
+        server_now = parsedate_to_datetime(date_header)
+    except (TypeError, ValueError):
+        return None
+    if server_now.tzinfo is None:
+        server_now = server_now.replace(tzinfo=UTC)
+    return ((now or datetime.now(UTC)) - server_now).total_seconds()
 
 
 class LocalSegmentSink:
@@ -873,6 +900,7 @@ class EdgeCollector:
         # Consecutive failed polls per connection: a device that does not answer is retried
         # with a growing delay, so its timeouts do not slow the polls of the other machines.
         self._poll_failures: dict[str, int] = {}
+        self._clock_warned_mono = -math.inf
 
     # ------------------------------------------------------------ console settings (meta)
 
@@ -1126,6 +1154,23 @@ class EdgeCollector:
             "remaining_spool": self.spool.count(),
         }
 
+    def _warn_clock_offset(self, offset: float | None) -> None:
+        """Log, at most every 10 minutes, a gateway clock far from the server clock."""
+        if offset is None or abs(offset) < CLOCK_OFFSET_WARN_SEC:
+            return
+        now = time.monotonic()
+        if now < self._clock_warned_mono + 600:
+            return
+        self._clock_warned_mono = now
+        direction = "behind" if offset < 0 else "ahead of"
+        log_event(
+            "WARN",
+            f"Gateway clock is {abs(offset):.0f} s {direction} the server clock: readings are "
+            "stamped with the gateway clock, so the server quarantines them as too old or in the "
+            "future. Set the clock and enable NTP on the gateway host.",
+            clock_offset_sec=round(offset),
+        )
+
     def seconds_until_next_poll(self) -> float:
         """Seconds until the earliest connection is due (0 if one is due now)."""
         if not self.connections:
@@ -1185,7 +1230,10 @@ class EdgeCollector:
         flush_stats["flush_retry_in_sec"] = round(
             max(0.0, self._next_flush_mono - time.monotonic()), 1
         )
+        clock_offset = getattr(self.sink, "clock_offset_sec", None)
+        self._warn_clock_offset(clock_offset)
         return {
+            "clock_offset_sec": None if clock_offset is None else round(clock_offset),
             "collected": len(collected),
             "config_reloaded": config_reloaded,
             "active_connections": len(self.connections),

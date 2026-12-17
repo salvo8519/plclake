@@ -1,6 +1,6 @@
 ---
 source: guides/troubleshooting.md
-source_hash: b136ef091836
+source_hash: 54bf906dafff
 ---
 # Risoluzione dei problemi
 
@@ -179,6 +179,7 @@ Quarantena** di **Simulazione Live** mostra le letture con un motivo.
 | `invalid_or_out_of_range_temp` | La lettura contiene `temp_c` fuori dall'intervallo da -50 a 250 °C, oppure non numerico (`temp_c` è facoltativo) | Controlla il fattore di scala della mappatura della temperatura, oppure togli la mappatura se il dispositivo non ha temperatura |
 | `missing_primary_metric` | Alla lettura manca la misura principale del suo tipo di macchina | Associa la misura principale del tipo di macchina (vedi [Tipi di PLC](../reference/plc-types.md)) e controlla il tipo di macchina della connessione |
 | `timestamp_in_future` | L'ora dell'evento è avanti di oltre 5 minuti rispetto all'orologio del server | Sincronizza gli orologi di gateway, dispositivi e server (NTP) |
+| `timestamp_too_old` | L'ora dell'evento è più vecchia di `INGEST_MAX_EVENT_AGE_DAYS` (30 giorni se non impostato); una data come 1970 o 2000 indica un gateway ripartito senza orologio | Imposta l'orologio del gateway e l'NTP; per un'importazione di dati vecchi alza o disattiva il limite |
 | `missing_or_invalid_envelope` | ID macchina o timestamp mancanti, oppure uno stato che non è uno stato macchina | Controlla la connessione; con il gateway non dovrebbe succedere |
 | `invalid_primary_metric` | La misura principale del tipo di macchina è negativa o non numerica | Controlla mappatura e scala della misura principale |
 
