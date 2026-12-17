@@ -726,6 +726,21 @@ class LocalSegmentSink:
 _MQTT_BUFFER = MqttSubscriptionBuffer()
 
 
+POLL_RETRY_MAX_SEC = 60.0
+
+
+def poll_retry_delay_sec(poll_interval_sec: float, consecutive_failures: int) -> float:
+    """Wait before polling again a connection that failed ``consecutive_failures`` times.
+
+    The polls of one gateway run one after the other, and each failed poll of a device that
+    does not answer costs its timeout: at the poll interval, one dead machine would slow every
+    other machine of the gateway. The delay doubles from the poll interval up to one minute,
+    and goes back to the poll interval at the first good poll.
+    """
+    exponent = min(max(consecutive_failures - 1, 0), 10)
+    return min(max(poll_interval_sec, 1.0) * (2**exponent), POLL_RETRY_MAX_SEC)
+
+
 def poll_connection(conn: ConnectionSpec, timeout_sec: float = 2.5) -> dict[str, Any]:
     """
     Poll an industrial endpoint via its configured protocol using production OT drivers.
@@ -855,6 +870,9 @@ class EdgeCollector:
         self.settings_warnings: dict[str, str] = {}
         self._last_sync_mono = 0.0
         self._next_poll_mono: dict[str, float] = {}
+        # Consecutive failed polls per connection: a device that does not answer is retried
+        # with a growing delay, so its timeouts do not slow the polls of the other machines.
+        self._poll_failures: dict[str, int] = {}
 
     # ------------------------------------------------------------ console settings (meta)
 
@@ -1002,6 +1020,10 @@ class EdgeCollector:
             return False
         if changed and new_conns is not None:
             self.connections = new_conns
+            # A new configuration may have fixed the address of a failing device: poll it now.
+            for conn_id in self._poll_failures:
+                self._next_poll_mono.pop(conn_id, None)
+            self._poll_failures.clear()
             _MQTT_BUFFER.retain_only({c.id for c in new_conns})
             # A removed or disabled OPC UA connection gives its session back to the PLC.
             close_opcua_sessions(keep={c.id for c in new_conns if c.protocol == "opcua"})
@@ -1124,6 +1146,7 @@ class EdgeCollector:
             self._next_poll_mono[conn.id] = now + conn.poll_interval_sec
             try:
                 raw = poll_connection(conn) or {}
+                self._poll_failures.pop(conn.id, None)
                 for source_tag, error in (raw.pop(TAG_ERRORS_KEY, None) or {}).items():
                     invalid_values.append(
                         {"connection_id": conn.id, "source_tag": source_tag, "error": error}
@@ -1131,7 +1154,19 @@ class EdgeCollector:
                 if raw:
                     collected.append(normalize_raw_sample(conn, raw, value_errors=invalid_values))
             except Exception as exc:  # noqa: BLE001
-                poll_errors.append({"connection_id": conn.id, "error": str(exc)})
+                failures = self._poll_failures.get(conn.id, 0) + 1
+                self._poll_failures[conn.id] = failures
+                retry_in = poll_retry_delay_sec(conn.poll_interval_sec, failures)
+                self._next_poll_mono[conn.id] = time.monotonic() + retry_in
+                poll_errors.append(
+                    {
+                        "connection_id": conn.id,
+                        # A timeout has an empty message: the type is what tells the integrator.
+                        "error": str(exc) or type(exc).__name__,
+                        "consecutive_failures": str(failures),
+                        "retry_in_sec": f"{retry_in:.0f}",
+                    }
+                )
 
         self.spool.enqueue(collected)
         now = time.monotonic()
