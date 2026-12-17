@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { Pool, type QueryResult, type QueryResultRow } from 'pg';
-import { resolveSiteId } from './logger.ts';
+import { logger, resolveSiteId } from './logger.ts';
 import type { AuditLogEntry, MlFeatureRow, QuarantineRecord } from './types/pipeline.ts';
 
 /** Below this size an exact COUNT(*) is cheap; above it the planner estimate is used. */
@@ -21,6 +21,35 @@ import {
 } from './config/quarantine.ts';
 
 export { QUARANTINE_MAX_ROWS, QUARANTINE_PAYLOAD_MAX_CHARS, QUARANTINE_RETENTION_DAYS };
+
+/**
+ * Builds the PostgreSQL pool. A pool emits `error` when the database closes one of its idle
+ * connections (PostgreSQL restart or upgrade, failover, a firewall that drops idle sessions).
+ * Without a listener Node.js treats that event as an uncaught exception and the whole server
+ * stops, even though the next query would simply open a new connection. The listener logs the
+ * event and keeps the server running: requests fail with 503 and `/readyz` reports
+ * `database_unavailable` until PostgreSQL is back, then everything resumes without a restart.
+ */
+export function createPgPool(
+  connectionString: string,
+  ssl: ReturnType<typeof resolvePgConnection>['ssl'],
+  onIdleError: (err: Error) => void = () => {}
+): Pool {
+  const pool = new Pool({
+    connectionString,
+    max: Number(process.env.DATABASE_POOL_MAX) || 10,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 3_000,
+    ...(ssl ? { ssl } : {}),
+  });
+  pool.on('error', (err) => {
+    onIdleError(err);
+    logger.error('system', 'PostgreSQL closed an idle connection; the next query opens a new one', {
+      error: err.message,
+    });
+  });
+  return pool;
+}
 
 export interface QueryablePool {
   query<R extends QueryResultRow = QueryResultRow>(
@@ -582,12 +611,8 @@ export class DatabaseStore {
 
     if (!this.pool && this.databaseUrl) {
       const { connectionString, ssl } = resolvePgConnection(this.databaseUrl);
-      this.pool = new Pool({
-        connectionString,
-        max: Number(process.env.DATABASE_POOL_MAX) || 10,
-        idleTimeoutMillis: 30_000,
-        connectionTimeoutMillis: 3_000,
-        ...(ssl ? { ssl } : {}),
+      this.pool = createPgPool(connectionString, ssl, (err) => {
+        this.lastError = err.message;
       });
     }
 

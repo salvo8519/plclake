@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { IngestBatchStrictSchema } from '../src/apiSchemas.ts';
+import { EmbeddedIngestionAdapter, IngestionBackpressureError } from '../src/dataPlane/ingestionPort.ts';
 import type { DatabaseStore } from '../src/db.ts';
 import { mergeFeatureRows, SimulationRunManager } from '../src/simulationRunner.ts';
 import type { LiveRunConfig, MlFeatureRow, QuarantineRecord } from '../src/types/pipeline.ts';
@@ -8,7 +9,8 @@ import type { LiveRunConfig, MlFeatureRow, QuarantineRecord } from '../src/types
  * Functional behaviour of the server data path: validation of external events (F1, F2, F11),
  * data quality against the source interval (F3), separation of simulated and real data (F5),
  * job configuration changes on the ingest stream (F6), persistence of every window (F7) and of
- * quarantine records (F10). PostgreSQL is replaced by an in-memory fake with the same contract.
+ * quarantine records (F10), acknowledgement only once PostgreSQL has stored the readings (F13).
+ * PostgreSQL is replaced by an in-memory fake with the same contract.
  */
 
 type FeatureKey = string;
@@ -714,6 +716,52 @@ describe('Labels and per-machine accounting', () => {
     const result = manager.ingestExternalBatch([good, good, bad], ONE_MINUTE);
     expect(result.accepted).toBe(1);
     expect([...result.acceptedByMachine.entries()]).toEqual([['PLC-01', 1]]);
+    manager.stopAllRuns();
+  });
+});
+
+describe('F13: readings are acknowledged only once PostgreSQL has stored them', () => {
+  /** PostgreSQL that can be stopped and started again, as during a restart or failover. */
+  class StoppableDb extends FakeDb {
+    down = false;
+    async upsertFeatureRows(rows: MlFeatureRow[], options: { simulated?: boolean } | string = {}) {
+      if (this.down) throw new Error('connect ECONNREFUSED 127.0.0.1:5432');
+      return super.upsertFeatureRows(rows, options);
+    }
+    async fetchFeatureRows(keys: Array<Pick<MlFeatureRow, 'dt' | 'machine_id' | 'window_start' | 'window_minutes'>>) {
+      if (this.down) throw new Error('connect ECONNREFUSED 127.0.0.1:5432');
+      return super.fetchFeatureRows(keys);
+    }
+    async ping() {
+      return !this.down;
+    }
+  }
+
+  it('answers 503 while writes fail, so the gateway keeps the readings, and stores each one once when PostgreSQL is back', async () => {
+    vi.useFakeTimers({ now: BASE_MS + 120_000 });
+    const fake = new StoppableDb();
+    const manager = new SimulationRunManager(undefined, asDb(fake));
+    const ingest = new EmbeddedIngestionAdapter(manager);
+    const first = plcEvent(1);
+    const second = plcEvent(2);
+
+    // PostgreSQL stops while a batch arrives: the write fails, so the batch is not acknowledged.
+    fake.down = true;
+    const inFlight = ingest.ingestBatch([first], ONE_MINUTE);
+    await expect(inFlight).rejects.toBeInstanceOf(IngestionBackpressureError);
+    await expect(inFlight).rejects.toMatchObject({ retryAfterSec: 10 });
+    expect(manager.isPersistenceFailing()).toBe(true);
+
+    // Further batches are refused before they touch the windows.
+    await expect(ingest.ingestBatch([second], ONE_MINUTE)).rejects.toBeInstanceOf(IngestionBackpressureError);
+
+    // PostgreSQL is back and the gateway resends its spool: the reading the server already
+    // held counts once, and the window kept in memory is stored.
+    fake.down = false;
+    const resent = await ingest.ingestBatch([first, second], ONE_MINUTE);
+    expect(resent).toMatchObject({ accepted: 1, deduplicated: 1 });
+    expect(manager.isPersistenceFailing()).toBe(false);
+    expect(fake.rows.get(`${iso(0).slice(0, 10)}|PLC-01|${iso(0)}|1`)?.sample_count).toBe(2);
     manager.stopAllRuns();
   });
 });

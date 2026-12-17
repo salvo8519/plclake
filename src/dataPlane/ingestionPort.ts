@@ -17,17 +17,25 @@ export interface IngestionBackpressureStatus {
 }
 
 /**
- * Thrown when the ingestion write queue is saturated and the server must shed load with 503
- * + Retry-After so edge gateways keep buffering safely in their local store-and-forward spool.
+ * Thrown when the ingestion write queue is saturated, or PostgreSQL rejects writes, and the server
+ * must shed load with 503 + Retry-After so edge gateways keep buffering safely in their local
+ * store-and-forward spool.
  */
 export class IngestionBackpressureError extends Error {
   readonly retryAfterSec: number;
   readonly pendingWrites: number;
   readonly maxPendingWrites: number;
 
-  constructor(pendingWrites: number, maxPendingWrites: number, retryAfterSec = 5) {
+  constructor(
+    pendingWrites: number,
+    maxPendingWrites: number,
+    retryAfterSec = 5,
+    reason: 'queue_saturated' | 'storage_unavailable' = 'queue_saturated'
+  ) {
     super(
-      `Ingestion write queue saturated (${pendingWrites}/${maxPendingWrites} pending flushes). Retry after ${retryAfterSec}s.`
+      reason === 'storage_unavailable'
+        ? `PostgreSQL writes are failing: readings stay in the gateway spool. Retry after ${retryAfterSec}s.`
+        : `Ingestion write queue saturated (${pendingWrites}/${maxPendingWrites} pending flushes). Retry after ${retryAfterSec}s.`
     );
     this.name = 'IngestionBackpressureError';
     this.retryAfterSec = retryAfterSec;
@@ -49,6 +57,8 @@ export interface IngestionPort {
 }
 
 const DEFAULT_MAX_PENDING_WRITES = 64;
+/** Retry-After while PostgreSQL rejects writes: a restart or failover takes seconds to minutes. */
+const STORAGE_RETRY_AFTER_SEC = 10;
 
 export function resolveMaxPendingWrites(rawEnv = process.env.INGEST_MAX_PENDING_WRITES): number {
   const parsed = Number(rawEnv);
@@ -80,6 +90,30 @@ export class EmbeddedIngestionAdapter implements IngestionPort {
     if (status.saturated) {
       throw new IngestionBackpressureError(status.pendingWrites, status.maxPendingWrites, 5);
     }
-    return this.runManager.ingestExternalBatch(rawEvents, runDefaults);
+    // An acknowledged reading must be stored: while PostgreSQL rejects writes, the gateway
+    // keeps it in its spool on disk, which survives a restart of the server.
+    if (this.runManager.isPersistenceFailing() && !(await this.runManager.probePersistence())) {
+      throw new IngestionBackpressureError(
+        status.pendingWrites,
+        status.maxPendingWrites,
+        STORAGE_RETRY_AFTER_SEC,
+        'storage_unavailable'
+      );
+    }
+    const result = this.runManager.ingestExternalBatch(rawEvents, runDefaults);
+    // Acknowledge only what PostgreSQL has stored. If this write fails, the readings stay in
+    // memory and are written when the database is back; the 503 makes the gateway resend them
+    // from its spool, and the server drops the copies it already holds as duplicates. After a
+    // restart of the server the resend is what stores them.
+    await this.runManager.flush();
+    if (this.runManager.isPersistenceFailing()) {
+      throw new IngestionBackpressureError(
+        status.pendingWrites,
+        status.maxPendingWrites,
+        STORAGE_RETRY_AFTER_SEC,
+        'storage_unavailable'
+      );
+    }
+    return result;
   }
 }

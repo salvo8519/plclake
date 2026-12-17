@@ -1,6 +1,6 @@
 ---
 source: data/collection.md
-source_hash: c4768e629a48
+source_hash: 1ab85aefa1a0
 ---
 # Raccolta
 
@@ -139,6 +139,10 @@ L'edge gateway è progettato per un collegamento poco affidabile tra stabiliment
   si accumulano nello spool. I tentativi si diradano da 2 fino a 60 secondi, con una componente
   casuale, e rispettano `Retry-After` quando il server lo invia. Quando il collegamento torna,
   l'arretrato viene inviato dal più vecchio, pochi secondi per ciclo.
+- **Database fermo.** Il server conferma un lotto solo dopo che PostgreSQL l'ha salvato.
+  Finché PostgreSQL è fermo, si riavvia o rifiuta le scritture (disco pieno), l'ingestione
+  risponde 503 con `Retry-After: 10` e le letture restano nello spool; vengono inviate quando il
+  database torna. Un riavvio del server durante l'interruzione non fa perdere nulla.
 - **Limite di dimensione.** Lo spool è limitato a `EDGE_SPOOL_MAX_MB` (1024 MB come impostazione
   predefinita; la dimensione si può scegliere anche in Connessioni Impianto). Quando è pieno, le
   righe più vecchie vengono cancellate per fare posto alle nuove letture e il gateway registra

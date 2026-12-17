@@ -130,6 +130,10 @@ The edge gateway is built for an unreliable link between the plant and the serve
   accumulate in the spool. Retries back off from 2 up to 60 seconds, with jitter, and follow
   `Retry-After` when the server sends it. When the link returns, the backlog is sent oldest
   first, a few seconds per cycle.
+- **Database stopped.** The server acknowledges a batch only after PostgreSQL has stored it.
+  While PostgreSQL is stopped, restarting or rejecting writes (disk full), ingest answers 503
+  with `Retry-After: 10` and the readings stay in the spool; they are sent when the database is
+  back. A restart of the server during the outage loses nothing.
 - **Size limit.** The spool is capped at `EDGE_SPOOL_MAX_MB` (1024 MB by default; the size can
   also be chosen in Plant Connections). When it is full, the oldest rows are deleted to make
   room for new readings, and the gateway logs how many were evicted
