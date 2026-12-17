@@ -163,7 +163,8 @@ gateway either.
 | `unreachable` | The last probe from the platform server failed |
 | `disabled` | Switched off in the console |
 
-Under the status the console shows the time of the last reading. The default alert rule
+Under the status the console shows the time of the last reading. Status, last reading and the
+count of readings are kept when the server restarts. The default alert rule
 **No data for more than 10 minutes** notifies the same situation by e-mail and webhook, see
 [Operations](operations.md#alerts-channels-and-smtp-diagnostics).
 

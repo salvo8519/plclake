@@ -1,6 +1,6 @@
 ---
 source: guides/plant-connections.md
-source_hash: 3e4829ac1bf8
+source_hash: e7973be32d8f
 ---
 # Connessioni di impianto
 
@@ -173,7 +173,8 @@ macchina; anche questa prova non usa il gateway.
 | `unreachable` | L'ultima sonda dal server della piattaforma è fallita |
 | `disabled` | Disattivata dalla console |
 
-Sotto lo stato la console mostra l'ora dell'ultima lettura. La regola di alert predefinita
+Sotto lo stato la console mostra l'ora dell'ultima lettura. Stato, ultima lettura e numero di
+letture si conservano quando il server si riavvia. La regola di alert predefinita
 **No data for more than 10 minutes** segnala la stessa situazione via e-mail e webhook, vedi
 [Gestione operativa](operations.md#alert-canali-di-notifica-e-diagnostica-smtp).
 
