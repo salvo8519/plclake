@@ -147,6 +147,7 @@ Each plant can align these rules with its own security policy. A value outside i
 | Variable | Value in the example | Description |
 | --- | --- | --- |
 | `INGEST_MAX_PENDING_WRITES` | `64` (commented out) | Maximum number of concurrent pending PostgreSQL feature-window writes allowed before POST /api/v1/ingest/batch responds with 503 and Retry-After (default 64, range 1 to 10000). |
+| `INGEST_MAX_EVENT_AGE_DAYS` | `30` (commented out) | Oldest accepted reading, in days (default 30, 0 turns the check off for historical imports). Older readings are quarantined as timestamp_too_old: a gateway whose clock restarted at 1970 or 2000 after a power cut would otherwise fill windows of that year. |
 
 **Cold-tier dataset catalog**
 

@@ -1,6 +1,6 @@
 ---
 source: guides/edge-gateway.md
-source_hash: 10b8cf7163a3
+source_hash: 16d2f21d2db4
 ---
 # Edge gateway
 
@@ -343,6 +343,7 @@ docker compose -f docker-compose.onprem.yml logs -f --tail 50 edge-gateway
 | --- | --- |
 | `collected`, `active_connections` | Letture prese in questo ciclo, connessioni configurate |
 | `poll_errors`, `invalid_values` | Errori per connessione e valori esclusi. Una connessione la cui lettura fallisce viene riprovata dopo il doppio del suo intervallo di polling, poi 4, 8 volte e così via fino a un minuto (`consecutive_failures`, `retry_in_sec`), così un dispositivo che non risponde non rallenta le altre macchine; la prima lettura riuscita o una nuova configurazione azzera l'attesa |
+| `clock_offset_sec` | Orologio del gateway meno orologio del server, dall'ultima risposta del server. Le letture portano l'ora del gateway: oltre 2 minuti il gateway scrive un avviso (al massimo ogni 10 minuti), perché il server mette in quarantena le letture avanti di oltre 5 minuti o più vecchie di `INGEST_MAX_EVENT_AGE_DAYS`. Attiva l'NTP sull'host del gateway |
 | `flushed`, `remaining_spool`, `failed_batches`, `flush_retry_in_sec` | Invio in questo ciclo e arretrato |
 | `dead_lettered`, `server_quarantined_total`, `server_deduplicated_total` | Letture rifiutate dalla piattaforma, messe in quarantena o riconosciute come duplicate |
 | `spool_evicted_total`, `mqtt_dropped_total` | Dati persi per spool pieno, messaggi MQTT non decodificabili |

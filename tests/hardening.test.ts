@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import request from 'supertest';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../server.ts';
 import {
   collectProductionConfigErrors,
@@ -366,6 +366,14 @@ describe('Storage probes stay cheap on large tables', () => {
 });
 
 describe('Bounded ingestion state', () => {
+  // Fixed historical dates: the age limit for live gateways does not apply here.
+  beforeAll(() => {
+    vi.stubEnv('INGEST_MAX_EVENT_AGE_DAYS', '0');
+  });
+  afterAll(() => {
+    vi.unstubAllEnvs();
+  });
+
   it('BoundedRecentSet remembers recent keys across a generation switch', () => {
     const set = new BoundedRecentSet(3);
     for (const key of ['a', 'b', 'c', 'd']) set.add(key);

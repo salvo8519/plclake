@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SimulationRunManager } from '../src/simulationRunner.ts';
 import type { MlFeatureRow } from '../src/types/pipeline.ts';
 
@@ -25,6 +25,15 @@ interface GoldenFixtureFile {
 }
 
 describe('Golden Telemetry Contract Fixtures (v2)', async () => {
+  // The fixtures are recorded data with fixed dates: the age limit for live gateways
+  // (INGEST_MAX_EVENT_AGE_DAYS) does not apply to them.
+  beforeAll(() => {
+    vi.stubEnv('INGEST_MAX_EVENT_AGE_DAYS', '0');
+  });
+  afterAll(() => {
+    vi.unstubAllEnvs();
+  });
+
   const fixturePath = path.join(process.cwd(), 'tests', 'fixtures', 'golden-telemetry-v2.json');
   const raw = await fs.readFile(fixturePath, 'utf8');
   const fixture = JSON.parse(raw) as GoldenFixtureFile;

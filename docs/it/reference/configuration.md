@@ -152,6 +152,7 @@ Ogni impianto può allineare queste regole alla propria politica di sicurezza. U
 | Variabile | Valore nell'esempio | Descrizione |
 | --- | --- | --- |
 | `INGEST_MAX_PENDING_WRITES` | `64` (commentata) | Numero massimo di scritture concorrenti in coda su PostgreSQL per le finestre di feature prima che POST /api/v1/ingest/batch risponda con 503 e Retry-After (predefinito 64, intervallo da 1 a 10000). |
+| `INGEST_MAX_EVENT_AGE_DAYS` | `30` (commentata) | Età massima di una lettura accettata, in giorni (predefinito 30, 0 disattiva il controllo per le importazioni storiche). Le letture più vecchie finiscono in quarantena come timestamp_too_old: un gateway con l'orologio ripartito dal 1970 o dal 2000 dopo un blackout riempirebbe altrimenti finestre di quell'anno. |
 
 **Catalogo dataset cold tier**
 
