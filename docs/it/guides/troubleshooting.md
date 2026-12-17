@@ -1,6 +1,6 @@
 ---
 source: guides/troubleshooting.md
-source_hash: a9bd8aeddd69
+source_hash: 940721d38bab
 ---
 # Risoluzione dei problemi
 
@@ -182,6 +182,7 @@ Quarantena** di **Simulazione Live** mostra le letture con un motivo.
 | `missing_primary_metric` | Alla lettura manca la misura principale del suo tipo di macchina | Associa la misura principale del tipo di macchina (vedi [Tipi di PLC](../reference/plc-types.md)) e controlla il tipo di macchina della connessione |
 | `timestamp_in_future` | L'ora dell'evento è avanti di oltre 5 minuti rispetto all'orologio del server | Sincronizza gli orologi di gateway, dispositivi e server (NTP) |
 | `timestamp_too_old` | L'ora dell'evento è più vecchia di `INGEST_MAX_EVENT_AGE_DAYS` (30 giorni se non impostato); una data come 1970 o 2000 indica un gateway ripartito senza orologio | Imposta l'orologio del gateway e l'NTP; per un'importazione di dati vecchi alza o disattiva il limite |
+| `timestamp_without_offset` | Un client ha inviato un orario senza `Z` né offset, per esempio `2026-12-17T10:00:00`; il server lo avrebbe letto nel proprio fuso orario | Invia l'orario con il suo offset (`2026-12-17T10:00:00+01:00`) o in UTC (`2026-12-17T09:00:00Z`). L'edge gateway invia sempre l'UTC |
 | `missing_or_invalid_envelope` | ID macchina o timestamp mancanti, oppure uno stato che non è uno stato macchina | Controlla la connessione; con il gateway non dovrebbe succedere |
 | `invalid_primary_metric` | La misura principale del tipo di macchina è negativa o non numerica | Controlla mappatura e scala della misura principale |
 
