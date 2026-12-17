@@ -137,6 +137,7 @@ Ogni impianto può allineare queste regole alla propria politica di sicurezza. U
 | Variabile | Valore nell'esempio | Descrizione |
 | --- | --- | --- |
 | `PLANT_SITE_ID` | `plant-01` | Identificativo del sito scritto nei log, nelle metriche, nelle sonde di salute e nelle righe di feature simulate (predefinito plant-01, al massimo 64 caratteri). |
+| `PLANT_TIMEZONE` | `Europe/Rome` (commentata) | Fuso orario dello stabilimento, un nome IANA come Europe/Rome (predefinito UTC). I dati restano salvati in UTC; la console mostra gli orari in questo fuso, le viste BI giornaliere tagliano il giorno alla sua mezzanotte e le e-mail di alert ne riportano l'ora. Un nome sconosciuto blocca l'avvio del server. Si cambia con un riavvio. |
 | `LOG_LEVEL` | `info` | Livello minimo dei log JSON: debug, info, warn o error (predefinito info, usato anche per qualsiasi altro valore). |
 | `METRICS_AUTH_REQUIRED` | (commentata) | true: /metrics richiede una credenziale read, edge o admin (Bearer o X-API-Key); false: /metrics è aperto; non impostata: la credenziale è richiesta solo con NODE_ENV=production. |
 | `AUDIT_RETENTION_DAYS` | `0` (commentata) | Giorni di conservazione di una voce di audit, da 0 a 3650; le voci più vecchie vengono cancellate all'avvio e poi ogni ora, e ogni cancellazione viene a sua volta registrata; 0 conserva tutte le voci (predefinito 0). Allinearlo alla politica di conservazione dei registri dell'impianto prima di impostarlo. |

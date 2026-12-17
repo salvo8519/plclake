@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { CheckCircle2, Clock, RotateCcw, Save } from 'lucide-react';
 import type { AlertEvent } from '../../types/pipeline';
-import { formatUtcTimestamp } from '../../utils/formatters';
+import { formatPlantTimestamp } from '../../utils/formatters';
 import { ERP_INPUT_CLASS } from '../../theme/tokens';
 import { Button, SlideOverDrawer, StatusIndicator } from '../ui';
 
@@ -118,9 +118,9 @@ export function NotificationEventDrawer({
               </div>
               <span className="font-mono text-[11px] tabular-nums">
                 {selectedEvent.acknowledgedAt
-                  ? `${formatUtcTimestamp(selectedEvent.acknowledgedAt)} UTC`
+                  ? formatPlantTimestamp(selectedEvent.acknowledgedAt)
                   : t('configuration:notifications.eventDrawer.triggeredAtBanner', {
-                      time: formatUtcTimestamp(selectedEvent.triggeredAt),
+                      time: formatPlantTimestamp(selectedEvent.triggeredAt),
                     })}
               </span>
             </div>
@@ -128,7 +128,7 @@ export function NotificationEventDrawer({
               <p className="mt-1 text-[11px] font-mono text-amber-900">
                 {t('configuration:notifications.eventDrawer.reopenedBanner', {
                   actor: selectedEvent.reopenedBy ?? 'operator',
-                  time: formatUtcTimestamp(selectedEvent.reopenedAt),
+                  time: formatPlantTimestamp(selectedEvent.reopenedAt),
                 })}
               </p>
             )}
@@ -187,7 +187,7 @@ export function NotificationEventDrawer({
                   {t('configuration:notifications.eventDrawer.triggeredAt')}
                 </dt>
                 <dd className="col-span-2 font-mono tabular-nums text-slate-700">
-                  {formatUtcTimestamp(selectedEvent.triggeredAt)} UTC
+                  {formatPlantTimestamp(selectedEvent.triggeredAt)}
                 </dd>
               </div>
               <div className="px-3 py-2 grid grid-cols-3 gap-2">
@@ -238,7 +238,7 @@ export function NotificationEventDrawer({
                         mono
                       />
                     </span>
-                    <span className="text-slate-500 tabular-nums">{formatUtcTimestamp(d.sentAt)} UTC</span>
+                    <span className="text-slate-500 tabular-nums">{formatPlantTimestamp(d.sentAt)}</span>
                   </div>
                   <div className="text-slate-600 break-all">
                     {t('configuration:notifications.eventDrawer.targetLabel')} {d.target}
@@ -286,7 +286,7 @@ export function NotificationEventDrawer({
                         </span>
                       </span>
                       <span className="font-mono text-slate-500 tabular-nums">
-                        {formatUtcTimestamp(item.at)} UTC
+                        {formatPlantTimestamp(item.at)}
                       </span>
                     </div>
                     {item.note && <p className="text-xs text-slate-700">{item.note}</p>}

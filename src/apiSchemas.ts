@@ -850,6 +850,9 @@ export const VersionResponseSchema = z
     license: z.string(),
     environment: z.string(),
     plantSiteId: z.string(),
+    plantTimeZone: z
+      .string()
+      .openapi({ description: 'Plant time zone (PLANT_TIMEZONE, UTC by default): the console shows times in it.' }),
     buildSha: z.string().nullable(),
     buildTime: z.string().nullable(),
   })
@@ -879,8 +882,12 @@ export const HealthResponseSchema = z
 
 export const BaKpiRowSchema = z
   .object({
-    dt: z.string(),
+    dt: z.string().openapi({ description: 'Day in the plant time zone (time_zone), YYYY-MM-DD.' }),
     site_id: z.string().optional(),
+    time_zone: z
+      .string()
+      .optional()
+      .openapi({ description: 'Plant time zone that cuts the days (PLANT_TIMEZONE, UTC by default).' }),
     domain: z.enum(DOMAINS),
     line_id: z.string(),
     machine_id: z.string(),

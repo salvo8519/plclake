@@ -298,6 +298,8 @@ export interface BusinessAnalyticsKpiRow {
   estimated_energy_kwh: number;
   estimated_gas_volume_nm3: number;
   site_id?: string;
+  /** Plant time zone that cuts the days (PLANT_TIMEZONE). */
+  time_zone?: string;
   /** Present (true) only on simulated rows, returned when includeSimulated=true. */
   is_simulated?: boolean;
 }

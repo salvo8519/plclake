@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { Pool, type QueryResult, type QueryResultRow } from 'pg';
+import { plantTimeZoneFunctionSql, resolvePlantTimeZone } from './config/plantTimeZone.ts';
 import { logger, resolveSiteId } from './logger.ts';
 import type { AuditLogEntry, MlFeatureRow, QuarantineRecord } from './types/pipeline.ts';
 
@@ -139,6 +140,8 @@ export interface BaKpiDailyRow {
   dataset_version: string;
   state_known_samples: number;
   site_id: string;
+  /** Plant time zone that cuts the days (PLANT_TIMEZONE). */
+  time_zone: string;
   /** Only in answers that include simulated rows. */
   is_simulated?: boolean;
 }
@@ -168,14 +171,21 @@ const AVAILABILITY_SQL = `CASE
   END`;
 
 /**
- * Body of the daily KPI rollup (one row per machine and UTC day). Shared by the view
+ * Day of a window in the plant time zone (PLANT_TIMEZONE, UTC by default), as YYYY-MM-DD text.
+ * The UTC day split the night shift of a plant in Italy across two days: the first hour of the
+ * day (two in summer) went to the day before. plclake_plant_time_zone() is created at start.
+ */
+const PLANT_DAY_SQL = `to_char((window_start AT TIME ZONE plclake_plant_time_zone())::DATE, 'YYYY-MM-DD')`;
+
+/**
+ * Body of the daily KPI rollup (one row per machine and plant day). Shared by the view
  * vw_ba_controllo_gestione_daily (real data only) and by the API query that can include
  * simulated rows, so the two can never compute a KPI differently.
  */
 function dailyKpiSelect(options: { where: string; withSimulatedFlag: boolean }): string {
   const flag = options.withSimulatedFlag ? ',\n  is_simulated' : '';
   return `SELECT
-  dt::TEXT AS dt,
+  ${PLANT_DAY_SQL} AS dt,
   domain,
   line_id,
   machine_id,
@@ -212,10 +222,11 @@ function dailyKpiSelect(options: { where: string; withSimulatedFlag: boolean }):
   )::DOUBLE PRECISION AS estimated_gas_volume_nm3,
   MAX(dataset_version) AS dataset_version,
   SUM(COALESCE(state_known_count, sample_count))::INTEGER AS state_known_samples,
-  site_id${flag}
+  site_id,
+  plclake_plant_time_zone() AS time_zone${flag}
 FROM ml_machine_features
 ${options.where}
-GROUP BY dt, domain, line_id, machine_id, machine_type, site_id${flag}`;
+GROUP BY ${PLANT_DAY_SQL}, domain, line_id, machine_id, machine_type, site_id${flag}`;
 }
 
 export const BOOTSTRAP_DDL = `
@@ -354,8 +365,8 @@ CREATE TABLE IF NOT EXISTS ingest_quarantine (
 
 CREATE INDEX IF NOT EXISTS idx_ingest_quarantine_ts ON ingest_quarantine (quarantined_at DESC);
 
--- vw_ba_controllo_gestione_daily: one row per machine and UTC day (dt), built from the real (not simulated) rows of ml_machine_features.
--- Columns: dt (UTC date, text); domain, line_id, machine_id, machine_type (keys);
+-- vw_ba_controllo_gestione_daily: one row per machine and plant day (dt), built from the real (not simulated) rows of ml_machine_features.
+-- Columns: dt (day in the plant time zone PLANT_TIMEZONE, UTC by default, text; the dt of ml_machine_features stays the UTC day); domain, line_id, machine_id, machine_type (keys);
 -- observed_windows (feature windows in the day); total_samples (sum of sample_count);
 -- monitored_hours (sum of window_minutes / 60); downtime_fault_hours (sum of time_in_fault_sec / 3600);
 -- availability_oee_pct (100 x (1 - fault time / monitored time with a known machine state), the availability factor only; null when no reading of the day had a state);
@@ -364,7 +375,8 @@ CREATE INDEX IF NOT EXISTS idx_ingest_quarantine_ts ON ingest_quarantine (quaran
 -- primary_metric_avg, primary_metric_peak (mean of primary_metric_mean, max of primary_metric_max);
 -- estimated_energy_kwh (power-generation: primary mean x window hours, else 0);
 -- estimated_gas_volume_nm3 (gas-metering with flow_nm3_h: primary mean x window hours, else 0);
--- dataset_version (highest label in the day); state_known_samples (readings with a known machine state).
+-- dataset_version (highest label in the day); state_known_samples (readings with a known machine state);
+-- site_id; time_zone (the plant time zone that cuts the days).
 CREATE OR REPLACE VIEW vw_ba_controllo_gestione_daily AS
 ${dailyKpiSelect({ where: 'WHERE NOT is_simulated', withSimulatedFlag: false })};
 
@@ -624,6 +636,8 @@ export class DatabaseStore {
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
         await this.pool!.query('SELECT 1');
+        // The daily views read the plant time zone from this function, so it comes first.
+        await this.pool!.query(plantTimeZoneFunctionSql(resolvePlantTimeZone()));
         await this.pool!.query(BOOTSTRAP_DDL);
         this.connected = true;
         this.lastError = null;
@@ -854,7 +868,7 @@ export class DatabaseStore {
         avg_temp_c, peak_temp_c, primary_metric_name, primary_metric_unit,
         primary_metric_avg, primary_metric_peak,
         estimated_energy_kwh, estimated_gas_volume_nm3, dataset_version, state_known_samples,
-        site_id${filter.includeSimulated ? ', is_simulated' : ''}
+        site_id, time_zone${filter.includeSimulated ? ', is_simulated' : ''}
       FROM ${source}
       ${whereClause}
       ORDER BY dt DESC, machine_id ASC, line_id ASC, domain ASC, machine_type ASC${filter.includeSimulated ? ', is_simulated ASC' : ''}

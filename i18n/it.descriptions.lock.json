@@ -137,6 +137,7 @@
   "env.server.METRICS_AUTH_REQUIRED": "9bcb4f2ca597",
   "env.server.NODE_ENV": "6f79145ad885",
   "env.server.PLANT_SITE_ID": "f06c472974c3",
+  "env.server.PLANT_TIMEZONE": "fdfc85ee362e",
   "env.server.PLCLAKE_APP_BIND_ADDR": "728221db7dd6",
   "env.server.PLCLAKE_BIND_ADDR": "a8e93f1163f5",
   "env.server.PLCLAKE_DISABLED_FEATURES": "2418f4c2cb48",
@@ -302,6 +303,6 @@
   "metric.telemetry_process_heap_used_bytes": "676f02342f49",
   "metric.telemetry_process_memory_rss_bytes": "34812909a6a5",
   "metric.telemetry_process_uptime_seconds": "41cb868130eb",
-  "view.vw_ba_controllo_gestione_daily": "d03626fb0caf",
+  "view.vw_ba_controllo_gestione_daily": "33915f184fb3",
   "view.vw_ba_plant_cost_kpi": "48788882c5e1"
 }

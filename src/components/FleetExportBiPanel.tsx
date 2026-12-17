@@ -7,6 +7,7 @@ import {
   ERP_SEGMENTED_GROUP_CLASS,
   ERP_TABLE_ROW_TONE_CLASS,
 } from '../theme/tokens';
+import { formatPlantTimestamp } from '../utils/formatters';
 import { downloadApiFile, fetchApiJson } from '../utils/apiJson';
 import {
   Button,
@@ -715,7 +716,7 @@ export function FleetExportBiPanel({ availableLines, canWriteConfig }: FleetExpo
                 {formatBytes(ds.sizeBytes)}
               </td>
               <td className="px-4 py-2.5 font-mono tabular-nums text-[11px] text-slate-500">
-                {ds.createdAt.slice(0, 19).replace('T', ' ')} UTC
+                {formatPlantTimestamp(ds.createdAt)}
               </td>
               <td className="px-4 py-2.5 text-right">
                 <Button

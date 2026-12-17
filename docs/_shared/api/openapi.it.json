@@ -100,6 +100,10 @@
           "plantSiteId": {
             "type": "string"
           },
+          "plantTimeZone": {
+            "type": "string",
+            "description": "Plant time zone (PLANT_TIMEZONE, UTC by default): the console shows times in it."
+          },
           "buildSha": {
             "type": [
               "string",
@@ -124,6 +128,7 @@
           "license",
           "environment",
           "plantSiteId",
+          "plantTimeZone",
           "buildSha",
           "buildTime"
         ]
@@ -3169,10 +3174,15 @@
         "type": "object",
         "properties": {
           "dt": {
-            "type": "string"
+            "type": "string",
+            "description": "Day in the plant time zone (time_zone), YYYY-MM-DD."
           },
           "site_id": {
             "type": "string"
+          },
+          "time_zone": {
+            "type": "string",
+            "description": "Plant time zone that cuts the days (PLANT_TIMEZONE, UTC by default)."
           },
           "domain": {
             "type": "string",

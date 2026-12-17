@@ -35,7 +35,7 @@ import {
   ERP_TABLE_ROW_TONE_CLASS,
 } from '../theme/tokens';
 import { apiFetch } from '../utils/apiAuth';
-import { extractErrorMessage, formatUtcTimestamp } from '../utils/formatters';
+import { extractErrorMessage, formatPlantTimestamp } from '../utils/formatters';
 import { invalidateQueryCache, useCachedQuery } from '../utils/queryCache';
 import {
   Button,
@@ -704,7 +704,7 @@ export function ApiTokensSection({
                   </div>
                   <div className="text-[11px] font-mono text-slate-500">
                     {item.lastUsedAt
-                      ? `${formatUtcTimestamp(item.lastUsedAt)}${
+                      ? `${formatPlantTimestamp(item.lastUsedAt)}${
                           item.lastUsedIp ? ` · ${item.lastUsedIp}` : ''
                         }`
                       : t('administration:tokens.table.neverUsed')}
@@ -713,7 +713,7 @@ export function ApiTokensSection({
 
                 <td className="py-3 px-3 font-mono text-[11px] text-slate-600 whitespace-nowrap tabular-nums">
                   {item.expiresAt
-                    ? formatUtcTimestamp(item.expiresAt)
+                    ? formatPlantTimestamp(item.expiresAt)
                     : t('administration:tokens.table.noExpiry')}
                 </td>
 

@@ -7,7 +7,7 @@ import {
   ERP_TABLE_ROW_TONE_CLASS,
 } from '../theme/tokens';
 import { apiFetch } from '../utils/apiAuth';
-import { formatUtcTimestamp } from '../utils/formatters';
+import { formatPlantTimestamp } from '../utils/formatters';
 import { useCachedQuery } from '../utils/queryCache';
 import {
   Button,
@@ -223,7 +223,7 @@ export function AuditLogSection({ initialActionFilter = '' }: AuditLogSectionPro
             return (
               <tr key={entry.id} className={rowToneClass}>
                 <td className="py-2.5 px-5 font-mono text-[11px] text-slate-600 tabular-nums whitespace-nowrap">
-                  {formatUtcTimestamp(entry.timestamp)}
+                  {formatPlantTimestamp(entry.timestamp)}
                 </td>
                 <td className="py-2.5 px-3 font-mono whitespace-nowrap">
                   <span className="text-ink font-medium">{entry.actor}</span>

@@ -18,7 +18,7 @@ import type {
   LiveRunSnapshot,
   PlcCatalogListResponse,
 } from '../types/pipeline';
-import { formatClock } from '../utils/formatters';
+import { formatClock, formatPlantTime } from '../utils/formatters';
 import { LogStreamViewer } from './LogStreamViewer';
 import { ActionBar, Button, HIGH_VOLUME_PAGE_SIZE, paginateItems, SectionCard, SectionTabs } from './ui';
 import {
@@ -709,7 +709,7 @@ export function WorkbenchSection({
           <div className="px-4 py-3.5">
             <div className="text-[11px] font-medium text-slate-500">{t('operations:workbench.kpi.highWatermark')}</div>
             <div className="mt-1 text-sm font-semibold text-ink font-mono tabular-nums truncate">
-              {liveRun?.highWatermarkIso?.slice(11, 19) ?? '--'} UTC
+              {formatPlantTime(liveRun?.highWatermarkIso, '--')}
             </div>
           </div>
         </div>

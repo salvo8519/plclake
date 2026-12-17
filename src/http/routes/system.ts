@@ -1,4 +1,5 @@
 import express, { type Express, type Request, type Response, type Router } from 'express';
+import { resolvePlantTimeZone } from '../../config/plantTimeZone.ts';
 import { generateOpenApiSpec } from '../../apiSchemas.ts';
 import {
   API_CONTRACT,
@@ -142,6 +143,7 @@ export function registerProbeRoutes(
       buildRuntimeVersionInfo({
         environment: jobConfig.current.environment,
         plantSiteId: resolveSiteId(),
+        plantTimeZone: resolvePlantTimeZone(),
       })
     );
   });
@@ -216,6 +218,7 @@ export function registerApiBaseRoutes(apiRouter: Router, ctx: HttpContext): void
       buildRuntimeVersionInfo({
         environment: jobConfig.current.environment,
         plantSiteId: resolveSiteId(),
+        plantTimeZone: resolvePlantTimeZone(),
       })
     );
   });

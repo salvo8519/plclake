@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { SAMPLE_INTERVAL_MS_RANGE, TEMP_C_RANGE } from './apiSchemas.ts';
 import { getAllCatalogProfiles, resolveMachineSpec } from './machineCatalog.ts';
+import { plantDay, resolvePlantTimeZone } from './config/plantTimeZone.ts';
 import { logger, resolveSiteId } from './logger.ts';
 import { BoundedRecentSet } from './utils/boundedRecentSet.ts';
 import { QUARANTINE_MEMORY_MAX_RECORDS, QUARANTINE_PAYLOAD_MAX_CHARS } from './config/quarantine.ts';
@@ -1223,6 +1224,8 @@ export class SimulationRunManager {
    */
   getBusinessAnalyticsKpis(filters?: BusinessAnalyticsKpiFilters): BusinessAnalyticsKpiRow[] {
     const defaultSite = resolveSiteId();
+    // Days cut at plant midnight, as in the view (the dt of a window is its UTC day).
+    const timeZone = resolvePlantTimeZone();
     const filteredFeatures = this.getFeatureWindows({
       siteId: filters?.siteId,
       machineType: filters?.machineType,
@@ -1261,11 +1264,12 @@ export class SimulationRunManager {
     for (const row of filteredFeatures) {
       const simulated = row.is_simulated === true;
       const siteId = row.site_id || defaultSite;
-      const key = `${row.dt}::${siteId}::${row.machine_id}::${row.line_id}::${row.domain}::${row.machine_type}::${simulated}`;
+      const day = plantDay(row.window_start, timeZone);
+      const key = `${day}::${siteId}::${row.machine_id}::${row.line_id}::${row.domain}::${row.machine_type}::${simulated}`;
       let acc = grouped.get(key);
       if (!acc) {
         acc = {
-          dt: row.dt,
+          dt: day,
           site_id: siteId,
           domain: row.domain,
           line_id: row.line_id,
@@ -1318,6 +1322,7 @@ export class SimulationRunManager {
         return {
           dt: item.dt,
           site_id: item.site_id,
+          time_zone: timeZone,
           domain: item.domain,
           line_id: item.line_id,
           machine_id: item.machine_id,

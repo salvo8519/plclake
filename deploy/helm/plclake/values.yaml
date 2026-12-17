@@ -123,6 +123,8 @@ env:
   NODE_ENV: production
   PORT: "3000"
   PLANT_SITE_ID: plant-01
+  # Time zone of the plant (IANA name, default UTC): console times, BI days, alert e-mails.
+  PLANT_TIMEZONE: UTC
   LOG_LEVEL: info
   DATABASE_SSL: "true"
   DATABASE_POOL_MAX: "20"

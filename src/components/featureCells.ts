@@ -1,5 +1,5 @@
 import type { MlFeatureRow } from '../types/pipeline';
-import { formatUtcTimestamp } from '../utils/formatters';
+import { formatPlantTimestamp } from '../utils/formatters';
 
 /** Translated labels used by formatFeatureCell. */
 export interface FeatureCellLabels {
@@ -25,7 +25,7 @@ export function formatFeatureCell(row: MlFeatureRow, field: string, labels: Feat
     case 'domain':
       return row.domain;
     case 'window_start':
-      return formatUtcTimestamp(row.window_start);
+      return formatPlantTimestamp(row.window_start);
     case 'sample_count':
       return String(row.sample_count);
     case 'valid_sample_ratio':

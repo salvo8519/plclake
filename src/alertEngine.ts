@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { formatPlantDateTime, resolvePlantTimeZone } from './config/plantTimeZone.ts';
 import net from 'node:net';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -1495,7 +1496,7 @@ export class AlertEngine {
             lineId: row.line_id,
             machineType: row.machine_type,
             domain: row.domain,
-            context: `Window: ${row.window_start}`,
+            context: `Window: ${formatPlantDateTime(row.window_start, resolvePlantTimeZone())}`,
             windowStart: row.window_start,
           },
           observed,
@@ -1535,7 +1536,7 @@ export class AlertEngine {
             lineId: source.lineId,
             machineType: source.machineType,
             domain: source.domain,
-            context: `Last reading: ${source.lastDataAt}`,
+            context: `Last reading: ${formatPlantDateTime(source.lastDataAt, resolvePlantTimeZone())}`,
             windowStart: null,
           },
           observed,
