@@ -54,7 +54,8 @@ type ConnectionStatusFilter = 'all' | 'active' | 'idle' | 'error';
 
 function classifyConnectionStatus(conn: PlcConnection): Exclude<ConnectionStatusFilter, 'all'> {
   if (!conn.enabled || conn.status === 'disabled') return 'idle';
-  if (conn.status === 'unreachable') return 'error';
+  // No data for several poll intervals: needs attention like an unreachable device.
+  if (conn.status === 'unreachable' || conn.status === 'stale') return 'error';
   if (conn.status === 'connected') return 'active';
   return 'idle';
 }
@@ -718,7 +719,9 @@ export function ConnectionsSection({
                   ? 'ok'
                   : conn.status === 'unreachable'
                     ? 'danger'
-                    : 'neutral';
+                    : conn.status === 'stale'
+                      ? 'warn'
+                      : 'neutral';
 
               return (
                 <tr key={conn.id} className={rowToneClass}>
@@ -750,7 +753,19 @@ export function ConnectionsSection({
                     {conn.tagBindings.length > 2 ? ` (+${conn.tagBindings.length - 2})` : ''}
                   </td>
                   <td className="py-2.5 px-3 font-mono">
-                    <StatusIndicator tone={statusTone} label={conn.status.toUpperCase()} />
+                    <StatusIndicator
+                      tone={statusTone}
+                      label={
+                        conn.status === 'stale'
+                          ? t('operations:connections.registry.statusStale')
+                          : conn.status.toUpperCase()
+                      }
+                    />
+                    {conn.lastDataAt && (
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        {t('operations:connections.registry.lastData', { time: formatUtcTimestamp(conn.lastDataAt) })}
+                      </div>
+                    )}
                     {conn.lastLatencyMs !== null && (
                       <div className="text-[11px] text-slate-500 mt-0.5">
                         {conn.lastLatencyMs} ms RTT

@@ -433,6 +433,8 @@
       "batchFailedError": "Test batch dispatch failed",
       "saveConnectionError": "Failed to save PLC/meter connection.",
       "duplicateMachineId": "Not saved: machine id {{machineId}} is already used by connection {{connection}}. Each connection needs its own machine id, otherwise the readings of two devices are merged into the same windows. For a machine with two devices use one id per device, for example PRESS-01 and PRESS-01-ENERGY.",
+      "statusStale": "NO RECENT DATA",
+      "lastData": "Last data {{time}} UTC",
       "missingPrimaryChannel": "Not saved: machine type {{machineType}} needs a tag bound to its primary channel {{primaryKey}}. Without it, every reading of this machine would be quarantined.",
       "saveConnectionOk": "Saved endpoint {{machineId}} ({{host}}:{{port}})."
     },

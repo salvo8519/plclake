@@ -60,8 +60,8 @@ alert conditions:
 | Alert deliveries failing | `increase(telemetry_alerts_dispatched_total{status="failed"}[1h]) > 0` |
 
 Also watch the `pg-backup` container health (below) and the edge gateway logs: a gateway that
-cannot reach the platform keeps its readings in its spool, and nothing on the platform side
-shows the backlog except the missing data.
+cannot reach the platform keeps its readings in its spool. On the platform side its connections
+turn **NO RECENT DATA** and the no-data alert rule notifies them (see below).
 
 On the on-premise stack the bundled Prometheus and Grafana are optional, see
 [Deploy on premise](deploy-on-premise.md#observability). On Kubernetes use the
@@ -72,6 +72,14 @@ On the on-premise stack the bundled Prometheus and Grafana are optional, see
 Operators and maintenance teams configure notification channels (SMTP/Mailpit e-mail and
 HMAC-SHA256 signed HTTP webhooks), threshold alert rules and alert acknowledgements in
 **Notifications & Alerts**. Rules are evaluated automatically on every closed feature window.
+
+A machine that stops sending produces no window, so the rules on window values never fire for
+it. The metric **Minutes without data** (`minutes_without_data`) covers that case: it is
+evaluated every minute for each enabled connection that delivered readings before. The default
+rule **No data for more than 10 minutes** (warning, e-mail and webhook, at most one notification
+per machine per hour) is created on new installations and added once when an installation is
+upgraded; a rule deleted by the operator is not added again. Connections configured but not
+installed yet stay quiet.
 
 ![Notifications, Alert Rules and Webhooks view](../assets/screenshots/10-notifications-alerts-en.png)
 

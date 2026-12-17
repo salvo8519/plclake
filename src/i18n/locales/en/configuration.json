@@ -331,7 +331,8 @@
       "primary_metric_p95": "Primary metric p95",
       "fault_count": "PLC fault count",
       "availability_pct": "Availability (%)",
-      "is_anomalous_window": "Anomalous window (0/1)"
+      "is_anomalous_window": "Anomalous window (0/1)",
+      "minutes_without_data": "Minutes without data"
     },
     "eventDrawer": {
       "title": "Alert event — {{machineId}}",

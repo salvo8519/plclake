@@ -214,13 +214,16 @@ export async function createApp(options: CreateAppOptions = {}) {
   };
 }
 
+/** How often the rules on minutes_without_data are evaluated. */
+const DATA_SILENCE_CHECK_MS = 60_000;
+
 const isMainEntry =
   process.env.VITEST !== 'true' &&
   typeof process.argv[1] === 'string' &&
   pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
 
 if (isMainEntry) {
-  createApp().then(({ app, dbStore, runManager, markShuttingDown, drainPendingWrites }) => {
+  createApp().then(({ app, dbStore, runManager, alertEngine, connectionManager, markShuttingDown, drainPendingWrites }) => {
     const httpServer = app.listen(PORT, '0.0.0.0', () => {
       const storageMode = dbStore.isPostgresActive() ? 'postgres' : 'file-fallback';
       logger.info('system', 'Industrial Telemetry server listening', {
@@ -230,6 +233,17 @@ if (isMainEntry) {
         nodeEnv: process.env.NODE_ENV || 'development',
       });
     });
+
+    // A machine that stops sending produces no window, so the window rules never see it: the
+    // rules on minutes_without_data are evaluated on this timer instead.
+    const dataSilenceTimer = setInterval(() => {
+      alertEngine.evaluateDataSilence(connectionManager.dataSilence(Date.now())).catch((err: unknown) => {
+        logger.warn('alerting', 'No-data alert check failed', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
+    }, DATA_SILENCE_CHECK_MS);
+    dataSilenceTimer.unref();
 
     let shuttingDown = false;
     const gracefulShutdown = async (signal: string, exitCode = 0) => {
@@ -245,6 +259,7 @@ if (isMainEntry) {
       forceExitTimer.unref();
 
       try {
+        clearInterval(dataSilenceTimer);
         runManager.stopAllRuns();
         await new Promise<void>((resolve) => {
           httpServer.close(() => resolve());

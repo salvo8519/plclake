@@ -1,6 +1,6 @@
 ---
 source: guides/operations.md
-source_hash: e4616fe90996
+source_hash: 30c34420558e
 ---
 # Gestione operativa
 
@@ -65,8 +65,9 @@ condizioni utili per gli allarmi:
 | Invii di allarmi falliti | `increase(telemetry_alerts_dispatched_total{status="failed"}[1h]) > 0` |
 
 Tieni d'occhio anche lo stato di salute del container `pg-backup` (più sotto) e i log degli
-edge gateway: un gateway che non raggiunge la piattaforma conserva le letture nel suo spool, e
-dal lato piattaforma l'arretrato si nota solo dai dati mancanti.
+edge gateway: un gateway che non raggiunge la piattaforma conserva le letture nel suo spool. Dal
+lato piattaforma le sue connessioni diventano **NESSUN DATO RECENTE** e la regola di alert
+sull'assenza di dati lo segnala (vedi sotto).
 
 Sullo stack on-premise Prometheus e Grafana inclusi sono opzionali, vedi
 [Installazione on-premise](deploy-on-premise.md#osservabilita). Su Kubernetes usa il
@@ -77,6 +78,14 @@ Sullo stack on-premise Prometheus e Grafana inclusi sono opzionali, vedi
 Operatori e manutenzione configurano i canali di notifica (e-mail SMTP/Mailpit e webhook HTTP
 firmati HMAC-SHA256), le regole di soglia e le prese in carico (Ack) nella sezione **Notifiche &
 Alert**. Le regole vengono valutate automaticamente a ogni finestra di feature chiusa.
+
+Una macchina che smette di inviare non produce finestre, quindi le regole sui valori delle
+finestre non scattano mai per lei. La metrica **Minuti senza dati** (`minutes_without_data`)
+copre questo caso: viene valutata ogni minuto per ogni connessione attiva che ha già inviato
+letture. La regola predefinita **No data for more than 10 minutes** (warning, e-mail e webhook, al
+massimo una notifica per macchina all'ora) viene creata nelle nuove installazioni e aggiunta una
+sola volta quando un'installazione viene aggiornata; una regola cancellata dall'operatore non
+viene aggiunta di nuovo. Le connessioni configurate ma non ancora installate non generano avvisi.
 
 ![Vista Notifiche, Regole di Allerta e Webhook](../assets/screenshots/10-notifications-alerts-it.png)
 
