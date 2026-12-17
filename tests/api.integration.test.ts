@@ -190,6 +190,40 @@ describe('Industrial Telemetry API Integration & Security Suite', () => {
     expect(renamed.status).toBe(200);
   });
 
+  it('refuses a second connection with the machine id of another one', async () => {
+    const meter = {
+      name: 'Line 2 meter',
+      machineId: 'METER-02',
+      lineId: 'line-2',
+      machineType: 'power-meter',
+      protocol: 'modbus-tcp',
+      host: '10.0.0.21',
+      port: 502,
+      endpointOrTopic: 'unit=1',
+      pollIntervalSec: 2,
+      authMode: 'anonymous',
+      tagBindings: [{ sourceTag: 'HR:40001:float32', targetMetric: 'power_kw', scaleFactor: 1, unit: 'kW' }],
+    };
+    const post = (body: object) =>
+      request(app).post('/api/v1/connections').set('Authorization', `Bearer ${adminToken}`).send(body);
+    const first = await post(meter);
+    expect(first.status).toBe(201);
+    const firstId = first.body.connection.id as string;
+
+    // A copy of the connection with another address but the same machine id (case ignored).
+    const copy = await post({ ...meter, name: 'Copied meter', host: '10.0.0.22', machineId: ' meter-02 ' });
+    expect(copy.status).toBe(409);
+    expect(copy.body.conflictingConnectionId).toBe(firstId);
+    expect(copy.body.error).toContain('Line 2 meter');
+
+    // Saving the connection that owns the id, and a copy with its own id, are accepted.
+    expect((await post({ ...meter, id: firstId, name: 'Line 2 main meter' })).status).toBe(200);
+    expect((await post({ ...meter, name: 'Second meter', machineId: 'METER-02-B' })).status).toBe(201);
+    // Renaming another connection to the taken id is refused too.
+    const other = await post({ ...meter, name: 'Third meter', machineId: 'METER-03' });
+    expect((await post({ ...meter, id: other.body.connection.id, machineId: 'METER-02' })).status).toBe(409);
+  });
+
   it('blocks SSRF probes against cloud metadata endpoints', async () => {
     const created = await request(app)
       .post('/api/v1/connections')
