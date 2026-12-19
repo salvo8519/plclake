@@ -195,6 +195,8 @@ const TICK_MS = 400;
 const MAX_RECENT_LOGS = 180;
 /** Feature rows included in a live snapshot (UI only: every window is written to PostgreSQL). */
 const MAX_FEATURE_DISPLAY = 360;
+/** The snapshot file is written at most this often (and at flush and shutdown). */
+const SNAPSHOT_FILE_MIN_INTERVAL_MS = 5_000;
 const MAX_EVENTS_PER_TICK = 4000;
 /**
  * Upper bound on aggregation windows kept in memory per run. Continuous edge ingestion would
@@ -619,6 +621,10 @@ export class SimulationRunManager {
   private stateFile: string | null;
   private dbStore: DatabaseStore | null;
   private readonly gatewayOwnership = new GatewayOwnership();
+  private pendingSnapshotFile: LiveRunSnapshot | null = null;
+  private snapshotFileTimer: NodeJS.Timeout | null = null;
+  private lastSnapshotFileMs = 0;
+  private snapshotFileWrite: Promise<void> = Promise.resolve();
   private alertEngine: AlertEngine | null;
   /** PostgreSQL writes, serialized so that windows are written in order and exactly once. */
   private persistChain: Promise<void> = Promise.resolve();
@@ -682,6 +688,11 @@ export class SimulationRunManager {
     await this.persistChain;
   }
 
+  /** Writes the snapshot file now, without waiting for its interval (shutdown, tests). */
+  async flushSnapshotFile(): Promise<void> {
+    await this.writeSnapshotFile();
+  }
+
   private async persistSnapshot(run: InternalRun, snapshot: LiveRunSnapshot): Promise<void> {
     // Data first: alert delivery can wait on a slow SMTP relay or webhook for seconds, and the
     // database write must not sit behind it (a shutdown in that interval would lose the windows).
@@ -693,12 +704,43 @@ export class SimulationRunManager {
         // Non-fatal alert dispatch failure
       }
     }
+    this.scheduleSnapshotFile(snapshot);
+  }
+
+  /**
+   * Writes the snapshot file (the last view of the console, restored after a restart) at most
+   * every SNAPSHOT_FILE_MIN_INTERVAL_MS, always with the latest snapshot. It used to be
+   * rewritten in full on every ingest batch: up to half a megabyte every two seconds per
+   * gateway, tens of gigabytes a day of needless writes on the disk of a plant server.
+   */
+  private scheduleSnapshotFile(snapshot: LiveRunSnapshot): void {
     if (!this.stateFile) return;
-    try {
-      await atomicWriteJson(this.stateFile, snapshot, false);
-    } catch {
-      // Non-fatal in ephemeral containers
+    this.pendingSnapshotFile = snapshot;
+    if (this.snapshotFileTimer) return;
+    const wait = Math.max(0, SNAPSHOT_FILE_MIN_INTERVAL_MS - (Date.now() - this.lastSnapshotFileMs));
+    this.snapshotFileTimer = setTimeout(() => {
+      this.snapshotFileTimer = null;
+      void this.writeSnapshotFile();
+    }, wait);
+    this.snapshotFileTimer.unref();
+  }
+
+  /** Writes the pending snapshot now. */
+  private async writeSnapshotFile(): Promise<void> {
+    if (this.snapshotFileTimer) {
+      clearTimeout(this.snapshotFileTimer);
+      this.snapshotFileTimer = null;
     }
+    const snapshot = this.pendingSnapshotFile;
+    if (!this.stateFile || !snapshot) return;
+    this.pendingSnapshotFile = null;
+    this.lastSnapshotFileMs = Date.now();
+    this.snapshotFileWrite = this.snapshotFileWrite
+      .then(() => atomicWriteJson(this.stateFile as string, snapshot, false))
+      .catch(() => {
+        // Non-fatal in ephemeral containers
+      });
+    await this.snapshotFileWrite;
   }
 
   private schedulePersist(run: InternalRun): void {

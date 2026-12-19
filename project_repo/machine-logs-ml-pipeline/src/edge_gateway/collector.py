@@ -14,6 +14,8 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
@@ -503,13 +505,25 @@ class SpoolStore:
         self.rejected_total = 0
         self._init_schema()
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        """One transaction on a connection that is closed at the end.
+
+        ``with sqlite3.connect(...)`` commits or rolls back but does not close: each spool
+        operation left a connection open (three file descriptors: database, WAL and shared
+        memory) until the garbage collector ran. A gateway with two devices held more than 200
+        descriptors; with more devices it could reach the limit of the process and stop.
+        """
         con = sqlite3.connect(str(self.db_path), timeout=10.0)
-        con.execute("PRAGMA journal_mode=WAL;")
-        # FULL: a committed reading survives a power cut (it cannot be polled again). The extra
-        # fsync per commit is negligible at one small transaction per poll cycle.
-        con.execute("PRAGMA synchronous=FULL;")
-        return con
+        try:
+            con.execute("PRAGMA journal_mode=WAL;")
+            # FULL: a committed reading survives a power cut (it cannot be polled again). The
+            # extra fsync per commit is negligible at one small transaction per poll cycle.
+            con.execute("PRAGMA synchronous=FULL;")
+            with con:
+                yield con
+        finally:
+            con.close()
 
     @staticmethod
     def _live_bytes(con: sqlite3.Connection) -> int:

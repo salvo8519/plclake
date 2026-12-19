@@ -584,11 +584,8 @@ def test_e12_event_id_carries_a_full_uuid() -> None:
 def test_e13_spool_uses_synchronous_full() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         spool = SpoolStore(Path(tmp) / "s.db", max_mb=16)
-        con = spool._connect()
-        try:
+        with spool._connect() as con:
             assert con.execute("PRAGMA synchronous;").fetchone()[0] == 2
-        finally:
-            con.close()
 
 
 def test_e13_sigterm_stops_the_loop_gracefully() -> None:

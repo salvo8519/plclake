@@ -200,6 +200,8 @@ export async function createApp(options: CreateAppOptions = {}) {
     // Feature windows and quarantine records queued by stopAllRuns() must reach PostgreSQL before
     // the pool is closed, otherwise the last windows before a shutdown are lost.
     await runManager.flush();
+    // The last view of the console, written at most every few seconds while running.
+    await runManager.flushSnapshotFile();
     await flushPendingWrites();
   };
 

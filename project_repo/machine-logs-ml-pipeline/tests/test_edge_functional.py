@@ -602,3 +602,42 @@ def test_f22_gateway_id_is_stable_and_sent_with_every_batch(tmp_path: Any, capsy
     out = capsys.readouterr().out
     assert out.count("Another edge gateway is delivering the same machines") == 1
     assert col.duplicate_gateway_total == 5
+
+
+# ---------------------------------------------------------------- F23 spool connections
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc/self/fd"), reason="needs /proc (Linux)")
+def test_f23_spool_operations_do_not_leave_connections_open(tmp_path: Any) -> None:
+    """Every spool operation closes its SQLite connection.
+
+    Found in the 1.3.1 long-running test: after one minute a gateway with two devices held more
+    than 200 file descriptors on its spool, because ``with sqlite3.connect(...)`` does not close.
+    """
+    import gc
+
+    from edge_gateway.collector import SpoolStore
+
+    spool = SpoolStore(tmp_path / "s.db", max_mb=64)
+
+    def spool_fds() -> int:
+        count = 0
+        for fd in os.listdir("/proc/self/fd"):
+            try:
+                target = os.readlink(f"/proc/self/fd/{fd}")
+            except OSError:
+                continue
+            count += target.startswith(str(tmp_path))
+        return count
+
+    # The collector keeps references alive between garbage collections; with the collector
+    # switched off, any connection left open stays open and is counted.
+    gc.disable()
+    try:
+        for n in range(40):
+            spool.enqueue([{"event_id": f"e{n}", "machine_id": "M-01"}])
+            spool.count()
+            spool.live_bytes()
+        assert spool_fds() == 0
+    finally:
+        gc.enable()
