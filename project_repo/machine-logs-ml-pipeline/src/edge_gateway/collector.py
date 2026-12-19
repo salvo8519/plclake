@@ -664,10 +664,19 @@ class SpoolStore:
 class HttpBatchSink:
     """Pushes normalized event batches to POST /api/v1/ingest/batch with optional Bearer token auth."""
 
-    def __init__(self, ingest_url: str, token: str | None = None, timeout_sec: float = 5.0) -> None:
+    def __init__(
+        self,
+        ingest_url: str,
+        token: str | None = None,
+        timeout_sec: float = 5.0,
+        gateway_id: str | None = None,
+    ) -> None:
         self.ingest_url = ingest_url
         self.token = token.strip() if token else None
         self.timeout_sec = timeout_sec
+        # Names this gateway to the server, which refuses the copies of a second gateway
+        # reading the same machines (see load_gateway_id).
+        self.gateway_id = gateway_id
         # Gateway clock minus server clock, from the Date header of the last answer (seconds).
         self.clock_offset_sec: float | None = None
 
@@ -677,6 +686,8 @@ class HttpBatchSink:
         headers = {"Content-Type": "application/json"}
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
+        if self.gateway_id:
+            headers[GATEWAY_ID_HEADER] = self.gateway_id
 
         if not self.ingest_url.startswith(("http://", "https://")):
             raise ValueError(f"Unsupported ingest URL scheme: {self.ingest_url}")
@@ -688,6 +699,54 @@ class HttpBatchSink:
 
 
 CLOCK_OFFSET_WARN_SEC = 120.0
+
+GATEWAY_ID_HEADER = "X-PLCLake-Gateway-Id"
+_GATEWAY_ID_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:-")
+
+
+def _valid_gateway_id(value: str) -> bool:
+    return (
+        8 <= len(value) <= 64 and value[0].isalnum() and all(c in _GATEWAY_ID_CHARS for c in value)
+    )
+
+
+def load_gateway_id(spool_db: Path, configured: str | None = None) -> str | None:
+    """Stable id of this gateway, sent with every batch.
+
+    Two gateways started with the same token and configuration (a test gateway left running
+    next to the production one) both read every device, and the server would store each reading
+    twice. With an id per gateway the server keeps the readings of one and quarantines the
+    copies of the other as ``duplicate_gateway``.
+
+    The id is ``EDGE_GATEWAY_ID`` when set, otherwise a random one created at the first start and
+    kept in ``gateway-id`` next to the spool, so it survives restarts with the spool volume. An
+    invalid configured id, or a spool folder that cannot be written, gives None: the gateway
+    then runs without an id, as before, and the server does not check it.
+    """
+    if configured and configured.strip():
+        value = configured.strip()
+        if _valid_gateway_id(value):
+            return value
+        log_event(
+            "ERROR",
+            "EDGE_GATEWAY_ID ignored: use 8 to 64 letters, digits, '_', '.', ':' or '-'",
+        )
+        return None
+    id_file = spool_db.parent / "gateway-id"
+    try:
+        stored = id_file.read_text(encoding="utf-8").strip()
+        if _valid_gateway_id(stored):
+            return stored
+    except OSError:
+        pass
+    value = f"gw-{uuid.uuid4().hex}"
+    try:
+        id_file.parent.mkdir(parents=True, exist_ok=True)
+        id_file.write_text(value + "\n", encoding="utf-8")
+    except OSError as exc:
+        log_event("WARN", "Gateway id not saved: running without one", error=str(exc))
+        return None
+    return value
 
 
 def clock_offset_from_date_header(
@@ -901,6 +960,8 @@ class EdgeCollector:
         # with a growing delay, so its timeouts do not slow the polls of the other machines.
         self._poll_failures: dict[str, int] = {}
         self._clock_warned_mono = -math.inf
+        self._duplicate_warned_mono = -math.inf
+        self.duplicate_gateway_total = 0
 
     # ------------------------------------------------------------ console settings (meta)
 
@@ -1069,6 +1130,7 @@ class EdgeCollector:
         failed_batches = 0
         dead_lettered = 0
         server_quarantined = 0
+        duplicate_gateway = 0
         server_deduplicated = 0
         pushes = 0
         self._retry_after_hint = None
@@ -1100,6 +1162,7 @@ class EdgeCollector:
                 batch_size = min(size_cap, batch_size * 2)
                 server_quarantined += _response_count(result, "quarantined")
                 server_deduplicated += _response_count(result, "deduplicated")
+                duplicate_gateway += _response_count(result, "duplicateGateway")
             except urllib.error.HTTPError as exc:
                 if exc.code == 413 and len(batch) > 1:
                     # Payload too large: retry the same events in smaller batches.
@@ -1135,6 +1198,8 @@ class EdgeCollector:
                     f"({type(exc).__name__}: {exc})",
                 )
                 break
+        if duplicate_gateway:
+            self._warn_duplicate_gateway(duplicate_gateway)
         if server_quarantined or server_deduplicated:
             self.server_quarantined_total += server_quarantined
             self.server_deduplicated_total += server_deduplicated
@@ -1169,6 +1234,22 @@ class EdgeCollector:
             "stamped with the gateway clock, so the server quarantines them as too old or in the "
             "future. Set the clock and enable NTP on the gateway host.",
             clock_offset_sec=round(offset),
+        )
+
+    def _warn_duplicate_gateway(self, refused: int) -> None:
+        """Log, at most every 10 minutes, that another gateway is delivering the same machines."""
+        self.duplicate_gateway_total += refused
+        now = time.monotonic()
+        if now < self._duplicate_warned_mono + 600:
+            return
+        self._duplicate_warned_mono = now
+        log_event(
+            "ERROR",
+            "Another edge gateway is delivering the same machines: the server keeps its readings "
+            "and quarantines the ones of this gateway as duplicate_gateway. Stop one of the two "
+            "gateways. If this one replaces a failed gateway, it takes over by itself 20 seconds "
+            "after the other stops.",
+            duplicate_gateway_total=self.duplicate_gateway_total,
         )
 
     def seconds_until_next_poll(self) -> float:
@@ -1385,8 +1466,12 @@ def main() -> None:
     if args.local_out_dir is not None:
         sink: HttpBatchSink | LocalSegmentSink = LocalSegmentSink(args.local_out_dir)
     else:
+        gateway_id = load_gateway_id(args.spool_db, os.getenv("EDGE_GATEWAY_ID"))
+        log_event("INFO", "Gateway id", gateway_id=gateway_id)
         sink = HttpBatchSink(
-            ingest_url=args.ingest_url or "http://localhost:3000/api/v1/ingest/batch", token=token
+            ingest_url=args.ingest_url or "http://localhost:3000/api/v1/ingest/batch",
+            token=token,
+            gateway_id=gateway_id,
         )
 
     sync_interval_sec, sync_interval_pinned = resolve_sync_interval(args.config_sync_sec)

@@ -65,6 +65,7 @@ the console shows it with its original content.
 | `timestamp_in_future` | The timestamp is more than 5 minutes ahead of the server clock |
 | `timestamp_too_old` | The timestamp is older than `INGEST_MAX_EVENT_AGE_DAYS` (30 days by default) |
 | `timestamp_without_offset` | The timestamp has no UTC offset (`Z` or `+01:00`): its time zone is unknown |
+| `duplicate_gateway` | Another edge gateway is delivering the same machine at the same time: this reading is its second copy |
 | `oversized_machine_id`, `oversized_line_id`, `oversized_site_id`, `oversized_event_id`, `oversized_error_code` | An identifier longer than 64 characters (128 for `event_id`) |
 | `too_many_metrics`, `oversized_metric_key` | More than 64 metrics, or a metric name longer than 64 characters |
 | `invalid_sample_interval` | `sample_interval_ms` is not a number from 1 to 86,400,000 |

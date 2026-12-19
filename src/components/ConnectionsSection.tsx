@@ -766,6 +766,14 @@ export function ConnectionsSection({
                         {t('operations:connections.registry.lastData', { time: formatPlantTimestamp(conn.lastDataAt) })}
                       </div>
                     )}
+                    {conn.gatewayConflict && (
+                      <div
+                        className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 mt-0.5 font-sans"
+                        title={t('operations:connections.registry.gatewayConflictHint')}
+                      >
+                        {t('operations:connections.registry.gatewayConflict')}
+                      </div>
+                    )}
                     {conn.lastLatencyMs !== null && (
                       <div className="text-[11px] text-slate-500 mt-0.5">
                         {conn.lastLatencyMs} ms RTT

@@ -1,6 +1,6 @@
 ---
 source: concepts/telemetry-envelope.md
-source_hash: b7ac14e52236
+source_hash: 77002c638591
 ---
 # L'envelope di telemetria
 
@@ -70,6 +70,7 @@ una motivazione, e la console la mostra con il suo contenuto originale.
 | `timestamp_in_future` | Il timestamp è più di 5 minuti avanti rispetto all'orologio del server |
 | `timestamp_too_old` | Il timestamp è più vecchio di `INGEST_MAX_EVENT_AGE_DAYS` (30 giorni se non impostato) |
 | `timestamp_without_offset` | Il timestamp non ha l'offset UTC (`Z` o `+01:00`): il suo fuso orario è sconosciuto |
+| `duplicate_gateway` | Un altro edge gateway sta inviando la stessa macchina nello stesso momento: questa lettura è la sua seconda copia |
 | `oversized_machine_id`, `oversized_line_id`, `oversized_site_id`, `oversized_event_id`, `oversized_error_code` | Un identificativo più lungo di 64 caratteri (128 per `event_id`) |
 | `too_many_metrics`, `oversized_metric_key` | Più di 64 metriche, o un nome di metrica più lungo di 64 caratteri |
 | `invalid_sample_interval` | `sample_interval_ms` non è un numero da 1 a 86.400.000 |

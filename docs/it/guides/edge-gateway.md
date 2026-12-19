@@ -1,6 +1,6 @@
 ---
 source: guides/edge-gateway.md
-source_hash: 16d2f21d2db4
+source_hash: 03eccb8accb3
 ---
 # Edge gateway
 
@@ -310,6 +310,28 @@ for row in c.execute('select event_id, reason, rejected_at from dead_letter_even
     print(row)
 "
 ```
+
+### Un gateway per macchina
+
+Ogni gateway ha un identificativo, creato al primo avvio e conservato nel file `gateway-id`
+accanto allo spool (imposta `EDGE_GATEWAY_ID` per sceglierlo). Il gateway lo invia con ogni lotto
+nell'intestazione `X-PLCLake-Gateway-Id`.
+
+Due gateway con la stessa configurazione leggerebbero entrambi ogni dispositivo, e ogni lettura
+verrebbe salvata due volte. La piattaforma accetta quindi le letture di una macchina da un solo
+gateway alla volta:
+
+| Situazione | Che cosa succede |
+| --- | --- |
+| Un secondo gateway invia letture di una macchina che un altro gateway sta già inviando | Le sue letture vanno in quarantena come `duplicate_gateway`, la connessione mostra **Due gateway stanno inviando** nella console e il secondo gateway scrive un errore nel log |
+| Il primo gateway si ferma | Dopo 20 secondi senza sue letture (cinque intervalli di campionamento, se più lunghi) subentra il secondo gateway. Un gateway di riserva non richiede altri interventi |
+| Un gateway sostituito torna attivo e svuota il suo spool | Le letture più vecchie di quelle inviate dall'altro gateway vengono accettate; le altre sono copie e vanno in quarantena |
+| Due gateway per macchine diverse | Normale: l'assegnazione è per macchina |
+
+Tieni lo spool su un volume persistente: con una cartella dello spool nuova e vuota il gateway
+riceve un nuovo identificativo, e le sue letture vengono rifiutate fino a 20 secondi dopo l'ultima
+lettura inviata con il vecchio identificativo. I client che non inviano un identificativo
+(script, gateway precedenti a questa versione) non vengono controllati.
 
 ## Timestamp
 

@@ -892,6 +892,10 @@
           "lateDropped": {
             "type": "integer",
             "description": "Accepted events whose aggregation window had already been evicted from memory: counted, but not part of any feature row."
+          },
+          "duplicateGateway": {
+            "type": "integer",
+            "description": "Events of this batch quarantined as duplicate_gateway (included in quarantined): another edge gateway is delivering the same machines."
           }
         },
         "required": [
@@ -1479,6 +1483,10 @@
               "string",
               "null"
             ]
+          },
+          "gatewayConflict": {
+            "type": "boolean",
+            "description": "True while a second edge gateway is sending readings of this machine."
           },
           "lastLatencyMs": {
             "type": [
@@ -4112,6 +4120,17 @@
             "required": false,
             "description": "Selects Tier 1 (permissive, default) or Tier 2 (strict) Zod validation enforcement.",
             "name": "x-validation-mode",
+            "in": "header"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Id of the edge gateway that sends the batch (8 to 64 characters). Optional. With it, readings of a second gateway for a machine that another gateway is delivering are quarantined as `duplicate_gateway`; when the first gateway is silent for 20 seconds (or five sample intervals, if longer) the second takes over.",
+              "example": "gw-3f6c1d0a9b2e4c7f8a1d5e6b7c8d9e0f"
+            },
+            "required": false,
+            "description": "Id of the edge gateway that sends the batch (8 to 64 characters). Optional. With it, readings of a second gateway for a machine that another gateway is delivering are quarantined as `duplicate_gateway`; when the first gateway is silent for 20 seconds (or five sample intervals, if longer) the second takes over.",
+            "name": "x-plclake-gateway-id",
             "in": "header"
           }
         ],

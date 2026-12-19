@@ -8,6 +8,15 @@ export interface IngestionBatchResult {
   quarantined: number;
   lateDropped: number;
   acceptedByMachine: Map<string, number>;
+  /** Events quarantined as duplicate_gateway (part of quarantined). */
+  duplicateGateway: number;
+  /** Machines whose readings were refused because another gateway is delivering them. */
+  duplicateGatewayMachines: Set<string>;
+}
+
+/** Who sent a batch: the id of the edge gateway, when the client sent one. */
+export interface IngestionSource {
+  gatewayId?: string;
 }
 
 export interface IngestionBackpressureStatus {
@@ -52,7 +61,11 @@ export class IngestionBackpressureError extends Error {
  */
 export interface IngestionPort {
   readonly mode: 'embedded' | 'external-broker';
-  ingestBatch(rawEvents: unknown[], runDefaults?: Partial<LiveRunConfig>): Promise<IngestionBatchResult>;
+  ingestBatch(
+    rawEvents: unknown[],
+    runDefaults?: Partial<LiveRunConfig>,
+    source?: IngestionSource
+  ): Promise<IngestionBatchResult>;
   getBackpressureStatus(): IngestionBackpressureStatus;
 }
 
@@ -85,7 +98,11 @@ export class EmbeddedIngestionAdapter implements IngestionPort {
     };
   }
 
-  async ingestBatch(rawEvents: unknown[], runDefaults?: Partial<LiveRunConfig>): Promise<IngestionBatchResult> {
+  async ingestBatch(
+    rawEvents: unknown[],
+    runDefaults?: Partial<LiveRunConfig>,
+    source: IngestionSource = {}
+  ): Promise<IngestionBatchResult> {
     const status = this.getBackpressureStatus();
     if (status.saturated) {
       throw new IngestionBackpressureError(status.pendingWrites, status.maxPendingWrites, 5);
@@ -100,7 +117,7 @@ export class EmbeddedIngestionAdapter implements IngestionPort {
         'storage_unavailable'
       );
     }
-    const result = this.runManager.ingestExternalBatch(rawEvents, runDefaults);
+    const result = this.runManager.ingestExternalBatch(rawEvents, runDefaults, source);
     // Acknowledge only what PostgreSQL has stored. If this write fails, the readings stay in
     // memory and are written when the database is back; the 503 makes the gateway resend them
     // from its spool, and the server drops the copies it already holds as duplicates. After a

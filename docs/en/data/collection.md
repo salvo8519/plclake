@@ -70,6 +70,7 @@ recorded in the quarantine with a reason and a SHA-256 hash that identifies the 
 | `timestamp_in_future` | The timestamp is more than 5 minutes ahead of the server clock |
 | `timestamp_too_old` | The timestamp is older than `INGEST_MAX_EVENT_AGE_DAYS` (30 days by default) |
 | `timestamp_without_offset` | The timestamp has no UTC offset (`Z` or `+01:00`): its time zone is unknown |
+| `duplicate_gateway` | Another edge gateway is delivering the same machine at the same time: this reading is its second copy |
 | `oversized_machine_id`, `oversized_line_id`, `oversized_site_id` | Identifier longer than 64 characters |
 | `oversized_event_id` | Event id longer than 128 characters |
 | `oversized_error_code` | Error code longer than 64 characters |
