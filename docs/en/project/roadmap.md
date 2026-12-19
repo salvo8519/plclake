@@ -8,7 +8,7 @@ current behaviour is described in the rest of the documentation and its history 
 
 | Issue | Outcome | Why it matters |
 | --- | --- | --- |
-| [#4](https://github.com/salvo8519/plclake/issues/4) | Multi-replica Helm rollout on top of shared PostgreSQL stores | Shared PostgreSQL stores for sessions (`auth_sessions`) and rate limits (`rate_limit_buckets`) are implemented behind `SessionStore` and `RateLimitStore` ([ADR 0008](adr/0008-core-extension-seams-shared-stores-and-hot-cold-api.md)), with in-memory fallback when PostgreSQL is not configured. Removing the single-replica guard in the Helm chart remains tracked here for deployments running without a `ReadWriteOnce` local state volume. |
+| [#4](https://github.com/salvo8519/plclake/issues/4) | Several replicas of the server | Sessions (`auth_sessions`) and rate limits (`rate_limit_buckets`) are already shared through PostgreSQL behind `SessionStore` and `RateLimitStore` ([ADR 0008](adr/0008-core-extension-seams-shared-stores-and-hot-cold-api.md)). What still ties the server to one process is the data path: feature windows being computed, duplicate checks and gateway ownership live in memory, and connections and alert rules are read only at start. Two replicas today lose acknowledged readings, so the Helm chart refuses them. Moving that state out of the process would allow failover and upgrades without downtime. |
 
 Sessions and rate limits already use PostgreSQL automatically whenever `DATABASE_URL` is set.
 

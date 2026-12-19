@@ -2,9 +2,9 @@
 # Override with values-staging.yaml or values-prod.yaml per environment.
 # Every key is validated by values.schema.json: unknown keys and typos fail `helm install/upgrade`.
 
-# PLCLake runs as a single replica: login sessions and rate limits live in process memory and
-# the optional state volume is ReadWriteOnce. The chart refuses replicaCount > 1 (or autoscaling)
-# while persistence uses a ReadWriteOnce volume; see the autoscaling note below.
+# PLCLake runs as a single replica: the feature windows being computed, the duplicate checks and
+# the gateway ownership live in the memory of the process. The chart refuses replicaCount > 1
+# and autoscaling; see the autoscaling note below.
 replicaCount: 1
 
 image:
@@ -80,11 +80,12 @@ resources:
     memory: 1Gi
 
 # Horizontal Pod Autoscaler.
-# Not supported today: sessions and rate limits are per-process memory (no shared store exists
-# in the app), and with persistence on a ReadWriteOnce volume a second pod cannot mount the
-# state (Multi-Attach error) — the chart fails the render in that case. Running more than one
-# replica requires persistence.enabled=false (state lives in PostgreSQL, the key in the Secret)
-# AND sticky sessions on the ingress, and still gives per-pod rate limits.
+# Not supported: the chart fails the render when it is enabled or replicaCount > 1. Sessions and
+# rate limits are shared through PostgreSQL, but each process computes the feature windows in
+# its own memory and writes them whole: two replicas that receive the batches of one gateway
+# overwrite each other's windows, and acknowledged readings are lost (20 readings sent in turn
+# to two processes: 12 stored). Connections and alert rules are also read only at start.
+# Tracked in https://github.com/salvo8519/plclake/issues/4.
 autoscaling:
   enabled: false
   minReplicas: 1

@@ -34,3 +34,13 @@ one replica and refuses to render more replicas, or autoscaling, while persisten
 - **Sessions in PostgreSQL.** Possible implementation of the same interface; deferred with it.
 - **Stateless signed tokens.** Rejected: they cannot be revoked at once when a user is
   disabled or demoted.
+
+## Update, 2026-12-19
+
+Sessions and rate limits moved to PostgreSQL behind `SessionStore` and `RateLimitStore`
+([ADR 0008](0008-core-extension-seams-shared-stores-and-hot-cold-api.md)); a restart no longer
+signs users out. The decision of one replica stands, for a reason verified on the code of
+1.3.1: the feature windows being computed, the duplicate checks and the gateway ownership live
+in the memory of the process, and connections and alert rules are read only at start. In a
+test, 20 readings sent in turn to two processes on one database left 12 stored. The chart
+refuses several replicas in every configuration, also without the state volume.

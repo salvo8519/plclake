@@ -44,9 +44,9 @@ and serves clean time-windowed data to a live console, alerts, SQL, OpenAPI 3.1,
 
 </div>
 
-> **Status & Scope:** Production-ready for a single plant on a single server (single replica; sessions
-> and rate limits are already shared through PostgreSQL, and the multi-replica rollout is the open
-> item on the [roadmap](https://salvo8519.github.io/plclake/project/roadmap/)). PLCLake is strictly read-only:
+> **Status & Scope:** Production-ready for a single plant on a single server (single replica: sessions
+> and rate limits are shared through PostgreSQL, but the windows being computed live in the memory
+> of one process; several replicas are the open item on the [roadmap](https://salvo8519.github.io/plclake/project/roadmap/)). PLCLake is strictly read-only:
 > it never commands a machine and is not a safety system ([disclaimer](DISCLAIMER.md)). Full release
 > history in [CHANGELOG.md](CHANGELOG.md).
 

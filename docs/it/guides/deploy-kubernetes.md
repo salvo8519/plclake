@@ -1,6 +1,6 @@
 ---
 source: guides/deploy-kubernetes.md
-source_hash: 5c4aea36b2ef
+source_hash: c2cb251b066f
 ---
 # Installazione su Kubernetes
 
@@ -133,13 +133,17 @@ dei webhook a `networkPolicy.egress.rules`.
 
 ## Una sola replica
 
-La piattaforma gira con una sola replica. Sessioni di accesso e limiti di frequenza stanno
-nella memoria del processo, e il volume di stato è ReadWriteOnce. Il chart rifiuta di generare
-i manifest quando `replicaCount` è maggiore di 1, o l'autoscaling è attivo, mentre la
-persistenza usa un volume ReadWriteOnce.
+La piattaforma gira con una sola replica. Le finestre di feature in corso di calcolo, i
+controlli sui doppioni e l'assegnazione dei gateway stanno nella memoria del processo: due
+repliche che ricevono i lotti dello stesso gateway si sovrascrivono le finestre a vicenda, e
+letture già confermate vanno perse. Per questo il chart rifiuta di generare i manifest quando
+`replicaCount` è maggiore di 1 o l'autoscaling è attivo. Sessioni e limiti di frequenza sono
+condivisi tramite PostgreSQL. Il supporto a più repliche è seguito
+nell'[issue #4](https://github.com/salvo8519/plclake/issues/4).
 
 Con la persistenza attiva il Deployment usa la strategia `Recreate`, quindi ogni aggiornamento
-comporta un breve fermo: il vecchio pod rilascia il volume prima che parta il nuovo.
+comporta un breve fermo: il vecchio pod rilascia il volume prima che parta il nuovo. Nel
+frattempo gli edge gateway tengono le letture nello spool e le consegnano dopo.
 
 ## Probe
 

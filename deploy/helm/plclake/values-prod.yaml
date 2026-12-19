@@ -50,9 +50,9 @@ resources:
     cpu: 2000m
     memory: 2Gi
 
-# Keep disabled. PLCLake has no shared session/rate-limit store today (both are per-process
-# memory), and with persistence on a ReadWriteOnce volume the chart refuses autoscaling or
-# replicaCount > 1 at render time. See the autoscaling note in values.yaml before changing this.
+# Keep disabled. Each process computes the feature windows in its own memory: with two replicas
+# acknowledged readings are lost. The chart refuses autoscaling and replicaCount > 1 at render
+# time. See the autoscaling note in values.yaml.
 autoscaling:
   enabled: false
   minReplicas: 2

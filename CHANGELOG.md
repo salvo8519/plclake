@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file following [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- **Helm: the chart refuses several replicas in every configuration.** It refused `replicaCount > 1` and autoscaling only with the ReadWriteOnce state volume, and its notes said several replicas were possible without it. They are not: each process computes the feature windows in its own memory and writes them whole, so two replicas that receive the batches of one gateway overwrite each other's windows and acknowledged readings are lost (in a test, 20 readings sent in turn to two processes left 12 stored). The notes of the chart, the Kubernetes guide, the roadmap and ADR 0007 also said that sessions and rate limits live in process memory: they have been shared through PostgreSQL since 1.3.0.
+
 ## [1.3.1] - 2026-12-19
 
 Reliability release prepared with fault-injection and long-running tests on a bench (protocol servers, a real edge gateway, PostgreSQL): every fix below comes from a fault that was caused on purpose. A new installation needs no special step. An existing installation reads the upgrade notes first.

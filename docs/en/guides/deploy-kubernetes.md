@@ -128,13 +128,16 @@ always allowed; add the database, the mail relay and the webhook targets to
 
 ## One replica
 
-The platform runs as one replica. Login sessions and rate limits live in the memory of the
-process, and the state volume is ReadWriteOnce. The chart fails the render when
-`replicaCount` is greater than 1, or autoscaling is enabled, while persistence uses a
-ReadWriteOnce volume.
+The platform runs as one replica. The feature windows being computed, the duplicate checks and
+the gateway ownership live in the memory of the process: two replicas that receive the batches
+of one gateway overwrite each other's windows, and readings already acknowledged are lost.
+The chart therefore fails the render when `replicaCount` is greater than 1 or autoscaling is
+enabled. Sessions and rate limits are shared through PostgreSQL. Support for several replicas
+is tracked in [issue #4](https://github.com/salvo8519/plclake/issues/4).
 
 With persistence enabled the Deployment uses the `Recreate` strategy, so every upgrade has a
-short downtime: the old pod releases the volume before the new one starts.
+short downtime: the old pod releases the volume before the new one starts. Meanwhile the edge
+gateways keep the readings in their spool and deliver them afterwards.
 
 ## Probes
 
