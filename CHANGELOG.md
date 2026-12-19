@@ -4,6 +4,20 @@ All notable changes to this project are documented in this file following [Keep 
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-19
+
+Reliability release prepared with fault-injection and long-running tests on a bench (protocol servers, a real edge gateway, PostgreSQL): every fix below comes from a fault that was caused on purpose. A new installation needs no special step. An existing installation reads the upgrade notes first.
+
+### Upgrade notes
+
+- **Back up first.** The schema changes at the first start (new table `ingest_batches`, column `time_zone` in the daily and monthly views, SQL function `plclake_plant_time_zone()`): going back to 1.3.0 needs the backup taken before the upgrade.
+- **Set `PLANT_TIMEZONE`** (for example `Europe/Rome`) in `.env` before the first reports. The default is `UTC`: nothing changes until it is set. Once set, the console shows plant time and the `dt` of `vw_ba_controllo_gestione_daily` and `vw_ba_plant_cost_kpi` is the plant day; Power BI and Grafana reports built on those views show days cut at plant midnight from then on, also for past data.
+- **Upgrade the edge gateways too.** The new gateway sends its id and a batch id; the protection against a second gateway and against a batch counted twice works only with it. An older gateway keeps working as before.
+- **Direct API clients must send the UTC offset.** A reading whose timestamp has no `Z` or offset is now quarantined (`timestamp_without_offset`), and a reading older than 30 days too (`timestamp_too_old`; `INGEST_MAX_EVENT_AGE_DAYS=0` for historical imports). The edge gateway always sent UTC.
+- **Machine ids must be unique.** Saving a connection whose machine id is used by another one is refused. Stored connections are not changed: if two share an id, give one a new id.
+- **A new alert rule appears once**: "No data for more than 10 minutes" (warning, e-mail and webhook). Adjust or delete it in **Notifications & Alerts**; a deleted rule is not added again.
+- New connection status `stale` and new fields in the API (`lastDataAt`, `gatewayConflict`, `plantTimeZone`, `time_zone`, `duplicateGateway`): clients that validate answers strictly need to accept them.
+
 ### Added
 
 - **Plant time zone (`PLANT_TIMEZONE`).** Data stay stored in UTC; an IANA name such as `Europe/Rome` (default `UTC`, so nothing changes until it is set) now decides how times are shown and days are cut for people:
@@ -35,6 +49,7 @@ All notable changes to this project are documented in this file following [Keep 
 
 ### Documentation
 
+- **Go-live checklist**: what to check before a plant relies on PLCLake (configuration of day zero, alerts that reach a person, the long run on the plant server with the values to record, faults to cause on purpose, backup restored on another host, pilot line compared with a trusted source), and what the project bench covered and did not cover. English and Italian.
 - **First test on a real PLC**: a 30-minute checklist for the first time PLCLake reads a real device (configure, compare with the HMI, interrupt the network and the device, export), with what to keep as evidence. English and Italian.
 
 ## [1.3.0] - 2026-12-16

@@ -60,17 +60,17 @@ curl -fsS http://localhost/api/v1/version
 On a connected workstation (pull **every** image the stack uses, including the optional observability ones):
 
 ```bash
-IMAGES="ghcr.io/salvo8519/plclake:1.3.0 postgres:18-alpine edoburu/pgbouncer:v1.26.1-p0 caddy:2.11.9-alpine prom/prometheus:v3.13.7 grafana/grafana:12.4.17"
+IMAGES="ghcr.io/salvo8519/plclake:1.3.1 postgres:18-alpine edoburu/pgbouncer:v1.26.1-p0 caddy:2.11.9-alpine prom/prometheus:v3.13.7 grafana/grafana:12.4.17"
 for i in $IMAGES; do docker pull "$i"; done
-docker save $IMAGES | gzip > plclake-1.3.0-offline-images.tar.gz
+docker save $IMAGES | gzip > plclake-1.3.1-offline-images.tar.gz
 # Cross-check against the compose files (run inside deploy/onprem with a filled .env):
 #   COMPOSE_FILE=docker-compose.yml:docker-compose.observability.yml docker compose config --images
 ```
 
-Transfer `plclake-1.3.0-offline-images.tar.gz` and the whole `deploy/onprem/` directory to the plant server, then run:
+Transfer `plclake-1.3.1-offline-images.tar.gz` and the whole `deploy/onprem/` directory to the plant server, then run:
 
 ```bash
-gunzip -c plclake-1.3.0-offline-images.tar.gz | docker load
+gunzip -c plclake-1.3.1-offline-images.tar.gz | docker load
 cd onprem            # the copied deploy/onprem directory
 cp .env.onprem.example .env
 # Fill .env as in section 1; set SCALAR_CDN_URL to an internal asset server if offline API docs are needed
@@ -85,7 +85,7 @@ The app runs as one container: an upgrade restarts it (downtime of one restart p
 
 ```bash
 ./backup.sh                                  # section 4.1
-# Update PLCLAKE_IMAGE in .env (e.g. 1.1.0 -> 1.3.0), then:
+# Update PLCLAKE_IMAGE in .env (e.g. 1.3.0 -> 1.3.1), then:
 docker compose pull
 docker compose up -d
 curl -fsS http://localhost/api/v1/version

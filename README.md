@@ -18,7 +18,7 @@ and serves clean time-windowed data to a live console, alerts, SQL, OpenAPI 3.1,
 <p align="center">
   <a href="https://github.com/salvo8519/plclake/actions/workflows/ci.yml"><img src="https://github.com/salvo8519/plclake/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://github.com/salvo8519/plclake/actions/workflows/docs.yml"><img src="https://github.com/salvo8519/plclake/actions/workflows/docs.yml/badge.svg" alt="Docs" /></a>
-  <a href="https://salvo8519.github.io/plclake/project/release-notes/"><img src="docs/_shared/assets/badges/release-en.svg" alt="Release v1.3.0" /></a>
+  <a href="https://salvo8519.github.io/plclake/project/release-notes/"><img src="docs/_shared/assets/badges/release-en.svg" alt="Release v1.3.1" /></a>
   <a href="LICENSE"><img src="docs/_shared/assets/badges/license-en.svg" alt="License Apache-2.0" /></a>
   <br />
   <a href="https://salvo8519.github.io/plclake/getting-started/installation/"><img src="docs/_shared/assets/badges/node.svg" alt="Node.js 26" /></a>

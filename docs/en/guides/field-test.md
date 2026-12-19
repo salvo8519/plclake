@@ -89,3 +89,5 @@ Keep these in one folder, without passwords or keys:
 
 A failed step is a result too: it goes into an issue with this material, so that the fix comes
 with a test.
+
+When the test passes, continue with the [Go-live checklist](go-live.md).
