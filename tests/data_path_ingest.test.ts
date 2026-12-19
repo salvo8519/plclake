@@ -52,6 +52,9 @@ class FakeDb {
   async pruneQuarantine() {
     return 0;
   }
+  async pruneIngestBatches() {
+    return 0;
+  }
 }
 
 function asDb(fake: FakeDb): DatabaseStore {

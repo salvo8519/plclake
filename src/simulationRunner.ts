@@ -11,7 +11,7 @@ import { BoundedRecentSet } from './utils/boundedRecentSet.ts';
 import { QUARANTINE_MEMORY_MAX_RECORDS, QUARANTINE_PAYLOAD_MAX_CHARS } from './config/quarantine.ts';
 import { atomicWriteJson } from './utils/persistence.ts';
 import type { AlertEngine } from './alertEngine.ts';
-import type { DatabaseStore, StoredQuarantineRecord } from './db.ts';
+import type { DatabaseStore, IngestBatchRecord, StoredQuarantineRecord } from './db.ts';
 import {
   createMachineProfiles,
   floorToWindowIso,
@@ -168,6 +168,8 @@ interface InternalRun {
   quarantineRecords: QuarantineRecord[];
   /** Ingest run: quarantine records waiting to be written to PostgreSQL. */
   pendingQuarantine: StoredQuarantineRecord[];
+  /** Batches received since the last write to PostgreSQL, stored together with their rows. */
+  pendingBatches: IngestBatchRecord[];
   recentLogs: LiveLogFeedEntry[];
   segments: LogSegmentInfo[];
   currentSegLines: number;
@@ -195,6 +197,8 @@ const TICK_MS = 400;
 const MAX_RECENT_LOGS = 180;
 /** Feature rows included in a live snapshot (UI only: every window is written to PostgreSQL). */
 const MAX_FEATURE_DISPLAY = 360;
+/** Batch ids kept in memory while PostgreSQL rejects writes. */
+const MAX_PENDING_BATCHES = 2_000;
 /** The snapshot file is written at most this often (and at flush and shutdown). */
 const SNAPSHOT_FILE_MIN_INTERVAL_MS = 5_000;
 const MAX_EVENTS_PER_TICK = 4000;
@@ -683,6 +687,15 @@ export class SimulationRunManager {
     return true;
   }
 
+  /**
+   * True when PostgreSQL already holds a batch with this id: the gateway is sending it again
+   * because the acknowledgement was lost (the server stopped, or the answer timed out). The
+   * duplicate check on event ids lives in memory and is empty after a restart; this one is not.
+   */
+  async isIngestBatchStored(batchId: string): Promise<boolean> {
+    return (await this.dbStore?.hasIngestBatch(batchId)) ?? false;
+  }
+
   /** Waits for the pending PostgreSQL writes (feature rows and quarantine records). */
   async flush(): Promise<void> {
     await this.persistChain;
@@ -772,6 +785,7 @@ export class SimulationRunManager {
     if (!db?.isPostgresActive()) {
       run.pendingEvicted = [];
       run.pendingQuarantine = [];
+      run.pendingBatches = [];
       return;
     }
 
@@ -786,9 +800,11 @@ export class SimulationRunManager {
     }
     const quarantine = run.pendingQuarantine;
     run.pendingQuarantine = [];
+    const batches = run.pendingBatches;
+    run.pendingBatches = [];
 
     try {
-      if (items.length > 0) {
+      if (items.length > 0 || batches.length > 0) {
         if (run.kind === 'ingest') {
           const lookup = items.filter((i) => i.bucket.base === undefined);
           if (lookup.length > 0) {
@@ -800,7 +816,7 @@ export class SimulationRunManager {
           }
         }
         const rows = items.map((i) => (i.bucket.base ? mergeFeatureRows(i.bucket.base, i.row) : i.row));
-        await db.upsertFeatureRows(rows, { simulated: run.kind === 'simulation' });
+        await db.upsertFeatureRows(rows, { simulated: run.kind === 'simulation', batches });
       }
     } catch (err) {
       // Written again on the next attempt.
@@ -814,6 +830,7 @@ export class SimulationRunManager {
       }
       this.trimPendingEvicted(run);
       run.pendingQuarantine = [...quarantine, ...run.pendingQuarantine].slice(-MAX_PENDING_QUARANTINE);
+      run.pendingBatches = [...batches, ...run.pendingBatches].slice(-MAX_PENDING_BATCHES);
       throw err;
     }
 
@@ -828,6 +845,7 @@ export class SimulationRunManager {
     if (run.kind === 'ingest' && Date.now() - this.lastQuarantinePruneMs >= QUARANTINE_PRUNE_INTERVAL_MS) {
       this.lastQuarantinePruneMs = Date.now();
       await db.pruneQuarantine();
+      await db.pruneIngestBatches();
     }
   }
 
@@ -892,6 +910,7 @@ export class SimulationRunManager {
       seenEventKeys: new BoundedRecentSet(MAX_DEDUP_KEYS),
       quarantineRecords: [],
       pendingQuarantine: [],
+      pendingBatches: [],
       recentLogs: [],
       segments: [],
       currentSegLines: 0,
@@ -1006,8 +1025,11 @@ export class SimulationRunManager {
   ingestExternalBatch(
     rawEvents: unknown[],
     runDefaults?: Partial<LiveRunConfig>,
-    /** Id of the edge gateway that sent the batch (X-PLCLake-Gateway-Id), when it sent one. */
-    source: { gatewayId?: string } = {}
+    /**
+     * Id of the edge gateway that sent the batch (X-PLCLake-Gateway-Id) and id it gave to the
+     * batch (X-PLCLake-Batch-Id), when it sent them.
+     */
+    source: { gatewayId?: string; batchId?: string } = {}
   ): {
     runId: string;
     accepted: number;
@@ -1216,6 +1238,15 @@ export class SimulationRunManager {
       this.maybeRotateSegment(run, event.timestamp);
       accepted += 1;
       acceptedByMachine.set(event.machine_id, (acceptedByMachine.get(event.machine_id) ?? 0) + 1);
+    }
+
+    // Stored with the rows of this batch, so that a resend after a restart is recognised.
+    if (source.batchId && !run.pendingBatches.some((b) => b.batchId === source.batchId)) {
+      run.pendingBatches.push({
+        batchId: source.batchId,
+        gatewayId: source.gatewayId ?? null,
+        eventCount: rawEvents.length,
+      });
     }
 
     const snap = this.buildSnapshot(run);

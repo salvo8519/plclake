@@ -559,6 +559,17 @@ class SpoolStore:
                 );
                 """
             )
+            # At most one row: the batch being sent (see claim_batch).
+            con.execute(
+                """
+                CREATE TABLE IF NOT EXISTS inflight_batch (
+                    slot INTEGER PRIMARY KEY CHECK (slot = 1),
+                    batch_id TEXT NOT NULL,
+                    first_seq INTEGER NOT NULL,
+                    last_seq INTEGER NOT NULL
+                );
+                """
+            )
             con.commit()
 
     def count(self) -> int:
@@ -638,6 +649,48 @@ class SpoolStore:
                 max_bytes=self.max_bytes,
             )
 
+    def claim_batch(
+        self, batch_size: int = 200
+    ) -> tuple[str | None, list[tuple[int, dict[str, Any]]]]:
+        """The next batch to send and its id; the same batch and id until it is acknowledged.
+
+        A batch whose acknowledgement is lost (the server stopped after storing it, or the answer
+        timed out) is sent again. The server recognises it by its id, so the id and the readings
+        of the batch must not change between attempts, also across a restart of the gateway:
+        the id and the range of the batch are kept in the spool (table ``inflight_batch``) until
+        the batch is acknowledged, parked or released.
+        """
+        with self._connect() as con:
+            marker = con.execute(
+                "SELECT batch_id, first_seq, last_seq FROM inflight_batch WHERE slot = 1;"
+            ).fetchone()
+            if marker:
+                rows = con.execute(
+                    "SELECT seq, payload_json FROM spooled_events WHERE seq BETWEEN ? AND ? ORDER BY seq ASC;",
+                    (marker[1], marker[2]),
+                ).fetchall()
+                if rows:
+                    return str(marker[0]), [(int(s), json.loads(p)) for s, p in rows]
+                # Every reading of the batch was evicted by the spool cap: nothing to resend.
+                con.execute("DELETE FROM inflight_batch;")
+            rows = con.execute(
+                "SELECT seq, payload_json FROM spooled_events ORDER BY seq ASC LIMIT ?;",
+                (batch_size,),
+            ).fetchall()
+            if not rows:
+                return None, []
+            batch_id = uuid.uuid4().hex
+            con.execute(
+                "INSERT OR REPLACE INTO inflight_batch (slot, batch_id, first_seq, last_seq) VALUES (1, ?, ?, ?);",
+                (batch_id, int(rows[0][0]), int(rows[-1][0])),
+            )
+        return batch_id, [(int(s), json.loads(p)) for s, p in rows]
+
+    def release_batch(self) -> None:
+        """Forgets the batch in flight: the server refused it as a whole, so it is split."""
+        with self._connect() as con:
+            con.execute("DELETE FROM inflight_batch;")
+
     def peek_batch(self, batch_size: int = 200) -> list[tuple[int, dict[str, Any]]]:
         with self._connect() as con:
             rows = con.execute(
@@ -658,6 +711,7 @@ class SpoolStore:
         with self._connect() as con:
             con.execute(move_sql, [reason[:500], now_iso, *seqs])
             moved = con.execute(delete_sql, seqs).rowcount
+            con.execute("DELETE FROM inflight_batch;")
             con.commit()
         return int(moved)
 
@@ -672,6 +726,8 @@ class SpoolStore:
         placeholders = ",".join("?" for _ in seqs)
         with self._connect() as con:
             con.execute(f"DELETE FROM spooled_events WHERE seq IN ({placeholders});", seqs)  # noqa: S608
+            # Same transaction: the batch is acknowledged, the next one gets a new id.
+            con.execute("DELETE FROM inflight_batch;")
             con.commit()
 
 
@@ -694,7 +750,9 @@ class HttpBatchSink:
         # Gateway clock minus server clock, from the Date header of the last answer (seconds).
         self.clock_offset_sec: float | None = None
 
-    def push_batch(self, events: list[dict[str, Any]]) -> dict[str, Any]:
+    def push_batch(
+        self, events: list[dict[str, Any]], batch_id: str | None = None
+    ) -> dict[str, Any]:
         # allow_nan=False: NaN/Infinity are not JSON and would get the whole batch rejected.
         body = json.dumps({"events": events}, allow_nan=False).encode("utf-8")
         headers = {"Content-Type": "application/json"}
@@ -702,6 +760,9 @@ class HttpBatchSink:
             headers["Authorization"] = f"Bearer {self.token}"
         if self.gateway_id:
             headers[GATEWAY_ID_HEADER] = self.gateway_id
+        if batch_id:
+            # The same id on every attempt: the server recognises a batch it already stored.
+            headers[BATCH_ID_HEADER] = batch_id
 
         if not self.ingest_url.startswith(("http://", "https://")):
             raise ValueError(f"Unsupported ingest URL scheme: {self.ingest_url}")
@@ -715,6 +776,7 @@ class HttpBatchSink:
 CLOCK_OFFSET_WARN_SEC = 120.0
 
 GATEWAY_ID_HEADER = "X-PLCLake-Gateway-Id"
+BATCH_ID_HEADER = "X-PLCLake-Batch-Id"
 _GATEWAY_ID_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:-")
 
 
@@ -1152,7 +1214,7 @@ class EdgeCollector:
         batch_size = size_cap  # lowered temporarily to bisect a rejected batch
         deadline = time.monotonic() + self.max_flush_sec
         while pushes == 0 or time.monotonic() < deadline:
-            batch = self.spool.peek_batch(batch_size)
+            batch_id, batch = self.spool.claim_batch(batch_size)
             if not batch:
                 break
             # Rows spooled by older versions may hold NaN/Infinity: park them individually.
@@ -1170,7 +1232,10 @@ class EdgeCollector:
             events = [ev for _, ev in batch]
             pushes += 1
             try:
-                result = self.sink.push_batch(events)
+                if isinstance(self.sink, HttpBatchSink):
+                    result = self.sink.push_batch(events, batch_id=batch_id)
+                else:
+                    result = self.sink.push_batch(events)
                 self.spool.ack_seqs(seqs)
                 flushed += len(events)
                 batch_size = min(size_cap, batch_size * 2)
@@ -1181,11 +1246,13 @@ class EdgeCollector:
                 if exc.code == 413 and len(batch) > 1:
                     # Payload too large: retry the same events in smaller batches.
                     size_cap = batch_size = max(1, len(batch) // 2)
+                    self.spool.release_batch()
                     continue
                 if exc.code in PERMANENT_REJECTION_STATUSES and len(batch) > 1:
                     # One bad event fails the whole batch: bisect until it is isolated, so only
                     # that event is parked and the valid ones are delivered.
                     batch_size = max(1, len(batch) // 2)
+                    self.spool.release_batch()
                     continue
                 if exc.code in PERMANENT_REJECTION_STATUSES:
                     # The server will never accept this event: park it in the dead-letter
