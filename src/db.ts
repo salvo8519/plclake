@@ -108,7 +108,22 @@ export type FeatureRowKey = Pick<MlFeatureRow, 'dt' | 'machine_id' | 'window_sta
 export interface FeatureUpsertOptions {
   /** Rows produced by a simulation run: marked is_simulated and never written over real rows. */
   simulated?: boolean;
+  /**
+   * Ingest batches whose readings are in these rows. Their ids are stored by the same SQL
+   * statement as the rows: either both are stored or neither.
+   */
+  batches?: IngestBatchRecord[];
 }
+
+/** A batch delivered by an edge gateway (X-PLCLake-Batch-Id). */
+export interface IngestBatchRecord {
+  batchId: string;
+  gatewayId: string | null;
+  eventCount: number;
+}
+
+/** Delivered batch ids are kept this long: a gateway resends a batch soon after it reconnects. */
+export const INGEST_BATCH_RETENTION_DAYS = 7;
 
 /** A quarantine record as stored in PostgreSQL. */
 export interface StoredQuarantineRecord extends QuarantineRecord {
@@ -364,6 +379,15 @@ CREATE TABLE IF NOT EXISTS ingest_quarantine (
 );
 
 CREATE INDEX IF NOT EXISTS idx_ingest_quarantine_ts ON ingest_quarantine (quarantined_at DESC);
+
+CREATE TABLE IF NOT EXISTS ingest_batches (
+  batch_id TEXT PRIMARY KEY, -- Id the edge gateway gave to the batch (X-PLCLake-Batch-Id).
+  gateway_id TEXT, -- Id of the gateway that sent it, when it sent one.
+  event_count INTEGER NOT NULL, -- Readings in the batch.
+  received_at TIMESTAMPTZ NOT NULL DEFAULT NOW() -- Time the batch was stored with its readings.
+);
+
+CREATE INDEX IF NOT EXISTS idx_ingest_batches_received_at ON ingest_batches (received_at);
 
 -- vw_ba_controllo_gestione_daily: one row per machine and plant day (dt), built from the real (not simulated) rows of ml_machine_features.
 -- Columns: dt (day in the plant time zone PLANT_TIMEZONE, UTC by default, text; the dt of ml_machine_features stays the UTC day); domain, line_id, machine_id, machine_type (keys);
@@ -737,14 +761,13 @@ export class DatabaseStore {
    * The legacy string argument is a dataset version used for rows that have none.
    */
   async upsertFeatureRows(rows: MlFeatureRow[], options: FeatureUpsertOptions | string = {}): Promise<number> {
-    if (!this.isPostgresActive() || rows.length === 0) return 0;
+    const batches = typeof options === 'object' ? (options.batches ?? []) : [];
+    if (!this.isPostgresActive() || (rows.length === 0 && batches.length === 0)) return 0;
     const simulated = typeof options === 'object' && options.simulated === true;
     const fallbackVersion = typeof options === 'string' ? options : 'v1.0.0';
 
     // Columnar UNNEST keeps a fixed parameter count (43 arrays) regardless of batch size so
     // PostgreSQL can reuse one plan and ingest 500-row batches in a single round-trip.
-    const batchSize = 500;
-    let totalWritten = 0;
     const width = FEATURE_COLUMNS.length;
     const unnestParams = FEATURE_COLUMN_ARRAY_TYPES.map((pgType, idx) => `$${idx + 1}::${pgType}`).join(', ');
     const updates = FEATURE_COLUMNS.filter((c) => !FEATURE_KEY_COLUMNS.has(c))
@@ -759,28 +782,66 @@ export class DatabaseStore {
         updated_at = NOW()
       WHERE NOT (EXCLUDED.is_simulated AND NOT ml_machine_features.is_simulated)
     `;
-
-    for (let offset = 0; offset < rows.length; offset += batchSize) {
+    const toColumns = (slice: MlFeatureRow[]): { columns: unknown[][]; count: number } => {
       // Deduplicate intra-batch primary keys (last write wins) to prevent PostgreSQL 21000 errors.
       const dedupedByKey = new Map<string, MlFeatureRow>();
-      for (const row of rows.slice(offset, offset + batchSize)) {
+      for (const row of slice) {
         const dt = row.dt || row.window_start.slice(0, 10);
         dedupedByKey.set(`${dt}::${row.machine_id}::${row.window_start}::${row.window_minutes}`, row);
       }
-      const chunk = Array.from(dedupedByKey.values());
       const columns: unknown[][] = Array.from({ length: width }, () => []);
-      for (const row of chunk) {
+      for (const row of dedupedByKey.values()) {
         const tuple = featureRowValues(row, simulated, fallbackVersion);
         for (let c = 0; c < width; c += 1) {
           columns[c].push(tuple[c]);
         }
       }
+      return { columns, count: dedupedByKey.size };
+    };
 
+    if (batches.length > 0) {
+      // One statement for the batch ids and every row: a single statement is atomic, so a stop
+      // of the server cannot leave the readings stored without their batch id (the resend would
+      // be counted twice) or the id without the readings (the resend would be dropped).
+      const { columns, count } = toColumns(rows);
+      const res = await this.pool!.query(
+        `WITH recorded AS (
+           INSERT INTO ingest_batches (batch_id, gateway_id, event_count)
+           SELECT * FROM unnest($${width + 1}::TEXT[], $${width + 2}::TEXT[], $${width + 3}::INTEGER[])
+           ON CONFLICT (batch_id) DO NOTHING
+         )
+         ${sql}`,
+        [...columns, batches.map((b) => b.batchId), batches.map((b) => b.gatewayId), batches.map((b) => b.eventCount)]
+      );
+      return typeof res?.rowCount === 'number' ? res.rowCount : count;
+    }
+
+    const batchSize = 500;
+    let totalWritten = 0;
+    for (let offset = 0; offset < rows.length; offset += batchSize) {
+      const { columns, count } = toColumns(rows.slice(offset, offset + batchSize));
       const res = await this.pool!.query(sql, columns);
-      totalWritten += typeof res?.rowCount === 'number' ? res.rowCount : chunk.length;
+      totalWritten += typeof res?.rowCount === 'number' ? res.rowCount : count;
     }
 
     return totalWritten;
+  }
+
+  /** True when a batch with this id was already stored with its readings. */
+  async hasIngestBatch(batchId: string): Promise<boolean> {
+    if (!this.isPostgresActive()) return false;
+    const res = await this.pool!.query('SELECT 1 FROM ingest_batches WHERE batch_id = $1', [batchId]);
+    return (res?.rowCount ?? 0) > 0;
+  }
+
+  /** Removes the batch ids older than INGEST_BATCH_RETENTION_DAYS. */
+  async pruneIngestBatches(): Promise<number> {
+    if (!this.isPostgresActive()) return 0;
+    const res = await this.pool!.query(
+      'DELETE FROM ingest_batches WHERE received_at < NOW() - make_interval(days => $1)',
+      [INGEST_BATCH_RETENTION_DAYS]
+    );
+    return res?.rowCount ?? 0;
   }
 
   /**

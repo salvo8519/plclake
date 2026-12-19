@@ -641,3 +641,47 @@ def test_f23_spool_operations_do_not_leave_connections_open(tmp_path: Any) -> No
         assert spool_fds() == 0
     finally:
         gc.enable()
+
+
+# ---------------------------------------------------------------- F24 stable batch id
+
+
+def test_f24_a_batch_keeps_its_id_and_readings_until_it_is_acknowledged(tmp_path: Any) -> None:
+    """A resend carries the same id and the same readings, also after a gateway restart.
+
+    Found in the 1.3.1 long-running test: after a hard stop of the server, a batch that was
+    stored but not acknowledged was sent again and counted twice. The server now recognises the
+    batch by its id, which therefore must not change between attempts.
+    """
+    from edge_gateway.collector import SpoolStore
+
+    def ev(n: int) -> dict[str, Any]:
+        return {"event_id": f"e{n}", "machine_id": "M-01"}
+
+    db = tmp_path / "s.db"
+    spool = SpoolStore(db, max_mb=64)
+    spool.enqueue([ev(1), ev(2)])
+    first_id, first = spool.claim_batch(200)
+    assert first_id is not None and [e["event_id"] for _, e in first] == ["e1", "e2"]
+
+    # The push fails; meanwhile new readings arrive and the gateway restarts.
+    spool.enqueue([ev(3), ev(4)])
+    restarted = SpoolStore(db, max_mb=64)
+    again_id, again = restarted.claim_batch(200)
+    assert again_id == first_id
+    assert [e["event_id"] for _, e in again] == ["e1", "e2"]
+
+    # Acknowledged: the next batch holds the new readings and has a new id.
+    restarted.ack_seqs([seq for seq, _ in again])
+    next_id, nxt = restarted.claim_batch(200)
+    assert next_id not in (None, first_id)
+    assert [e["event_id"] for _, e in nxt] == ["e3", "e4"]
+
+    # Refused as a whole (HTTP 413 or 400): released, then split into smaller batches.
+    restarted.release_batch()
+    half_id, half = restarted.claim_batch(1)
+    assert half_id not in (None, next_id) and [e["event_id"] for _, e in half] == ["e3"]
+    # Parked in the dead letters: the following batch is a new one.
+    restarted.dead_letter([seq for seq, _ in half], "HTTP 400")
+    last_id, last = restarted.claim_batch(200)
+    assert last_id != half_id and [e["event_id"] for _, e in last] == ["e4"]

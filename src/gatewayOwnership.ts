@@ -18,6 +18,12 @@
 /** Header that carries the id of the edge gateway. */
 export const GATEWAY_ID_HEADER = 'x-plclake-gateway-id';
 
+/**
+ * Header that carries the id the gateway gave to the batch. A resend carries the same id, so the
+ * server recognises a batch it already stored (same format as the gateway id).
+ */
+export const BATCH_ID_HEADER = 'x-plclake-batch-id';
+
 const GATEWAY_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.:-]{7,63}$/;
 
 /** A gateway id is 8 to 64 characters: letters, digits, `_`, `.`, `:` and `-`. */

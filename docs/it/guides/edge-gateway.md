@@ -1,6 +1,6 @@
 ---
 source: guides/edge-gateway.md
-source_hash: 03eccb8accb3
+source_hash: fdf1105c47cd
 ---
 # Edge gateway
 
@@ -291,6 +291,7 @@ corrente.
 | Spool pieno | Le righe vengono eliminate a partire dalle più vecchie, prima le letture rifiutate (dead letter) e poi quelle in coda, e solo quante ne servono per le nuove letture. Ogni eliminazione viene registrata e contata in `spool_evicted_total` |
 | Piattaforma irraggiungibile, o HTTP 401, 403, 408, 429, 5xx | Le letture restano nello spool. La lettura dei dispositivi continua; l'invio viene ritentato con un'attesa crescente da 2 a 60 secondi con una componente casuale, più lunga se la piattaforma invia `Retry-After` |
 | HTTP 413 | Il lotto viene diviso a metà finché non entra |
+| Conferma persa (la piattaforma si è fermata dopo aver salvato il lotto, o la risposta è scaduta) | Il gateway rimanda lo stesso lotto con lo stesso identificativo (`X-PLCLake-Batch-Id`), anche dopo un proprio riavvio: il lotto in consegna è registrato nello spool. Con PostgreSQL la piattaforma salva l'identificativo insieme alle letture e conta una sola volta un lotto che ha già, anche dopo un riavvio; gli identificativi si conservano 7 giorni |
 | HTTP 400 o 422 | Il lotto viene diviso finché la lettura rifiutata resta isolata; quella lettura passa nella tabella `dead_letter_events` e le altre vengono consegnate |
 | Recupero dopo un'interruzione | Ogni ciclo svuota lo spool per al massimo `EDGE_MAX_FLUSH_SEC` secondi (predefinito 2), poi torna a leggere i dispositivi. A ogni ciclo parte almeno un lotto |
 

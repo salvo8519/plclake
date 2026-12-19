@@ -136,6 +136,10 @@ The edge gateway is built for an unreliable link between the plant and the serve
   While PostgreSQL is stopped, restarting or rejecting writes (disk full), ingest answers 503
   with `Retry-After: 10` and the readings stay in the spool; they are sent when the database is
   back. A restart of the server during the outage loses nothing.
+- **Lost acknowledgement.** Each batch has an id, stored in PostgreSQL by the same statement as
+  its readings. If the server stops after storing a batch and before answering, the gateway
+  sends it again and the server recognises it: the readings are counted once. Without
+  PostgreSQL the check on event ids lives in memory and does not survive a restart.
 - **Size limit.** The spool is capped at `EDGE_SPOOL_MAX_MB` (1024 MB by default; the size can
   also be chosen in Plant Connections). When it is full, the oldest rows are deleted to make
   room for new readings, and the gateway logs how many were evicted

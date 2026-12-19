@@ -1373,6 +1373,14 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
               'Id of the edge gateway that sends the batch (8 to 64 characters). Optional. With it, readings of a second gateway for a machine that another gateway is delivering are quarantined as `duplicate_gateway`; when the first gateway is silent for 20 seconds (or five sample intervals, if longer) the second takes over.',
             example: 'gw-3f6c1d0a9b2e4c7f8a1d5e6b7c8d9e0f',
           }),
+        'x-plclake-batch-id': z
+          .string()
+          .optional()
+          .openapi({
+            description:
+              'Id the edge gateway gives to the batch (8 to 64 characters); a resend carries the same id. Optional. With PostgreSQL, the id is stored with the readings of the batch: a batch already stored is answered `202` with every reading counted as `deduplicated`, also after a restart of the server.',
+            example: '5b1f0c2e7a9d4e31b6c8f0a2d4e6f8a1',
+          }),
       }),
       body: {
         required: true,

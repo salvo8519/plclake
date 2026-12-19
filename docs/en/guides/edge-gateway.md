@@ -278,6 +278,7 @@ is synced to disk, so readings survive a power cut.
 | Spool full | Rows are evicted oldest first, the rejected rows (dead letters) before the queued readings, and only as many as the new readings need. Each eviction is logged and counted in `spool_evicted_total` |
 | Platform unreachable, or HTTP 401, 403, 408, 429, 5xx | Readings stay in the spool. Polling continues; delivery is retried with a back-off from 2 to 60 seconds with jitter, longer if the platform sends `Retry-After` |
 | HTTP 413 | The batch is split in halves until it fits |
+| Acknowledgement lost (the platform stopped after storing the batch, or the answer timed out) | The gateway sends the same batch again with the same id (`X-PLCLake-Batch-Id`), also after its own restart: the batch in flight is recorded in the spool. With PostgreSQL the platform stores the id together with the readings and counts a batch it already holds once, also after a restart; ids are kept 7 days |
 | HTTP 400 or 422 | The batch is split until the rejected reading is isolated; that reading moves to the `dead_letter_events` table and the others are delivered |
 | Catch-up after an outage | Each cycle drains the spool for at most `EDGE_MAX_FLUSH_SEC` seconds (default 2), then returns to polling. At least one batch is sent per cycle |
 

@@ -17,6 +17,8 @@ export interface IngestionBatchResult {
 /** Who sent a batch: the id of the edge gateway, when the client sent one. */
 export interface IngestionSource {
   gatewayId?: string;
+  /** Id the gateway gave to the batch; the same id on a resend. */
+  batchId?: string;
 }
 
 export interface IngestionBackpressureStatus {
@@ -116,6 +118,34 @@ export class EmbeddedIngestionAdapter implements IngestionPort {
         STORAGE_RETRY_AFTER_SEC,
         'storage_unavailable'
       );
+    }
+    // The batch is already stored: the acknowledgement was lost. Answer without touching the
+    // windows, or its readings would be counted twice.
+    let alreadyStored = false;
+    if (source.batchId) {
+      try {
+        alreadyStored = await this.runManager.isIngestBatchStored(source.batchId);
+      } catch {
+        // PostgreSQL does not answer: the gateway keeps the batch and sends it again.
+        throw new IngestionBackpressureError(
+          status.pendingWrites,
+          status.maxPendingWrites,
+          STORAGE_RETRY_AFTER_SEC,
+          'storage_unavailable'
+        );
+      }
+    }
+    if (alreadyStored) {
+      return {
+        runId: this.runManager.getIngestSnapshot()?.runId ?? 'ingest',
+        accepted: 0,
+        deduplicated: rawEvents.length,
+        quarantined: 0,
+        lateDropped: 0,
+        acceptedByMachine: new Map(),
+        duplicateGateway: 0,
+        duplicateGatewayMachines: new Set(),
+      };
     }
     const result = this.runManager.ingestExternalBatch(rawEvents, runDefaults, source);
     // Acknowledge only what PostgreSQL has stored. If this write fails, the readings stay in
