@@ -30,6 +30,7 @@ nav = [
     "guides/api-keys-and-users.md",
     "guides/operations.md",
     "guides/field-test.md",
+    "guides/go-live.md",
     "guides/verify-release.md",
     "guides/troubleshooting.md",
   ] },

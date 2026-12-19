@@ -5,6 +5,37 @@ every change, with upgrade notes, is in the [changelog](https://salvo8519.github
 
 <!-- release notes start -->
 
+## 1.3.1 - 2026-12-19
+
+A reliability release. Before it, the platform was run on a test bench with faults caused on
+purpose: database and server stopped, gateways killed, devices switched off,
+clocks reset, two gateways started by mistake. Every change below closes a case where data could
+be lost, counted twice or shown wrongly.
+
+**No reading lost or counted twice.** The server confirms a batch only after the database has
+stored it, stays up when the database restarts, and recognises a batch that a gateway sends
+again after a crash. In a 15-minute run with five faults, 9,000 readings were sent and 9,000
+were stored.
+
+**Wrong data are stopped at the door, and you see why.** Readings stamped by a clock reset to
+1970, times without a time zone, a second gateway reading the same machines, and two connections
+with the same machine id are refused or kept apart in the quarantine, each with its reason.
+
+**Silence is visible.** A connection that stops delivering shows "No recent data" with the time
+of its last reading, and a new alert rule notifies it. Before, it stayed green.
+
+**Times of the plant.** With `PLANT_TIMEZONE`, the console, the daily reports and the alert
+e-mails use the time of the plant; the stored data stay in UTC. The night shift is no longer
+split across two days in the reports.
+
+**Lighter and steadier over time.** A device that does not answer no longer slows the others;
+the server no longer slows down as data accumulate, nor rewrites a file at every batch; the
+gateway no longer leaves files open.
+
+**A go-live checklist** in the documentation says what to verify on the plant before relying on
+the platform. Read the upgrade notes in the changelog before upgrading: back up first, set the
+time zone, and upgrade the gateways too.
+
 ## 1.3.0 - 2026-12-16
 
 The first published version since 1.1.0. It brings everything described under 1.2.0, which was

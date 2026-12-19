@@ -1,6 +1,6 @@
 ---
 source: guides/field-test.md
-source_hash: 56d661758014
+source_hash: b98153ff2e63
 ---
 # Primo collaudo su un PLC reale
 
@@ -99,3 +99,5 @@ Conservate in una cartella, senza password o chiavi:
 
 Anche un passo non riuscito è un risultato: finisce in una issue con questo materiale, così la
 correzione arriva con il suo test.
+
+Quando il collaudo è superato, prosegui con la [Checklist di go-live](go-live.md).
