@@ -274,6 +274,16 @@ function restoreRuntimeFields(conn: PlcConnection, stored: Partial<PlcConnection
   const instant = (value: unknown): string | null =>
     typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? value : null;
   const storedStatus = stored.status;
+  const samplesIngested =
+    typeof stored.samplesIngested === 'number' && Number.isFinite(stored.samplesIngested) && stored.samplesIngested >= 0
+      ? Math.floor(stored.samplesIngested)
+      : 0;
+  // A store written before lastDataAt existed (1.3.0 and earlier): a connection that delivered
+  // readings has its last contact in lastProbeAt. Without this, a connection whose gateway does
+  // not come back after the upgrade would stay "connected" for good.
+  const lastDataAt =
+    instant(stored.lastDataAt) ??
+    (storedStatus === 'connected' && samplesIngested > 0 ? instant(stored.lastProbeAt) : null);
   return {
     ...conn,
     status: !conn.enabled
@@ -282,16 +292,13 @@ function restoreRuntimeFields(conn: PlcConnection, stored: Partial<PlcConnection
         ? storedStatus
         : 'configured',
     lastProbeAt: instant(stored.lastProbeAt),
-    lastDataAt: instant(stored.lastDataAt),
+    lastDataAt,
     lastLatencyMs:
       typeof stored.lastLatencyMs === 'number' && Number.isFinite(stored.lastLatencyMs) && stored.lastLatencyMs >= 0
         ? stored.lastLatencyMs
         : null,
     lastError: typeof stored.lastError === 'string' ? stored.lastError.slice(0, 500) : null,
-    samplesIngested:
-      typeof stored.samplesIngested === 'number' && Number.isFinite(stored.samplesIngested) && stored.samplesIngested >= 0
-        ? Math.floor(stored.samplesIngested)
-        : 0,
+    samplesIngested,
   };
 }
 
