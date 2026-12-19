@@ -47,9 +47,8 @@ Fail fast on value combinations that render valid YAML but cannot work at runtim
 Included once, from deployment.yaml.
 */}}
 {{- define "plclake.validateValues" -}}
-{{- $p := .Values.persistence }}
-{{- if and $p.enabled (has $p.accessMode (list "ReadWriteOnce" "ReadWriteOncePod")) (or .Values.autoscaling.enabled (gt (int .Values.replicaCount) 1)) }}
-{{- fail (printf "plclake: replicaCount=%v / autoscaling.enabled=%v with persistence.enabled=true on a %s volume: a second pod cannot mount the state volume and sessions/rate limits are per-process. Keep a single replica, or set persistence.enabled=false (state in PostgreSQL, key in the Secret) with sticky sessions on the ingress." .Values.replicaCount .Values.autoscaling.enabled $p.accessMode) }}
+{{- if or .Values.autoscaling.enabled (gt (int .Values.replicaCount) 1) }}
+{{- fail (printf "plclake: replicaCount=%v / autoscaling.enabled=%v: PLCLake runs as one replica. Each process computes the feature windows in its own memory, so two replicas overwrite each other's windows and acknowledged readings are lost. Keep replicaCount=1 and autoscaling.enabled=false (https://github.com/salvo8519/plclake/issues/4)." .Values.replicaCount .Values.autoscaling.enabled) }}
 {{- end }}
 {{- $sm := .Values.metrics.serviceMonitor }}
 {{- if and $sm.enabled (ne (index .Values.env "METRICS_AUTH_REQUIRED" | default "" | toString | trim | lower) "false") }}
