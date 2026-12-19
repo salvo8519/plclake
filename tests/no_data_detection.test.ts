@@ -82,6 +82,29 @@ describe('A restart of the server', () => {
   });
 });
 
+describe('An installation upgraded from 1.3.0', () => {
+  it('takes the last reading of a connected connection from its last contact', async () => {
+    const dir = await tmp();
+    const before = new ConnectionManager(dir);
+    await before.init();
+    const { connection } = await before.upsertConnection(powerMeter);
+    await before.recordIngestedMachineCounts(new Map([['METER-01', 5]]));
+    // The store of 1.3.0 has no lastDataAt.
+    const file = path.join(dir, '.state', 'connections.json');
+    const stored = JSON.parse(await fs.readFile(file, 'utf-8'));
+    const lastContact = stored.connections.find((c: { id: string }) => c.id === connection.id).lastProbeAt as string;
+    for (const c of stored.connections) delete c.lastDataAt;
+    await fs.writeFile(file, JSON.stringify(stored));
+
+    const upgraded = new ConnectionManager(dir);
+    await upgraded.init();
+    const restored = upgraded.getPublicState().connections.find((c) => c.id === connection.id)!;
+    expect(restored.lastDataAt).toBe(lastContact);
+    // The gateway does not come back after the upgrade: the connection turns stale.
+    expect(upgraded.dataSilence(Date.parse(lastContact) + 15 * 60_000).map((s) => s.machineId)).toContain('METER-01');
+  });
+});
+
 describe('The no-data alert rule', () => {
   const source = (minutes: number) => ({
     machineId: 'METER-01',
