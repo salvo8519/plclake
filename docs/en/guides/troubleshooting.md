@@ -170,6 +170,7 @@ console instead, remove the line and run the same command.
 | `timestamp_in_future` | The event time is more than 5 minutes ahead of the server clock | Synchronise the clocks of gateway, devices and server (NTP) |
 | `timestamp_too_old` | The event time is older than `INGEST_MAX_EVENT_AGE_DAYS` (30 days by default); a date such as 1970 or 2000 means the gateway restarted without a clock | Set the gateway clock and NTP; for an import of old data, raise or turn off the limit |
 | `timestamp_without_offset` | A client sent a time without `Z` or an offset, for example `2026-12-17T10:00:00`; the server would have read it in its own time zone | Send the time with its offset (`2026-12-17T10:00:00+01:00`) or in UTC (`2026-12-17T09:00:00Z`). The edge gateway always sends UTC |
+| `duplicate_gateway` | Two edge gateways with the same configuration are running, for example a test gateway left on next to the production one. The server keeps the readings of the first and quarantines the copies of the second. The connection shows **Two gateways are sending**, and the second gateway logs an error | Stop one of the two gateways. A spare gateway that replaces a failed one takes over by itself 20 seconds after the other stops |
 | `missing_or_invalid_envelope` | Machine id or timestamp missing, or a state that is not a machine state | Check the connection; this should not happen with the gateway |
 | `invalid_primary_metric` | The primary measure of the machine type is negative or not a number | Check the binding and scale of the primary measure |
 

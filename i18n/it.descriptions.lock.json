@@ -54,6 +54,7 @@
   "env.edge.BUILDER_WINDOW_MINUTES": "8c05682fb39b",
   "env.edge.EDGE_CONFIG_SYNC_SEC": "74bdcdfd6169",
   "env.edge.EDGE_CONFIG_URL": "a3601aee044f",
+  "env.edge.EDGE_GATEWAY_ID": "e4557dc5008a",
   "env.edge.EDGE_GATEWAY_TOKEN": "17cd9ccb53c1",
   "env.edge.EDGE_HTTP_METER_ALLOW_PLAINTEXT_TOKEN": "61b915b8e9e1",
   "env.edge.EDGE_HTTP_METER_TOKEN": "cce8fde4c4d6",

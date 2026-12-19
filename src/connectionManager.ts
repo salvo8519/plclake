@@ -295,6 +295,9 @@ function restoreRuntimeFields(conn: PlcConnection, stored: Partial<PlcConnection
   };
 }
 
+/** How long after the last refused copy the console shows that two gateways send for a machine. */
+const GATEWAY_CONFLICT_SHOWN_MS = 5 * 60_000;
+
 /** Readings missing for this long mark an enabled connection as stale. */
 const STALE_MIN_SEC = 120;
 const STALE_POLL_INTERVALS = 5;
@@ -344,6 +347,8 @@ export class ConnectionManager {
   private stateFile: string;
   private state: PersistedConnectionsState;
   private dbStore: DatabaseStore | null;
+  /** Machine id and time of the last reading refused because a second gateway sent it. */
+  private readonly gatewayConflicts = new Map<string, number>();
 
   constructor(rootDir: string, dbStore?: DatabaseStore) {
     this.stateFile = path.resolve(rootDir, '.state', 'connections.json');
@@ -426,6 +431,7 @@ export class ConnectionManager {
       connections: this.state.connections.map((c) => ({
         ...c,
         status: isConnectionStale(c, Date.now()) ? 'stale' : c.status,
+        gatewayConflict: Date.now() - (this.gatewayConflicts.get(c.machineId) ?? Number.NEGATIVE_INFINITY) <= GATEWAY_CONFLICT_SHOWN_MS,
         tagBindings: c.tagBindings.map((b) => ({ ...b })),
       })),
       updatedAt: this.state.updatedAt,
@@ -786,6 +792,26 @@ export class ConnectionManager {
       this.state.updatedAt = nowIso;
       await this.persist();
     }
+  }
+
+  /**
+   * Notes that a second gateway sent readings of these machines. The console shows it on the
+   * connection for GATEWAY_CONFLICT_SHOWN_MS after the last refused copy. Kept in memory only.
+   * Returns the machines not already flagged, so the caller logs each conflict once.
+   */
+  recordGatewayConflicts(machineIds: ReadonlySet<string>, nowMs = Date.now()): string[] {
+    const fresh: string[] = [];
+    for (const machineId of machineIds) {
+      const last = this.gatewayConflicts.get(machineId);
+      if (last === undefined || nowMs - last > GATEWAY_CONFLICT_SHOWN_MS) fresh.push(machineId);
+      this.gatewayConflicts.delete(machineId);
+      this.gatewayConflicts.set(machineId, nowMs);
+    }
+    // Machine ids come from clients: keep the table bounded, oldest entries first.
+    while (this.gatewayConflicts.size > 5000) {
+      this.gatewayConflicts.delete(this.gatewayConflicts.keys().next().value as string);
+    }
+    return fresh;
   }
 
   async probeConnection(connectionId: string): Promise<ConnectionProbeResult | null> {

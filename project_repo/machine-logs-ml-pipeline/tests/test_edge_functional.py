@@ -546,3 +546,59 @@ def test_f21_gateway_clock_offset_is_measured_and_reported(tmp_path: Any, capsys
     warnings = [line for line in capsys.readouterr().out.splitlines() if "Gateway clock" in line]
     assert len(warnings) == 2
     assert "behind the server clock" in warnings[0]
+
+
+# ---------------------------------------------------------------- F22 gateway id
+
+
+def test_f22_gateway_id_is_stable_and_sent_with_every_batch(tmp_path: Any, capsys: Any) -> None:
+    """Each gateway names itself, so the server can refuse the copies of a second gateway.
+
+    Found in the 1.3.1 contingency run: two gateways with the same token and configuration
+    delivered every reading twice (290 samples in a window that expects 145, data quality 1.0).
+    """
+    from edge_gateway import collector as col_mod
+    from edge_gateway.collector import HttpBatchSink, load_gateway_id
+
+    spool_db = tmp_path / "spool" / "spool.db"
+    first = load_gateway_id(spool_db)
+    assert first is not None and first.startswith("gw-") and len(first) == 35
+    # Same spool folder (a restart): same id. Another spool folder (another gateway): another id.
+    assert load_gateway_id(spool_db) == first
+    assert load_gateway_id(tmp_path / "other" / "spool.db") != first
+    # EDGE_GATEWAY_ID wins when valid; an invalid one is reported and no id is sent.
+    assert load_gateway_id(spool_db, "line-2.gateway:01") == "line-2.gateway:01"
+    assert load_gateway_id(spool_db, "bad id") is None
+    assert "EDGE_GATEWAY_ID ignored" in capsys.readouterr().out
+
+    sent: list[dict[str, str]] = []
+
+    class _Resp:
+        headers: dict[str, str] = {}
+
+        def __enter__(self) -> Any:
+            return self
+
+        def __exit__(self, *exc: Any) -> None:
+            return None
+
+        def read(self) -> bytes:
+            return b'{"accepted": 0, "quarantined": 1, "duplicateGateway": 1}'
+
+    def fake_urlopen(req: Any, timeout: float) -> Any:
+        sent.append({k.lower(): v for k, v in req.header_items()})
+        return _Resp()
+
+    with mock.patch.object(col_mod.safe_http, "safe_urlopen", fake_urlopen):
+        HttpBatchSink("https://ingest.example/api/v1/ingest/batch", gateway_id=first).push_batch([])
+        HttpBatchSink("https://ingest.example/api/v1/ingest/batch").push_batch([])
+    assert sent[0]["x-plclake-gateway-id"] == first
+    assert "x-plclake-gateway-id" not in sent[1]
+
+    # The refused gateway says why, once per 10 minutes.
+    col = _collector(tmp_path)
+    col._warn_duplicate_gateway(3)
+    col._warn_duplicate_gateway(2)
+    out = capsys.readouterr().out
+    assert out.count("Another edge gateway is delivering the same machines") == 1
+    assert col.duplicate_gateway_total == 5

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { SAMPLE_INTERVAL_MS_RANGE, TEMP_C_RANGE } from './apiSchemas.ts';
 import { getAllCatalogProfiles, resolveMachineSpec } from './machineCatalog.ts';
 import { plantDay, resolvePlantTimeZone } from './config/plantTimeZone.ts';
+import { GatewayOwnership } from './gatewayOwnership.ts';
 import { logger, resolveSiteId } from './logger.ts';
 import { BoundedRecentSet } from './utils/boundedRecentSet.ts';
 import { QUARANTINE_MEMORY_MAX_RECORDS, QUARANTINE_PAYLOAD_MAX_CHARS } from './config/quarantine.ts';
@@ -617,6 +618,7 @@ export class SimulationRunManager {
   private restoredSnapshot: LiveRunSnapshot | null = null;
   private stateFile: string | null;
   private dbStore: DatabaseStore | null;
+  private readonly gatewayOwnership = new GatewayOwnership();
   private alertEngine: AlertEngine | null;
   /** PostgreSQL writes, serialized so that windows are written in order and exactly once. */
   private persistChain: Promise<void> = Promise.resolve();
@@ -961,7 +963,9 @@ export class SimulationRunManager {
    */
   ingestExternalBatch(
     rawEvents: unknown[],
-    runDefaults?: Partial<LiveRunConfig>
+    runDefaults?: Partial<LiveRunConfig>,
+    /** Id of the edge gateway that sent the batch (X-PLCLake-Gateway-Id), when it sent one. */
+    source: { gatewayId?: string } = {}
   ): {
     runId: string;
     accepted: number;
@@ -970,6 +974,10 @@ export class SimulationRunManager {
     lateDropped: number;
     /** Accepted events per machine (quarantined and duplicate events excluded). */
     acceptedByMachine: Map<string, number>;
+    /** Events quarantined as duplicate_gateway (part of quarantined). */
+    duplicateGateway: number;
+    /** Machines whose readings were refused because another gateway is delivering them. */
+    duplicateGatewayMachines: Set<string>;
   } {
     const run = this.ensureIngestRun(runDefaults);
     const nowMs = Date.now();
@@ -977,6 +985,8 @@ export class SimulationRunManager {
 
     let accepted = 0;
     const acceptedByMachine = new Map<string, number>();
+    const duplicateGatewayMachines = new Set<string>();
+    let duplicateGateway = 0;
     let deduplicated = 0;
     let quarantined = 0;
     const lateDroppedBefore = run.lateEventsDropped;
@@ -1043,6 +1053,14 @@ export class SimulationRunManager {
       const channels = validateEventChannels(machineType, values);
       if (!channels.ok) {
         quarantine(channels.reason, rawLine);
+        continue;
+      }
+      // A second gateway reading the same machine at the same time: its copy stays out of the
+      // windows (it would double the samples) and is kept in quarantine, visible.
+      if (source.gatewayId && !this.gatewayOwnership.claim(machineId, source.gatewayId, tsMs, sampleIntervalMs, nowMs)) {
+        quarantine('duplicate_gateway', rawLine);
+        duplicateGateway += 1;
+        duplicateGatewayMachines.add(machineId);
         continue;
       }
       const primaryVal = channels.primary;
@@ -1170,6 +1188,8 @@ export class SimulationRunManager {
       // counted but do not reach a feature row, so the client is told instead of a silent 202.
       lateDropped: run.lateEventsDropped - lateDroppedBefore,
       acceptedByMachine,
+      duplicateGateway,
+      duplicateGatewayMachines,
     };
   }
 

@@ -297,6 +297,27 @@ for row in c.execute('select event_id, reason, rejected_at from dead_letter_even
 "
 ```
 
+### One gateway per machine
+
+Each gateway has an id, created at the first start and kept in the file `gateway-id` next to the
+spool (set `EDGE_GATEWAY_ID` to choose it). The gateway sends it with every batch in the header
+`X-PLCLake-Gateway-Id`.
+
+Two gateways with the same configuration would both read every device, and each reading would
+be stored twice. The platform therefore accepts the readings of a machine from one gateway at a
+time:
+
+| Situation | What happens |
+| --- | --- |
+| A second gateway sends readings of a machine that another gateway is delivering | Its readings are quarantined as `duplicate_gateway`, the connection shows **Two gateways are sending** in the console, and the second gateway logs an error |
+| The first gateway stops | After 20 seconds without its readings (five sample intervals, if longer) the second gateway takes over. A spare gateway needs no other action |
+| A replaced gateway comes back and drains its spool | Readings older than the ones the other gateway delivered are accepted; the others are copies and are quarantined |
+| Two gateways for different machines | Normal: ownership is per machine |
+
+Keep the spool on a persistent volume: with a new empty spool folder the gateway gets a new id,
+and its readings are refused for up to 20 seconds after the last reading sent with the old id.
+Clients that send no id (scripts, gateways before this version) are not checked.
+
 ## Timestamps
 
 Each envelope carries the time the values were measured when the device provides it.

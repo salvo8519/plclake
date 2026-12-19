@@ -1,4 +1,5 @@
 import type { Router } from 'express';
+import { GATEWAY_ID_HEADER, isValidGatewayId } from '../../gatewayOwnership.ts';
 import {
   formatZodIssues,
   IngestBatchPermissiveSchema,
@@ -164,6 +165,18 @@ export function registerIngestionRoutes(apiRouter: Router, ctx: HttpContext): vo
         rawEvents = sourceList.map(normalizePermissiveEvent);
       }
 
+      // Optional: a gateway that names itself lets the server refuse the copies of a second
+      // gateway reading the same machines.
+      const gatewayIdHeader = req.get(GATEWAY_ID_HEADER)?.trim();
+      if (gatewayIdHeader && !isValidGatewayId(gatewayIdHeader)) {
+        res.status(400).json({
+          error: 'X-PLCLake-Gateway-Id must be 8 to 64 characters: letters, digits, "_", ".", ":" and "-".',
+          tier,
+          requestId,
+        });
+        return;
+      }
+
       if (rawEvents.length > 5000) {
         res.status(413).json({
           error: 'Batch size exceeds 5,000 events per request.',
@@ -195,13 +208,22 @@ export function registerIngestionRoutes(apiRouter: Router, ctx: HttpContext): vo
         coldStorageEndpoint: jobConfig.current.coldStorageEndpoint,
         compactionSchedule: jobConfig.current.compactionSchedule,
         ingestTransport: jobConfig.current.ingestTransport,
-      });
+      }, { gatewayId: gatewayIdHeader || undefined });
 
       // Only accepted events count towards a connection's "last data" figures: quarantined and
       // duplicate events of the same batch are not data from the machine.
-      const { acceptedByMachine, ...response } = result;
+      const { acceptedByMachine, duplicateGatewayMachines, ...response } = result;
+      // duplicateGateway stays in the response: it tells the second gateway why it is refused.
       if (acceptedByMachine.size > 0) {
         await connectionManager.recordIngestedMachineCounts(acceptedByMachine);
+      }
+      const newConflicts = connectionManager.recordGatewayConflicts(duplicateGatewayMachines);
+      if (newConflicts.length > 0) {
+        logger.warn('ingestion', 'Two edge gateways are sending readings of the same machines; the copies of the second one are quarantined as duplicate_gateway', {
+          requestId,
+          gatewayId: gatewayIdHeader,
+          machines: newConflicts.slice(0, 20),
+        });
       }
 
       metricsRegistry.recordIngestionBatch(result.accepted, result.quarantined);

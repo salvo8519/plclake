@@ -382,6 +382,8 @@ export interface PlcConnection {
   lastProbeAt: string | null;
   /** Time the server last received a reading of this machine (null: never). */
   lastDataAt?: string | null;
+  /** True while a second edge gateway is sending readings of this machine (computed, not stored). */
+  gatewayConflict?: boolean;
   lastLatencyMs: number | null;
   lastError: string | null;
   samplesIngested: number;

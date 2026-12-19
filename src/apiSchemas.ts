@@ -140,6 +140,10 @@ export const PlcConnectionEntitySchema = z
     status: z.enum(['configured', 'connected', 'unreachable', 'disabled', 'stale']),
     lastProbeAt: z.string().nullable(),
     lastDataAt: z.string().nullable().optional(),
+    gatewayConflict: z
+      .boolean()
+      .optional()
+      .openapi({ description: 'True while a second edge gateway is sending readings of this machine.' }),
     lastLatencyMs: z.number().nullable(),
     lastError: z.string().nullable(),
     samplesIngested: z.number().int(),
@@ -672,6 +676,14 @@ export const IngestBatchResponseSchema = z
       .openapi({
         description:
           'Accepted events whose aggregation window had already been evicted from memory: counted, but not part of any feature row.',
+      }),
+    duplicateGateway: z
+      .number()
+      .int()
+      .optional()
+      .openapi({
+        description:
+          'Events of this batch quarantined as duplicate_gateway (included in quarantined): another edge gateway is delivering the same machines.',
       }),
   })
   .openapi('IngestBatchResponse');
@@ -1352,7 +1364,16 @@ export function generateOpenApiSpec(serverOrigin?: string, lang?: string | null)
       '**Two-Tier Validation Contract:**\n- **Tier 1 (`permissive`, default):** Accepts `{ events: [...] }` or single `{ event: {...} }`, supports flat metrics or nested `metrics: {...}`, and isolates malformed individual records into the SHA-256 Quarantine Sink while returning `202 Accepted`.\n- **Tier 2 (`X-Validation-Mode: strict`):** Rejects the entire batch with `400 Bad Request` if any event violates strict ISO-8601 UTC, range, or schema rules.',
     security: [{ GatewayBearerAuth: [] }, { GatewayHeaderAuth: [] }],
     request: {
-      headers: validationModeHeader,
+      headers: validationModeHeader.extend({
+        'x-plclake-gateway-id': z
+          .string()
+          .optional()
+          .openapi({
+            description:
+              'Id of the edge gateway that sends the batch (8 to 64 characters). Optional. With it, readings of a second gateway for a machine that another gateway is delivering are quarantined as `duplicate_gateway`; when the first gateway is silent for 20 seconds (or five sample intervals, if longer) the second takes over.',
+            example: 'gw-3f6c1d0a9b2e4c7f8a1d5e6b7c8d9e0f',
+          }),
+      }),
       body: {
         required: true,
         content: {
