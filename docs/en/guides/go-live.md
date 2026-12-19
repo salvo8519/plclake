@@ -1,120 +1,180 @@
 # Go-live checklist
 
-What to check before a plant relies on PLCLake, in the order to do it. Each step has a result to
-write down: OK, or what happened. The list comes from the faults injected on the project test
-bench before version 1.3.1; the last section says what the bench covered and what only the plant
-can prove.
+A control sheet for whoever installs PLCLake in a plant and for the person of the plant who
+accepts it. It is used like a commissioning form: carry out the checks in order, write the result
+of each one in the **Result** column (OK, not OK, or a note) and sign the last section.
 
-Plan one to two weeks: most of the time goes to the long run and to the pilot line.
+A check that is not OK stops the go-live until it is solved, or until the plant manager accepts
+it in writing in the notes. Plan one to two weeks: most of the time goes to the continuous run
+(phase 4) and to the pilot line (phase 7).
 
-## 1. Configuration of day zero
+The commands for the checks done on the server are collected in the
+[annex](#annex-commands-for-the-checks-on-the-server).
 
-| Check | Why |
+## Installation record
+
+| Item | Value |
 | --- | --- |
-| `PLANT_TIMEZONE` set to the zone of the plant, for example `Europe/Rome` | Console times, the days of the BI reports and alert e-mails follow it. Set it before the first reports |
-| NTP active on the server and on every gateway host; `clock_offset_sec` in the gateway log within a few seconds | Readings carry the gateway clock. A clock restarted at 1970 or more than 5 minutes ahead puts every reading in quarantine |
-| One server instance | Several replicas are not supported |
-| `SECRETS_ENCRYPTION_KEY` and the database password stored outside the server | Without the key, stored secrets cannot be read after a restore |
-| Gateway spool on a persistent volume | The spool holds the readings during outages and the id of the gateway |
-| Each connection has its own machine id; none left from tests | Two devices with one id are merged into the same windows |
-| Expiry of each gateway token noted in a calendar, with an owner | An expired token stops the data: the gateway keeps reading and the server refuses |
-| Only one gateway per group of machines is running; test gateways are switched off | A second gateway with the same configuration is refused and reported, but it doubles the load on the PLC |
+| Plant and line | |
+| Server (name, address) | |
+| PLCLake version (bottom of the console menu) | |
+| Number of gateways, number of devices | |
+| Checks carried out by | |
+| Start date, end date | |
 
-## 2. Alerts reach a person
+## Phase 1. Installation and settings
 
-1. Configure SMTP or the webhook in **Notifications & Alerts** and send the test message.
-2. Check that the rule **No data for more than 10 minutes** is enabled and has the right channels.
-3. Stop a gateway for 12 minutes. Expected: the connections show **NO RECENT DATA** after about
-   two minutes, and the alert arrives after ten.
-4. Write down who receives the alerts, also at night and at weekends, and what they do.
+| No. | Check | How to verify | Expected | Result |
+| --- | --- | --- | --- | --- |
+| 1.1 | Time zone of the plant | Open any page of the console with dates | Times are those of the plant clock, followed by its zone (for example CET) | |
+| 1.2 | Clock of the server and of each gateway | Compare with an official time; read the clock difference in the gateway log (annex A.1) | Difference of a few seconds; automatic time synchronisation is active | |
+| 1.3 | One server only | Ask who installed it | A single PLCLake server is running for the plant | |
+| 1.4 | Encryption key and database password | Ask where they are kept | A copy exists outside the server, in the place the plant uses for passwords | |
+| 1.5 | Gateway storage | Ask who installed it, or annex A.2 | The gateway keeps its buffer on a disk that survives a restart | |
+| 1.6 | Machine names | **Plant connections**: read the list | Each connection has its own machine id; no test connection is left | |
+| 1.7 | Access keys of the gateways | **API tokens** and **Plant connections > Network & security** | The expiry of each key is in a calendar, with the name of who renews it | |
+| 1.8 | Gateways switched on | **Plant connections**: no connection shows "Two gateways are sending" | Only the production gateways are running; test gateways are switched off | |
+| 1.9 | Users | **Users** | Every user is a real person with the right role; the first administrator password was changed | |
 
-## 3. First test on a real device
+## Phase 2. Alerts
 
-Run [First test on a real PLC](field-test.md) for each type of device and protocol in the plant.
-It checks addresses, byte order, security settings and real values against the HMI, which no
-simulator can do.
+| No. | Check | How to verify | Expected | Result |
+| --- | --- | --- | --- | --- |
+| 2.1 | Alert channel | **Notifications & alerts**: send the test message | The message reaches the mailbox or the system of the plant | |
+| 2.2 | Rule for missing data | **Notifications & alerts**: rule "No data for more than 10 minutes" | Enabled, with the channel of check 2.1 | |
+| 2.3 | Missing data are seen | Switch a gateway off for 12 minutes | After about 2 minutes its connections show "NO RECENT DATA"; after 10 minutes the alert arrives | |
+| 2.4 | Who receives the alerts | Ask the plant | A named person receives them, also at night and at weekends, and knows what to do | |
 
-## 4. Long run on the plant server
+## Phase 3. Devices
 
-Run the real configuration for 24 to 72 hours on the hardware of the plant, with the real number
-of devices. Record these values at the start, every few hours and at the end:
+For each type of device and protocol of the plant, carry out
+[First test on a real PLC](field-test.md) and note the result here.
 
-| Value | Where | Healthy |
-| --- | --- | --- |
-| Memory of the `plclake` container | `docker stats` | Stable after the first day. A steady growth over two days is a finding |
-| Memory and open files of the gateway | `docker stats`; `ls /proc/1/fd \| wc -l` in the container | Stable; a few tens of open files |
-| Disk used by PostgreSQL and by the spool | `docker system df -v`; size of the spool file | PostgreSQL grows with the data; the spool returns to a small size after each outage |
-| `remaining_spool` in the gateway log | Gateway log | 0 except during outages |
-| `/readyz` | `curl` | 200 |
-| Samples per window | **Feature windows** or the SQL below | Equal to window length divided by poll interval, for each machine |
-| Quarantine | **Quarantine** in the console | Empty, or only reasons you can explain |
+| No. | Device (model, protocol) | Values equal to the HMI | Network cut and return | Result |
+| --- | --- | --- | --- | --- |
+| 3.1 | | | | |
+| 3.2 | | | | |
+| 3.3 | | | | |
 
-```sql
-SELECT machine_id, window_start, sample_count, missing_heartbeat_count, valid_sample_ratio
-FROM ml_machine_features
-WHERE window_start > NOW() - INTERVAL '1 day'
-  AND (missing_heartbeat_count > 0 OR valid_sample_ratio < 1)
-ORDER BY window_start DESC;
+## Phase 4. Continuous run
+
+Let the real configuration run for at least 24 hours, better 72, on the server of the plant and
+with all its devices. Fill in one row at the start, a few during the run and one at the end
+(annex A.3 says where to read each value).
+
+| Date and time | Server memory | Gateway memory | Disk used | Readings waiting in the gateway | Server ready | Incomplete windows | Quarantined readings |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| | | | | | | | |
+| | | | | | | | |
+| | | | | | | | |
+| | | | | | | | |
+
+| No. | Check | Expected | Result |
+| --- | --- | --- | --- |
+| 4.1 | Server memory and gateway memory | Stable after the first day; no steady growth | |
+| 4.2 | Disk | Grows slowly with the data; the gateway buffer returns to a small size after each interruption | |
+| 4.3 | Readings waiting in the gateway | Zero, except during the interruptions of phase 5 | |
+| 4.4 | Incomplete windows | Each one has a known cause (a planned stop, a test of phase 5) | |
+| 4.5 | Quarantined readings | None, or only with a reason that is understood | |
+
+## Phase 5. Fault tests
+
+During the continuous run, cause each fault once. Agree the time with production: the tests do
+not touch the machines, PLCLake only reads.
+
+| No. | Fault | How | Expected | Result |
+| --- | --- | --- | --- | --- |
+| 5.1 | Network between gateway and server | Unplug the cable for 10 minutes | The data of those 10 minutes appear after the reconnection; no window is incomplete | |
+| 5.2 | Database restart | Annex A.4 | The console shows an error for a few seconds, then recovers by itself; no data missing | |
+| 5.3 | Server restart | Annex A.4 | Recovers by itself; no window has more readings than expected | |
+| 5.4 | Power cut of the server | Switch it off without shutdown, then on | As 5.3; the console shows the last state | |
+| 5.5 | Gateway restart | Annex A.4 | At most a gap of a few seconds | |
+| 5.6 | One device switched off | Switch off a PLC or a meter for 5 minutes | Only its data are missing; the other machines continue as before | |
+
+## Phase 6. Backup and restore
+
+| No. | Check | How to verify | Expected | Result |
+| --- | --- | --- | --- | --- |
+| 6.1 | Daily backup | Annex A.5 | A backup of the last night exists | |
+| 6.2 | Copy outside the server | Ask the plant | The backup is copied to another machine or storage | |
+| 6.3 | Restore | Restore the backup on a spare computer ([Operations](operations.md#restore)) | The console opens with the same connections, users and data | |
+| 6.4 | Way back | Write it in the notes | The previous version and the backup taken before go-live are noted | |
+
+## Phase 7. Pilot line
+
+Start with one line for a week and compare PLCLake with a source the plant already trusts.
+
+| No. | Quantity | PLCLake value | Reference value and source | Difference | Accepted by the plant |
+| --- | --- | --- | --- | --- | --- |
+| 7.1 | Energy of a meter over a day | | Meter display or supplier portal | | |
+| 7.2 | Parts or cycles of a machine over a shift | | Part counter or MES | | |
+| 7.3 | Stops and faults of a day | | Shift log | | |
+| 7.4 | Time of two known events | | Clock of the HMI | | |
+
+## Go-live decision
+
+| Condition | Yes or no |
+| --- | --- |
+| Phases 1, 2 and 3 are OK for every device type | |
+| Phase 4 lasted at least 24 hours without growth of memory, and every incomplete window is explained | |
+| Every fault of phase 5 gave the expected result | |
+| A backup was restored on another computer | |
+| The differences of phase 7 are accepted by the plant | |
+| The person who receives the alerts is named and has the [Troubleshooting](troubleshooting.md) guide | |
+
+| | Name | Date | Signature |
+| --- | --- | --- | --- |
+| Installer | | | |
+| Plant manager | | | |
+
+Notes and accepted exceptions:
+
+## Annex: commands for the checks on the server
+
+For whoever has access to the server. On-premise installation, from the `deploy/onprem` folder;
+on the gateway host, from the folder of its bundle.
+
+**A.1 Clock difference of the gateway.** The value `clock_offset_sec` in the last lines of the
+log is the difference in seconds from the server:
+
+```bash
+docker compose -f docker-compose.onprem.yml logs --tail 5 edge-gateway
 ```
 
-Every row of this query is a window with missing or refused readings: each one needs an
-explanation (a planned stop, an outage of the test below) before go-live.
+**A.2 Gateway storage.** The volume of `/var/spool/edge-gateway` must be listed:
 
-## 5. Faults on purpose
+```bash
+docker volume ls
+```
 
-During the long run, cause each fault once and check the result. These are the faults a plant
-meets sooner or later.
+**A.3 Values of the continuous run.**
 
-| Fault | How | Expected |
-| --- | --- | --- |
-| Network between gateway and server | Unplug it for 10 minutes | Readings stay in the spool and arrive after the reconnection; no window has missing samples |
-| Database restart | `docker compose restart postgres` | The server stays up, ingest answers 503 meanwhile, nothing is lost |
-| Server restart | `docker compose restart plclake` | Gateways resend; no window has more samples than expected |
-| Power cut of the server | Switch it off without shutdown, then on | As above, and the console shows the last state |
-| Gateway restart | `docker compose restart edge-gateway` | A gap of a few seconds at most; the spool is kept |
-| A device switched off | Switch off one PLC for 5 minutes | Only its windows have missing samples; the other machines keep their rate |
-
-## 6. Backup, restore and upgrade
-
-1. Run `./backup.sh`, then restore the backup on a spare host with
-   `./restore.sh <backup> --with-state --with-caddy` (see [Operations](operations.md#restore)).
-   Compare the number of readings and open the console. A backup that was never restored is
-   not proven.
-2. Check that the nightly dump exists and that a copy leaves the server.
-3. Rehearse the next upgrade on the spare host with the restored data before doing it on the
-   plant server.
-
-## 7. Pilot line
-
-Start with one line for a week. Compare PLCLake with a source the plant already trusts:
-
-| PLCLake | Compare with |
+| Value | Where |
 | --- | --- |
-| Energy of a meter over a day | The meter display or the energy bill portal |
-| Parts or cycles of a machine over a shift | The part counter of the machine or the MES |
-| Stops and faults of a day | The shift log |
-| Times of two known events | The clock of the HMI |
+| Server memory, gateway memory | `docker stats --no-stream` on each host |
+| Disk used | `docker system df -v` |
+| Readings waiting in the gateway | `remaining_spool` in the gateway log (A.1) |
+| Server ready | `curl -s -o /dev/null -w "%{http_code}" http://localhost/readyz` answers 200 |
+| Incomplete windows | **Feature windows** in the console: windows with fewer samples than the others of the same machine |
+| Quarantined readings | **Quarantine** in the console |
 
-Extend to the other lines when the differences are explained.
+**A.4 Restarts for the fault tests.**
 
-## Go or no-go
+```bash
+docker compose restart postgres       # 5.2 database
+docker compose restart plclake        # 5.3 server
+docker compose -f docker-compose.onprem.yml restart edge-gateway   # 5.5, on the gateway host
+```
 
-Go-live when every answer is yes:
+**A.5 Backups.**
 
-- Sections 1 to 3 are complete for every device type.
-- The long run shows no growth of memory or open files, and every incomplete window is explained.
-- Each fault of section 5 gave the expected result.
-- A backup was restored on another host.
-- The pilot line matches the trusted source within a difference that the plant accepts.
-- A named person receives the alerts and knows the [Troubleshooting](troubleshooting.md) guide.
-- The way back is written down: the previous image tag and the backup taken before go-live.
+```bash
+docker compose exec pg-backup ls -l /backups   # nightly backups
+./backup.sh                                    # a complete backup now
+```
 
-## What the project bench covered
+## What these checks add to the tests of the project
 
-Covered before 1.3.1, with protocol servers in place of real devices: the faults of section 5
-under continuous load for 15 minutes (every reading stored once), an 8-hour backlog, two
-gateways with one token, a gateway clock reset to 1970, an upgrade from 1.3.0 with data, and a
-dump restored after data loss.
-
-Not covered, and therefore the reason for sections 3, 4 and 7: a real PLC, MQTT against a real
-broker, the Garage cold tier at plant volumes, and a run longer than 15 minutes.
+Before each release the project tests PLCLake with simulated devices and with the faults of
+phase 5. Those tests cannot cover a real PLC, MQTT against the broker of the plant, the archive
+at the volumes of the plant, or a run of several days: phases 3, 4 and 7 exist for this.

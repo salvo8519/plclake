@@ -49,7 +49,7 @@ Reliability release prepared with fault-injection and long-running tests on a be
 
 ### Documentation
 
-- **Go-live checklist**: what to check before a plant relies on PLCLake (configuration of day zero, alerts that reach a person, the long run on the plant server with the values to record, faults to cause on purpose, backup restored on another host, pilot line compared with a trusted source), and what the project bench covered and did not cover. English and Italian.
+- **Go-live checklist**: a control sheet for whoever installs PLCLake and for the plant that accepts it, used like a commissioning form. Numbered checks with how to verify, the expected result and a column for the result: installation and settings, alerts, devices, continuous run of 24 to 72 hours, fault tests, backup and restore, pilot line compared with a trusted source, and the go-live decision with signatures. The commands for the checks on the server are in an annex. English and Italian.
 - **First test on a real PLC**: a 30-minute checklist for the first time PLCLake reads a real device (configure, compare with the HMI, interrupt the network and the device, export), with what to keep as evidence. English and Italian.
 
 ## [1.3.0] - 2026-12-16
