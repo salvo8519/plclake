@@ -156,3 +156,37 @@ jobs:
       - name: Garage logs on failure
         if: failure()
         run: docker compose --env-file .env -f docker-compose.yml logs garage-cold
+
+  helm-chart:
+    # Renders the chart with each values file, and checks that the guard against several
+    # replicas refuses the render. Without this job a template error is found only at install.
+    name: Helm chart (lint, render, single-replica guard)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Lint the chart
+        run: helm lint deploy/helm/plclake
+
+      - name: Render with the default, staging and production values
+        run: |
+          set -euo pipefail
+          helm template plclake deploy/helm/plclake > /dev/null
+          helm template plclake deploy/helm/plclake -f deploy/helm/plclake/values-staging.yaml > /dev/null
+          helm template plclake deploy/helm/plclake -f deploy/helm/plclake/values-prod.yaml > /dev/null
+
+      - name: Several replicas are refused, with and without the state volume
+        run: |
+          set -uo pipefail
+          refused() {
+            if out=$(helm template plclake deploy/helm/plclake "$@" 2>&1); then
+              echo "::error::rendered, but must be refused: $*"; return 1
+            fi
+            echo "$out" | grep -q "PLCLake runs as one replica" || {
+              echo "::error::refused for another reason: $*"; echo "$out"; return 1; }
+            echo "refused as expected: $*"
+          }
+          refused --set replicaCount=2
+          refused --set replicaCount=2 --set persistence.enabled=false
+          refused --set autoscaling.enabled=true --set persistence.enabled=false
